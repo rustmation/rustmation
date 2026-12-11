@@ -376,20 +376,52 @@ The source item is not copied into that result. Use *Split Out* with array field
 |One YAML 1.2 Core document as JSON. Empty documents are `null`. Mapping keys must be strings and unique. Aliases, custom tags, non-finite numbers and multiple documents are rejected; `<<` is an ordinary key.
 
 |Parse XML (`core.parseXml`)
-|The root element of an XML 1.0 document. Elements have `type: "element"`, `name` (local name), `namespace` (URI or `null`), `attributes` (`{ name, namespace, value }`), and ordered `children`. Text and CDATA have `{ type: "text", value }`. Namespace declarations resolve names and are omitted from the result. `DOCTYPE` is rejected.
+|Nested JSON keyed by element name by default, including the root. Set *Output format* to *DOM tree* to get ordered element and text nodes. `DOCTYPE` is rejected in both modes.
 
 |Parse HTML (`core.parseHtml`)
-|An HTML5 document as `{ "children": [...] }`, using the same element and text shapes as XML. HTML error recovery can insert `html`, `head` or `body` elements. Comments and doctypes are omitted. Script text remains data.
+|An HTML5 document as `{ "children": [...] }`, using the same element and text shapes as XML's *DOM tree* mode. HTML error recovery can insert `html`, `head` or `body` elements. Comments and doctypes are omitted. Script text remains data. Use *Extract HTML* to select text or attribute values with a CSS selector.
 
 |Parse CSS (`core.parseCss`)
 |A stylesheet as `{ "rules": [...] }`. Style rules have `type: "style"`, `selector`, and ordered `entries`. Declarations have `type: "declaration"`, `name`, `value` and `important`. At-rules have `type: "atRule"`, `name`, `prelude`, and `block`. A statement has a `null` block; supported blocks such as `@media` and `@font-face` contain ordered entries, and other blocks contain their raw text. Structural errors are rejected; property values are not validated.
 |===
 
 Each UTF-8 document is limited to 1 MiB, 64 levels of nesting, and 50,000 structural entries.
-The total text in a parsed XML or HTML tree is limited to 16 MiB, including repeated namespace names and attributes.
+The total text in parsed XML or HTML output is limited to 16 MiB, including repeated namespace names and attributes.
 A missing or non-string expression result, malformed content, or a document limit breach follows the normal node error policy.
 The parser limits successful output to 16 MiB per execution, and the worker's configured output limits also apply.
 Parsing does not follow links, load external resources, or execute scripts.
+
+=== Parse XML output formats
+
+*Values* is the default (`outputFormat: "values"`).
+Elements without attributes or child elements become strings, including `""` for empty elements.
+Repeating siblings with the same name become an array in document order; a single child keeps its original value.
+Attributes are grouped under `@attributes`. When an element also has attributes or child elements, its direct text goes under `#text`.
+Indentation-only text around child elements is omitted, and the placement of text between elements is only retained in the DOM tree.
+Text and attribute values stay strings, so identifiers such as `042` keep their leading zeroes.
+Namespace-qualified keys include the namespace URI in braces, for example `+{urn:example}item+`. Namespace declarations themselves are omitted.
+
+For example, `<order id="042"><item>Pen</item><item>Paper</item></order>` yields:
+
+[source,json]
+----
+{
+  "parsed": {
+    "order": {
+      "@attributes": {"id": "042"},
+      "item": ["Pen", "Paper"]
+    }
+  }
+}
+----
+
+Use *Split Out* on `parsed.order.item` to emit each item separately.
+
+*DOM tree* (`outputFormat: "tree"`) returns the previous XML output shape:
+an element has `type: "element"`, `name` (local name), `namespace` (URI or `null`),
+`attributes` (an array of `{ name, namespace, value }`), and ordered `children`.
+Text and CDATA use `{ type: "text", value }`.
+For existing workflows that read XML's `children` or other DOM fields, select *DOM tree* on the Parse XML node.
 
 == Conditions
 

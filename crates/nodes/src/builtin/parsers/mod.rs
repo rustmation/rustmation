@@ -31,6 +31,7 @@ pub(super) const DEPTH_ERROR: &str = "document exceeds 64 levels of nesting";
 pub(super) const ENTRY_ERROR: &str = "document exceeds 50,000 structural entries";
 
 type ParseResult<T = Value> = Result<T, String>;
+type ParseFn = fn(&str) -> ParseResult;
 
 pub(super) static PARSE_SLOTS: LazyLock<Semaphore> =
     LazyLock::new(|| Semaphore::new(std::thread::available_parallelism().map_or(1, usize::from)));
@@ -40,39 +41,44 @@ struct ParserNode {
     title: &'static str,
     format: &'static str,
     icon: &'static str,
-    parse: fn(&str) -> ParseResult,
+    parser: Parser,
+}
+
+enum Parser {
+    Document(ParseFn),
+    Xml,
 }
 
 pub(super) fn register(registry: &mut Registry) {
-    for (kind, title, format, icon, parse) in [
+    for (kind, title, format, icon, parser) in [
         (
             "core.parseJson",
             "Parse JSON",
             "JSON",
             "file-json",
-            json::parse as fn(&str) -> ParseResult,
+            Parser::Document(json::parse),
         ),
         (
             "core.parseYaml",
             "Parse YAML",
             "YAML",
             "list-tree",
-            yaml::parse,
+            Parser::Document(yaml::parse),
         ),
-        ("core.parseXml", "Parse XML", "XML", "code-xml", xml::parse),
+        ("core.parseXml", "Parse XML", "XML", "code-xml", Parser::Xml),
         (
             "core.parseHtml",
             "Parse HTML",
             "HTML",
             "file-code",
-            html::parse,
+            Parser::Document(html::parse),
         ),
         (
             "core.parseCss",
             "Parse CSS",
             "CSS",
             "paintbrush",
-            css::parse,
+            Parser::Document(css::parse),
         ),
     ] {
         registry.register(Arc::new(ParserNode {
@@ -80,7 +86,7 @@ pub(super) fn register(registry: &mut Registry) {
             title,
             format,
             icon,
-            parse,
+            parser,
         }));
     }
 }
@@ -88,20 +94,33 @@ pub(super) fn register(registry: &mut Registry) {
 #[async_trait]
 impl Node for ParserNode {
     fn descriptor(&self) -> NodeDescriptor {
+        let mut fields = vec![schema::with(
+            schema::field("text", "Text", "text"),
+            "expression",
+            Value::Bool(true),
+        )];
+        if matches!(self.parser, Parser::Xml) {
+            fields.push(schema::select(
+                "outputFormat",
+                "Output format",
+                &[("values", "Values"), ("tree", "DOM tree")],
+                "values",
+            ));
+        }
         let mut node = descriptor(
             self.kind,
             self.title,
             "Data",
             "",
             self.icon,
-            schema::form(vec![schema::with(
-                schema::field("text", "Text", "text"),
-                "expression",
-                Value::Bool(true),
-            )]),
+            schema::form(fields),
         );
         node.description = format!("Parse {} text into the parsed field.", self.format).into();
         node
+    }
+
+    fn check_config(&self, config: &Value) -> Result<(), String> {
+        self.parser_for(config).map(|_| ()).map_err(str::to_owned)
     }
 
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
@@ -110,6 +129,9 @@ impl Node for ParserNode {
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| NodeError::Config("set the Text field to a string".into()))?;
+        let parse = self
+            .parser_for(ctx.config)
+            .map_err(|error| NodeError::Config(error.into()))?;
         let items = ctx.take_main();
         let scope = ctx.scope();
         let mut output = Vec::new();
@@ -120,7 +142,7 @@ impl Node for ParserNode {
             let result = tokio::select! {
                 biased;
                 _ = ctx.cancellation.cancelled() => return Err(NodeError::Execution("parsing cancelled".into())),
-                result = self.parse_item(template, &item_scope) => result,
+                result = Self::parse_item(parse, template, &item_scope) => result,
             };
             match result {
                 Ok((result, bytes)) => {
@@ -146,8 +168,24 @@ impl Node for ParserNode {
 }
 
 impl ParserNode {
+    fn parser_for(&self, config: &Value) -> Result<ParseFn, &'static str> {
+        match self.parser {
+            Parser::Document(parse) => Ok(parse),
+            Parser::Xml => {
+                let format = config
+                    .get("outputFormat")
+                    .map_or(Some("values"), Value::as_str);
+                match format {
+                    Some("values") => Ok(xml::parse_values),
+                    Some("tree") => Ok(xml::parse_tree),
+                    _ => Err("set Output format to Values or DOM tree"),
+                }
+            }
+        }
+    }
+
     async fn parse_item(
-        &self,
+        parse: ParseFn,
         template: &str,
         scope: &wormation_expr::Scope<'_>,
     ) -> ParseResult<(Value, usize)> {
@@ -165,7 +203,6 @@ impl ParserNode {
             template.to_owned()
         };
         check_text_size(&text)?;
-        let parse = self.parse;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let value = parse(text.strip_prefix('\u{feff}').unwrap_or(&text))?;

@@ -48,6 +48,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Updated the Wormation logo and icons in the Admin UI and documentation.
 - Rename the **Set** node to **Edit Fields** in the editor. Existing flows keep working.
 - Credential tests show a green checkmark on success and a red error panel with details on failure.
+- Parse XML now returns nested JSON values by default. Select **DOM tree** in workflows that depend on the previous output shape.
 
 ### Fixed
 

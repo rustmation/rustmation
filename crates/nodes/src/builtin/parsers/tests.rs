@@ -71,7 +71,7 @@ items: &items [a, b]
 
 #[test]
 fn xml_keeps_namespaces_and_mixed_content() {
-    let parsed = xml::parse(r#"<?xml version="1.0" encoding="UTF-8"?>
+    let parsed = xml::parse_tree(r#"<?xml version="1.0" encoding="UTF-8"?>
 <r xmlns="urn:root" xmlns:p="urn:prefix" p:id="x" id="y">a &amp; &#x62;<p:child/> tail<![CDATA[<content>]]></r>"#).unwrap();
     assert_eq!(
         parsed,
@@ -97,9 +97,30 @@ fn xml_keeps_namespaces_and_mixed_content() {
         "<?xml version=\"1.0\" encoding=\"latin1\"?><r/>",
         "<?xml version=\"1.1\"?><r/>",
     ] {
-        assert!(xml::parse(invalid).is_err(), "{invalid}");
+        assert!(xml::parse_tree(invalid).is_err(), "{invalid}");
+        assert!(xml::parse_values(invalid).is_err(), "{invalid}");
     }
-    assert!(xml::parse("<?xml\tversion=\"1.0\"?><r/>").is_ok());
+    assert!(xml::parse_values("<?xml\tversion=\"1.0\"?><r/>").is_ok());
+}
+
+#[test]
+fn xml_values_group_by_namespace_and_preserve_decoded_text() {
+    let parsed = xml::parse_values(
+        r#"<r xmlns="urn:root" xmlns:a="urn:a" xmlns:b="urn:b" xmlns:c="urn:a"
+              id="001" a:id="002">start &amp; <a:x>true</a:x><b:x/><c:x><![CDATA[ <raw> ]]></c:x> end&#33;</r>"#,
+    )
+    .unwrap();
+    assert_eq!(
+        parsed,
+        json!({
+            "{urn:root}r": {
+                "@attributes": {"id": "001", "{urn:a}id": "002"},
+                "{urn:a}x": ["true", " <raw> "],
+                "{urn:b}x": "",
+                "#text": "start &  end!"
+            }
+        })
+    );
 }
 
 #[test]
@@ -110,11 +131,13 @@ fn repeated_xml_namespaces_are_bounded_during_conversion() {
         "<a/>".repeat(256)
     );
     assert!(text.len() < MAX_TEXT_BYTES);
-    assert!(
-        xml::parse(&text)
-            .unwrap_err()
-            .contains("expanded markup text exceeds 16 MiB")
-    );
+    for parse in [xml::parse_values as super::ParseFn, xml::parse_tree] {
+        assert!(
+            parse(&text)
+                .unwrap_err()
+                .contains("expanded markup text exceeds 16 MiB")
+        );
+    }
 }
 
 #[test]
@@ -202,7 +225,7 @@ fn document_limits_are_checked_during_parsing() {
             super::json::parse as fn(&str) -> super::ParseResult,
         ),
         ("[", "]", yaml::parse),
-        ("<a>", "</a>", xml::parse),
+        ("<a>", "</a>", xml::parse_values),
         ("a {", "}", css::parse),
     ] {
         let source = format!(
@@ -229,7 +252,10 @@ fn document_limits_are_checked_during_parsing() {
             super::json::parse as fn(&str) -> super::ParseResult,
         ),
         (format!("[{}0]", "0,".repeat(MAX_ENTRIES - 1)), yaml::parse),
-        (format!("<r>{}</r>", "<e/>".repeat(MAX_ENTRIES)), xml::parse),
+        (
+            format!("<r>{}</r>", "<e/>".repeat(MAX_ENTRIES)),
+            xml::parse_values,
+        ),
         ("<img>".repeat(MAX_ENTRIES), html::parse),
         ("a{}".repeat(MAX_ENTRIES + 1), css::parse),
     ] {
@@ -273,6 +299,75 @@ async fn registered_parsers_use_item_expressions_and_keep_item_errors_separate()
         assert_eq!(errors[0].item, failed);
         assert!(errors[0].error.contains("item 1"));
     }
+}
+
+#[tokio::test]
+async fn registered_xml_parser_defaults_to_mappable_values_and_can_return_the_dom() {
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let xml = registry.get("core.parseXml").unwrap();
+    let field = &xml.descriptor().config_schema["fields"][1];
+    assert_eq!(field["name"], "outputFormat");
+    assert_eq!(field["default"], "values");
+    assert_eq!(field["options"][1]["value"], "tree");
+
+    let body = r#"<order id="042">
+      <item><name>Pen</name><quantity>2</quantity></item>
+      <item><name>Paper</name><quantity>5</quantity></item>
+      <total currency="EUR">12.00</total>
+      <notes/>
+    </order>"#;
+    let config = json!({"text":"{{ $json.body }}"});
+    let output = xml
+        .execute(ctx(&config, vec![json!({"body": body})]))
+        .await
+        .unwrap();
+    let items = port(output, MAIN);
+    assert_eq!(
+        items,
+        vec![json!({"parsed": {"order": {
+            "@attributes": {"id": "042"},
+            "item": [{"name": "Pen", "quantity": "2"}, {"name": "Paper", "quantity": "5"}],
+            "total": {"@attributes": {"currency": "EUR"}, "#text": "12.00"},
+            "notes": ""
+        }}})]
+    );
+
+    let split = registry.get("core.splitOut").unwrap();
+    let output = split
+        .execute(ctx(
+            &json!({"field": "parsed.order.item", "outputField": "item"}),
+            items,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        port(output, MAIN),
+        vec![
+            json!({"item": {"name": "Pen", "quantity": "2"}}),
+            json!({"item": {"name": "Paper", "quantity": "5"}}),
+        ]
+    );
+
+    for (format, expected) in [
+        ("values", json!({"a": "2"})),
+        (
+            "tree",
+            json!({"type": "element", "name": "a", "namespace": null, "attributes": [],
+                   "children": [{"type": "text", "value": "2"}]}),
+        ),
+    ] {
+        let config = json!({"text": "<a>2</a>", "outputFormat": format});
+        let output = xml.execute(ctx(&config, vec![json!({})])).await.unwrap();
+        assert_eq!(port(output, MAIN), vec![json!({"parsed": expected})]);
+    }
+
+    let invalid = json!({"text": "<a/>", "outputFormat": "other"});
+    assert!(xml.check_config(&invalid).is_err());
+    let error = xml
+        .execute(ctx(&invalid, vec![json!({})]))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, NodeError::Config(_)));
 }
 
 #[tokio::test]
