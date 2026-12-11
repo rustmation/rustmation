@@ -1,0 +1,17 @@
+{
+  "id": "bench-latency",
+  "name": "Benchmark: latency and throughput",
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "nodes": [
+    {"id":"webhook","name":"Webhook","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"webhookId":"bench-latency","parameters":{"path":"bench-latency","httpMethod":"POST","responseMode":"lastNode","responseData":"firstEntryJson"}},
+    {"id":"set","name":"Set","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[200,0],"parameters":{"includeOtherFields":true,"assignments":{"assignments":[{"id":"bench-value","name":"bench","value":"yes","type":"string"}]}}},
+    {"id":"if","name":"If","type":"n8n-nodes-base.if","typeVersion":2.2,"position":[400,0],"parameters":{"conditions":{"options":{"caseSensitive":true,"typeValidation":"strict","version":2},"combinator":"and","conditions":[{"id":"match","leftValue":"={{ $json.bench }}","rightValue":"yes","operator":{"type":"string","operation":"equals"}}]}}},
+    {"id":"http","name":"HTTP","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[600,0],"parameters":{"url":"http://mock:8080/","options":{}}}
+  ],
+  "connections": {
+    "Webhook":{"main":[[{"node":"Set","type":"main","index":0}]]},
+    "Set":{"main":[[{"node":"If","type":"main","index":0}]]},
+    "If":{"main":[[{"node":"HTTP","type":"main","index":0}],[]]}
+  }
+}

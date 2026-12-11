@@ -1,0 +1,62 @@
+@import './tokyo-night.css';
+@import './catppuccin.css';
+@import './solarized.css';
+@import './modern-pulse.css';
+
+/* Shared role mappings for the built-in alternatives, also used in scheme swatches. */
+[data-scheme]:where(:not([data-scheme^='default-'])) {
+  --theme-color: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --dialog: var(--popover);
+  --secondary: var(--scheme-secondary, var(--muted));
+  --secondary-foreground: var(--scheme-secondary-text, var(--foreground));
+  --accent: color-mix(in oklab, var(--secondary-accent) 12%, var(--card));
+  --accent-foreground: var(--foreground);
+  --primary-text: var(--scheme-primary-text, var(--primary));
+  --ring: var(--scheme-ring, var(--primary-text));
+  --input: var(--scheme-control);
+  --destructive-button: var(--destructive);
+  --destructive-button-hover: color-mix(in oklab, var(--destructive) 92%, var(--background));
+  --destructive-button-text: var(--primary-foreground);
+  --json-key: var(--info);
+  --json-string: var(--success);
+  --json-number: var(--warning);
+  --json-literal: var(--scheme-violet);
+}
+
+:root[data-scheme]:not([data-scheme^='default-']) {
+  --canvas-node-border: var(--primary-text);
+  --canvas-node-highlight: var(--primary-text);
+}
+
+:root[data-scheme]:not([data-scheme^='default-']) [data-sonner-toaster] {
+  --success-bg: color-mix(in oklab, var(--success) 8%, var(--popover));
+  --success-text: var(--success);
+  --success-border: var(--border);
+  --info-bg: color-mix(in oklab, var(--info) 8%, var(--popover));
+  --info-text: var(--info);
+  --info-border: var(--border);
+  --warning-bg: color-mix(in oklab, var(--warning) 8%, var(--popover));
+  --warning-text: var(--warning);
+  --warning-border: var(--border);
+  --error-bg: color-mix(in oklab, var(--destructive) 8%, var(--popover));
+  --error-text: var(--destructive);
+  --error-border: var(--border);
+}
+
+:root[data-scheme]:not([data-scheme^='default-']) .vue-flow {
+  --xy-background-pattern-dots-color: var(--border);
+  --xy-minimap-background-color: var(--card);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--background) 60%, transparent);
+  --xy-minimap-node-stroke-color: var(--canvas-node-border);
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: var(--accent);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--accent-foreground);
+  --xy-controls-button-border-color: var(--border);
+  --xy-selection-background-color: color-mix(in srgb, var(--primary) 12%, transparent);
+  --xy-selection-border: 1px dotted var(--ring);
+  --xy-attribution-background-color: var(--card);
+}

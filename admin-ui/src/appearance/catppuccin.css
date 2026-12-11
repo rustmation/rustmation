@@ -1,0 +1,72 @@
+/* Adapted from Catppuccin (MIT); see PALETTE-SOURCES.md. */
+[data-scheme='catppuccin-latte'] {
+  --background: #eff1f5;
+  --foreground: #4c4f69;
+  --card: #fafbfe;
+  --muted: #e6e9ef;
+  --muted-foreground: #5c5f77;
+  --border: #acb0be;
+  --scheme-control: #777a90;
+  --primary: #7627d6;
+  --primary-foreground: #ffffff;
+  --secondary-accent: #a33b85;
+  --destructive: #bc1035;
+  --success: #326e25;
+  --info: #1d50bd;
+  --warning: #80500f;
+  --scheme-violet: #7627d6;
+}
+
+[data-scheme='catppuccin-frappe'] {
+  --background: #303446;
+  --foreground: #c6d0f5;
+  --card: #3a3e52;
+  --muted: #414559;
+  --muted-foreground: #b5bfe2;
+  --border: #626880;
+  --scheme-control: #949cbb;
+  --primary: #ca9ee6;
+  --primary-foreground: #232634;
+  --secondary-accent: #f4b8e4;
+  --destructive: #ffabb0;
+  --success: #a6d189;
+  --info: #99d1db;
+  --warning: #e5c890;
+  --scheme-violet: #ca9ee6;
+}
+
+[data-scheme='catppuccin-macchiato'] {
+  --background: #24273a;
+  --foreground: #cad3f5;
+  --card: #30344a;
+  --muted: #363a4f;
+  --muted-foreground: #b8c0e0;
+  --border: #5b6078;
+  --scheme-control: #8087a2;
+  --primary: #c6a0f6;
+  --primary-foreground: #181926;
+  --secondary-accent: #f5bde6;
+  --destructive: #fda4b2;
+  --success: #a6da95;
+  --info: #91d7e3;
+  --warning: #eed49f;
+  --scheme-violet: #c6a0f6;
+}
+
+[data-scheme='catppuccin-mocha'] {
+  --background: #1e1e2e;
+  --foreground: #cdd6f4;
+  --card: #29293d;
+  --muted: #313244;
+  --muted-foreground: #bac2de;
+  --border: #585b70;
+  --scheme-control: #7f849c;
+  --primary: #cba6f7;
+  --primary-foreground: #11111b;
+  --secondary-accent: #f5c2e7;
+  --destructive: #f38ba8;
+  --success: #a6e3a1;
+  --info: #89dceb;
+  --warning: #f9e2af;
+  --scheme-violet: #cba6f7;
+}

@@ -1,0 +1,325 @@
+use rustmation_db::{PgPool, Uuid, queue, retention::FlowSettings, runs as store};
+use rustmation_engine::{FlowDefinition, NodeCatalog};
+use rustmation_nodes::Registry;
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::{Error, Result, events::RunEvents, flows};
+use std::time::Duration;
+
+pub async fn wait(
+    pool: &PgPool,
+    events: &RunEvents,
+    tenant: Uuid,
+    id: Uuid,
+    seconds: u32,
+) -> Result<store::RunSummary> {
+    let mut notifications = events.subscribe();
+    let deadline = tokio::time::sleep(Duration::from_secs(u64::from(seconds.min(30))));
+    tokio::pin!(deadline);
+    let mut tick = tokio::time::interval(Duration::from_secs(2));
+    tick.tick().await;
+    loop {
+        let run = store::status(pool, tenant, id)
+            .await?
+            .ok_or(Error::NotFound("run"))?;
+        if run.status.is_final() || seconds == 0 {
+            return Ok(run);
+        }
+        loop {
+            tokio::select! {
+                _ = &mut deadline => return store::status(pool, tenant, id).await?.ok_or(Error::NotFound("run")),
+                _ = tick.tick() => break,
+                result = notifications.recv() => {
+                    if result.map_or(true, |run| run == id) { break; }
+                }
+            }
+        }
+    }
+}
+
+pub struct Start<'a> {
+    pub flow: Uuid,
+    pub draft: Option<&'a FlowDefinition>,
+    pub trigger_node: Option<&'a str>,
+    pub target_node: Option<&'a str>,
+    pub reuse_run: Option<Uuid>,
+    pub settings: Option<&'a FlowSettings>,
+    pub input: &'a Value,
+}
+
+pub async fn start(
+    pool: &PgPool,
+    registry: &Registry,
+    tenant: Uuid,
+    input: Start<'_>,
+) -> Result<Uuid> {
+    let saved = flows::get(pool, tenant, input.flow).await?;
+    let definition = input.draft.unwrap_or(&saved.definition.0);
+    flows::validate(registry, definition)?;
+    rustmation_db::flows::validate_error_flow(pool, tenant, Some(input.flow), input.settings)
+        .await?;
+    let trigger = definition
+        .select_trigger(registry, input.trigger_node)
+        .map_err(|error| Error::Invalid(error.to_string()))?;
+    let path = if let Some(target) = input.target_node {
+        if definition.node(target).is_none() {
+            return Err(Error::NotFound("target node"));
+        }
+        let path = definition.path_to(target);
+        if !path.contains(trigger.id.as_str()) {
+            return Err(Error::Invalid(
+                "select a trigger that reaches the target node".into(),
+            ));
+        }
+        Some(path)
+    } else {
+        None
+    };
+    let start = queue::Start {
+        node: Some(&trigger.id),
+        settings: input.settings.or(Some(&saved.settings.0)),
+        stop_node: input.target_node,
+        version: (definition == &saved.definition.0
+            && input
+                .settings
+                .is_none_or(|settings| settings == &saved.settings.0))
+        .then_some(saved.draft_version),
+        ..queue::Start::new("manual", queue::RunMode::Manual)
+    };
+    let Some(source_id) = input.reuse_run else {
+        return queue::enqueue(
+            pool,
+            tenant,
+            input.flow,
+            start,
+            input.input,
+            Some(definition),
+        )
+        .await?
+        .ok_or(Error::NotFound("flow"));
+    };
+    let (Some(mut path), Some(target)) = (path, input.target_node) else {
+        return Err(Error::Invalid(
+            "reusing output requires a target node".into(),
+        ));
+    };
+    path.remove(target);
+    let mut tx = pool.begin().await.map_err(rustmation_db::DbError::from)?;
+    let source = queue::reuse_source(&mut *tx, tenant, input.flow, source_id)
+        .await?
+        .ok_or(Error::Conflict(
+            "select a finished run with retained output from this flow",
+        ))?;
+    let old_trigger = source
+        .definition
+        .select_trigger(registry, source.trigger_node.as_deref())
+        .map_err(|error| Error::Invalid(error.to_string()))?;
+    if old_trigger.id != trigger.id
+        || !compatible(definition, &source.definition, &path, source.manual)
+    {
+        return Err(Error::Conflict(
+            "the upstream graph or trigger changed; use Execute up to here",
+        ));
+    }
+    let run = queue::enqueue(
+        &mut *tx,
+        tenant,
+        input.flow,
+        start,
+        &source.input,
+        Some(definition),
+    )
+    .await?
+    .ok_or(Error::NotFound("flow"))?;
+    let variables: sqlx::types::Json<Value> =
+        sqlx::query_scalar("SELECT variables FROM runs WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant)
+            .bind(run)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(rustmation_db::DbError::from)?;
+    if source.variables.0 != variables.0 {
+        return Err(Error::Conflict(
+            "environment variables changed; use Execute up to here",
+        ));
+    }
+    let ancestors: Vec<_> = path.into_iter().collect();
+    let copied = queue::copy_completed(&mut tx, run, source_id, Some(&ancestors)).await?;
+    if copied != ancestors.len() as u64 {
+        return Err(Error::Conflict(
+            "the source run did not finish all upstream nodes; use Execute up to here",
+        ));
+    }
+    tx.commit().await.map_err(rustmation_db::DbError::from)?;
+    Ok(run)
+}
+
+fn compatible(
+    current: &FlowDefinition,
+    old: &FlowDefinition,
+    path: &std::collections::HashSet<&str>,
+    source_manual: bool,
+) -> bool {
+    path.iter().all(|id| {
+        let Some((a, b)) = current.node(id).zip(old.node(id)) else {
+            return false;
+        };
+        a.kind == b.kind
+            && a.config == b.config
+            && a.settings == b.settings
+            && if source_manual {
+                a.pin_data == b.pin_data
+            } else {
+                a.pin_data.is_empty()
+            }
+            && current.incoming(id).eq(old.incoming(id))
+    })
+}
+
+pub async fn get(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<store::RunRow> {
+    store::get(pool, tenant, id)
+        .await?
+        .ok_or(Error::NotFound("run"))
+}
+
+pub async fn list(
+    pool: &PgPool,
+    tenant: Uuid,
+    flow: Uuid,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<store::RunSummary>, i64)> {
+    Ok(store::list(pool, tenant, flow, limit, offset).await?)
+}
+
+pub async fn state(
+    pool: &PgPool,
+    tenant: Uuid,
+    id: Uuid,
+) -> Result<Option<(store::RunSummary, Vec<queue::NodeState>)>> {
+    let Some(run) = store::status(pool, tenant, id).await? else {
+        return Ok(None);
+    };
+    Ok(Some((run, queue::node_states(pool, id).await?)))
+}
+
+pub async fn cancel(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<rustmation_db::RunStatus> {
+    store::request_cancel(pool, tenant, id)
+        .await?
+        .ok_or(Error::Conflict("run is not active"))
+}
+
+#[derive(Clone, Copy)]
+pub enum Side {
+    Input,
+    Output,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Source {
+    pub node_id: String,
+    pub port: String,
+    pub to_port: String,
+    pub item_count: i64,
+}
+
+pub struct Page<'a> {
+    pub run: Uuid,
+    pub node: &'a str,
+    pub side: Side,
+    pub source: &'a str,
+    pub port: &'a str,
+    pub offset: i64,
+    pub limit: i64,
+    pub max_item_bytes: Option<i32>,
+}
+
+pub struct NodeData {
+    pub sources: Vec<Source>,
+    pub selected: Option<Source>,
+    pub items: Value,
+    pub total: i64,
+    pub node_state: Option<queue::NodeState>,
+    pub data_discarded: bool,
+}
+
+pub async fn node_data(
+    pool: &PgPool,
+    registry: &Registry,
+    tenant: Uuid,
+    page: Page<'_>,
+) -> Result<NodeData> {
+    let run = get(pool, tenant, page.run).await?;
+    let data_discarded = run
+        .summary
+        .data_policy
+        .outputs_discarded(run.summary.status);
+    let definition = run.definition.0;
+    let node = definition
+        .node(page.node)
+        .ok_or(Error::NotFound("node in this run"))?;
+    let states = queue::node_states(pool, page.run).await?;
+    let state_of = |id: &str| states.iter().find(|state| state.node_id == id);
+    let count = |id: &str, port: &str| state_of(id).map_or(0, |state| state.count(port));
+
+    let sources: Vec<Source> = match page.side {
+        Side::Input => definition
+            .incoming(page.node)
+            .map(|edge| Source {
+                node_id: edge.from.clone(),
+                port: edge.from_port.clone(),
+                to_port: edge.to_port.clone(),
+                item_count: count(&edge.from, &edge.from_port),
+            })
+            .collect(),
+        Side::Output => {
+            let mut ports = registry.output_ports(node);
+            if let Some(state) = state_of(page.node) {
+                for port in state.item_counts.0.keys() {
+                    if !ports.contains(port) {
+                        ports.push(port.clone());
+                    }
+                }
+            }
+            ports
+                .into_iter()
+                .map(|port| Source {
+                    node_id: node.id.clone(),
+                    item_count: count(&node.id, &port),
+                    port,
+                    to_port: String::new(),
+                })
+                .collect()
+        }
+    };
+    let selected = sources
+        .iter()
+        .find(|source| source.node_id == page.source && source.port == page.port)
+        .or_else(|| sources.iter().find(|source| source.item_count > 0))
+        .or_else(|| sources.first())
+        .cloned();
+    let (total, items) = match &selected {
+        Some(source) if source.item_count > 0 && !data_discarded => store::output_page(
+            pool,
+            page.run,
+            &source.node_id,
+            &source.port,
+            page.offset,
+            page.limit,
+            page.max_item_bytes,
+        )
+        .await?
+        .unwrap_or((0, json!([]))),
+        _ => (0, json!([])),
+    };
+    let node_state = states.into_iter().find(|state| state.node_id == node.id);
+    Ok(NodeData {
+        sources,
+        selected,
+        items,
+        total,
+        node_state,
+        data_discarded,
+    })
+}

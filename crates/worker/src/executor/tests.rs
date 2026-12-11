@@ -1,0 +1,978 @@
+//! Executor integration tests. They need Postgres: `just test-db`.
+
+use rustmation_db::{DEFAULT_TENANT_ID, RunStatus, Uuid, flows, queue};
+use rustmation_engine::{Edge, FlowDefinition, Node, OnError, Retry};
+use rustmation_nodes::BuiltinOptions;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+use super::*;
+
+struct TestAiCredential(String);
+
+#[async_trait::async_trait]
+impl CredentialResolver for TestAiCredential {
+    async fn resolve(
+        &self,
+        _: Uuid,
+    ) -> Result<rustmation_credentials::Resolved, rustmation_credentials::ResolveError> {
+        let (_, secrets) = rustmation_credentials::descriptor::by_id("openAiApi")
+            .unwrap()
+            .split(
+                [("apiKey".to_owned(), "test-ai-credential-key".to_owned())].into(),
+                true,
+            )
+            .unwrap();
+        Ok(rustmation_credentials::Resolved {
+            kind: "openAiApi".into(),
+            public: [("baseUrl".into(), self.0.clone())].into(),
+            secrets,
+        })
+    }
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn agent_recovers_after_a_subflow_tool_and_persists_usage_once(pool: PgPool) {
+    use axum::{Json, Router, routing::post};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let requests = Arc::new(AtomicUsize::new(0));
+    let api = Router::new().route("/v1/chat/completions", post({
+        let requests = requests.clone();
+        move |Json(body): Json<Value>| {
+            let requests = requests.clone();
+            async move {
+                let count = requests.fetch_add(1, Ordering::Relaxed);
+                let message = if count == 0 {
+                    json!({"tool_calls":[{"id":"tool-1","type":"function",
+                        "function":{"name":"lookup","arguments":"{\"value\":8}"}}]})
+                } else {
+                    assert_eq!(body["messages"].as_array().unwrap().last().unwrap()["role"], "tool");
+                    assert_eq!(body["messages"].as_array().unwrap().last().unwrap()["content"], "[{\"value\":8}]");
+                    json!({"content":"Order 8 found"})
+                };
+                Json(json!({"choices":[{"message": message}], "usage":{"prompt_tokens":4,"completion_tokens":2}}))
+            }
+        }
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let resolver = TestAiCredential(format!("http://{}/v1", listener.local_addr().unwrap()));
+    let provider = tokio::spawn(async move { axum::serve(listener, api).await.unwrap() });
+    let child_flow = save_subflow_test(&pool, &FlowDefinition {
+        nodes: vec![node("accept", "trigger.subflow", json!({
+            "description":"Look up an order",
+            "inputSchema":{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]},
+        }))],
+        edges: vec![],
+    }).await;
+    let definition = FlowDefinition {
+        nodes: vec![
+            node("start", "trigger.start", Value::Null),
+            node(
+                "agent",
+                "ai.agent",
+                json!({
+                    "model":"mock", "credential":Uuid::new_v4(), "sessionKey":"orders",
+                    "tools":[{"kind":"flow","flowId":child_flow,"name":"lookup"}],
+                }),
+            ),
+        ],
+        edges: vec![Edge::new("start", "agent")],
+    };
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let run = start(&pool, definition, json!({"instruction":"Find order 8"})).await;
+    let parent = run.id;
+    assert_eq!(
+        super::run(&pool, &registry, LIMITS, run, &resolver)
+            .await
+            .unwrap(),
+        Outcome::Suspended
+    );
+    let child = queue::claim_next(&pool, "replacement-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    let claim = child.claim();
+    assert_eq!(execute(&pool, child).await, Outcome::Succeeded);
+    queue::finish(&pool, claim, RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+    let recovered = queue::claim_next(&pool, "crashed-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(recovered.id, parent);
+    assert_eq!(
+        queue::node_started(&pool, recovered.claim(), "agent")
+            .await
+            .unwrap(),
+        1
+    );
+    sqlx::query("UPDATE runs SET heartbeat_at = now() - interval '100 sec' WHERE id = $1")
+        .bind(parent)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queue::requeue_stale(&pool, 60, 10).await.unwrap(), 1);
+    let resumed = queue::claim_next(&pool, "replacement-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        super::run(&pool, &registry, LIMITS, resumed, &resolver)
+            .await
+            .unwrap(),
+        Outcome::Succeeded
+    );
+    assert_eq!(requests.load(Ordering::Relaxed), 2);
+    let (_, children) =
+        rustmation_db::runs::children(&pool, DEFAULT_TENANT_ID, parent, "agent", 10, 0)
+            .await
+            .unwrap();
+    assert_eq!(children, 1);
+    let result = queue::port_items(&pool, parent, "agent", "main")
+        .await
+        .unwrap();
+    assert_eq!(result[0]["text"], "Order 8 found");
+    let state = states(&pool, parent).await.remove("agent").unwrap();
+    assert_eq!(state.usage.unwrap().0["input_tokens"], 8);
+    let (_, steps) = rustmation_db::ai::trace(&pool, DEFAULT_TENANT_ID, parent, "agent", 10, 0)
+        .await
+        .unwrap();
+    assert_eq!(steps, 4);
+    provider.abort();
+}
+
+async fn save_subflow_test(pool: &PgPool, definition: &FlowDefinition) -> Uuid {
+    flows::save(
+        pool,
+        DEFAULT_TENANT_ID,
+        flows::Save {
+            id: None,
+            name: "Sub-flow test",
+            definition,
+            enabled: true,
+            settings: None,
+            credentials: &[],
+            registrations: &[],
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .id
+}
+
+fn call_definition(child: Uuid, wait: bool) -> FlowDefinition {
+    FlowDefinition {
+        nodes: vec![
+            node("start", "trigger.start", Value::Null),
+            node(
+                "call",
+                "core.executeFlow",
+                json!({
+                    "flowId": child,
+                    "mode": "perItem",
+                    "wait": wait,
+                    "mapping": [{"name": "value", "value": "{{ $json.number * 2 }}"}],
+                }),
+            ),
+        ],
+        edges: vec![Edge::new("start", "call")],
+    }
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn waits_for_children_and_collects_retained_results_in_input_order(pool: PgPool) {
+    let child_flow = save_subflow_test(&pool, &FlowDefinition {
+        nodes: vec![node("accept", "trigger.subflow", json!({"inputSchema": {
+            "type": "object", "properties": {"value": {"type": "integer"}}, "required": ["value"],
+        }}))],
+        edges: vec![],
+    }).await;
+    let parent_flow = save_subflow_test(&pool, &call_definition(child_flow, true)).await;
+    let parent = queue::enqueue(
+        &pool,
+        DEFAULT_TENANT_ID,
+        parent_flow,
+        queue::Start::new("webhook", queue::RunMode::Trigger),
+        &json!([{"number": 7}, {"number": 1}, {"number": 3}]),
+        None,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let run = queue::claim_next(&pool, "only-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.id, parent);
+    assert_eq!(execute(&pool, run).await, Outcome::Suspended);
+    let (children, total) =
+        rustmation_db::runs::children(&pool, DEFAULT_TENANT_ID, parent, "call", 10, 0)
+            .await
+            .unwrap();
+    assert_eq!(total, 3);
+    assert!(
+        children
+            .iter()
+            .all(|child| child.parent_flow_id == Some(parent_flow))
+    );
+    let mut claims = Vec::new();
+    for _ in 0..3 {
+        let run = queue::claim_next(&pool, "only-worker")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(run.id, parent);
+        claims.push(run);
+    }
+    assert!(
+        queue::claim_next(&pool, "only-worker")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // Finish out of order. The parent must still observe input order.
+    while let Some(run) = claims.pop() {
+        let claim = run.claim();
+        assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
+        queue::finish(&pool, claim, RunStatus::Succeeded, None)
+            .await
+            .unwrap();
+        assert!(
+            queue::port_items(&pool, claim.id, "accept", "main")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        if !claims.is_empty() {
+            assert!(
+                queue::claim_next(&pool, "only-worker")
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
+    let run = queue::claim_next(&pool, "only-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.id, parent);
+    assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
+    assert_eq!(
+        queue::port_items(&pool, parent, "call", "main")
+            .await
+            .unwrap(),
+        vec![
+            json!({"value": 14}),
+            json!({"value": 2}),
+            json!({"value": 6})
+        ],
+    );
+    assert_eq!(states(&pool, parent).await["call"].attempts, 1);
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn cancels_waited_children_and_bounds_recursive_calls(pool: PgPool) {
+    let child_flow = save_subflow_test(
+        &pool,
+        &FlowDefinition {
+            nodes: vec![node("accept", "trigger.subflow", Value::Null)],
+            edges: vec![],
+        },
+    )
+    .await;
+    let run = start(
+        &pool,
+        call_definition(child_flow, true),
+        json!([{"number": 1}, {"number": 2}]),
+    )
+    .await;
+    let parent = run.id;
+    assert_eq!(execute(&pool, run).await, Outcome::Suspended);
+    assert_eq!(
+        rustmation_db::runs::request_cancel(&pool, DEFAULT_TENANT_ID, parent)
+            .await
+            .unwrap(),
+        Some(RunStatus::Cancelled)
+    );
+    let (children, count) =
+        rustmation_db::runs::children(&pool, DEFAULT_TENANT_ID, parent, "call", 10, 0)
+            .await
+            .unwrap();
+    assert_eq!(count, 2);
+    assert!(
+        children
+            .iter()
+            .all(|child| child.status == RunStatus::Cancelled)
+    );
+    assert!(queue::claim_next(&pool, "worker").await.unwrap().is_none());
+
+    let run = start(
+        &pool,
+        call_definition(child_flow, false),
+        json!({"number": 3}),
+    )
+    .await;
+    let parent = run.id;
+    assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
+    let ids = queue::port_items(&pool, parent, "call", "main")
+        .await
+        .unwrap();
+    let child = queue::claim_next(&pool, "worker").await.unwrap().unwrap();
+    assert_eq!(ids, vec![json!({"runId": child.id})]);
+    queue::finish(&pool, child.claim(), RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+
+    let run = start(
+        &pool,
+        call_definition(child_flow, true),
+        json!({"number": 3}),
+    )
+    .await;
+    sqlx::query("UPDATE runs SET depth = 10 WHERE id = $1")
+        .bind(run.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(matches!(execute(&pool, run).await, Outcome::Failed(error) if error.contains("depth")));
+    assert!(queue::claim_next(&pool, "worker").await.unwrap().is_none());
+
+    let input = Value::Array(vec![
+        json!({"number": 1});
+        rustmation_triggers::subflow::MAX_CALLS + 1
+    ]);
+    let run = start(&pool, call_definition(child_flow, false), input).await;
+    assert!(matches!(execute(&pool, run).await, Outcome::Failed(error) if error.contains("1000")));
+    assert!(queue::claim_next(&pool, "worker").await.unwrap().is_none());
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn webhook_response_survives_terminal_payload_cleanup(pool: PgPool) {
+    use rustmation_db::{runs, triggers};
+
+    for (response_mode, status, expected) in [
+        ("whenFinished", 200, json!({"body": {"order": 7}})),
+        ("respond", 201, json!({"order": 7})),
+    ] {
+        let tenant = DEFAULT_TENANT_ID;
+        let path = format!("orders/{response_mode}");
+        let mut definition = FlowDefinition {
+            nodes: vec![
+                node("manual", "trigger.start", Value::Null),
+                node(
+                    "web",
+                    "trigger.webhook",
+                    json!({"path": path, "responseMode": response_mode}),
+                ),
+            ],
+            edges: vec![],
+        };
+        if response_mode == "respond" {
+            definition.nodes.push(node(
+                "reply",
+                "core.respond",
+                json!({"status": 201, "body": "{{ $json.body }}"}),
+            ));
+            definition.edges.push(Edge::new("web", "reply"));
+        }
+        flows::save(
+            &pool,
+            tenant,
+            flows::Save {
+                id: None,
+                name: "Webhook regression",
+                definition: &definition,
+                enabled: true,
+                settings: None,
+                credentials: &[],
+                registrations: &rustmation_triggers::registrations(&definition).unwrap(),
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let route = triggers::lookup_webhook(&pool, "default", &path)
+            .await
+            .unwrap()
+            .unwrap();
+        let run_id = triggers::enqueue_webhook(&pool, &route, &json!({"body": {"order": 7}}))
+            .await
+            .unwrap()
+            .unwrap();
+        let run = queue::claim_next(&pool, "test-worker")
+            .await
+            .unwrap()
+            .unwrap();
+        let claim = run.claim();
+        assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
+        assert_eq!(
+            states(&pool, run_id).await["manual"].status,
+            RunStatus::Skipped
+        );
+        queue::finish(&pool, claim, RunStatus::Succeeded, None)
+            .await
+            .unwrap();
+        let (_, response) = runs::webhook_response(&pool, tenant, run_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let response = response.unwrap().0;
+        assert_eq!(response.status, status);
+        assert_eq!(response.body, expected);
+        assert!(
+            queue::port_items(&pool, run_id, "web", "main")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+const LIMITS: Limits = Limits {
+    max_node_output_bytes: 1024 * 1024,
+};
+
+fn node(id: &str, kind: &str, config: Value) -> Node {
+    Node {
+        id: id.into(),
+        kind: kind.into(),
+        name: String::new(),
+        pin_data: Default::default(),
+        config,
+        settings: Default::default(),
+        position: None,
+    }
+}
+
+fn is_adult() -> Value {
+    json!({ "conditions": { "conditions": [
+        { "left": "{{ $json.age }}", "operator": "gte", "right": "18" }
+    ] } })
+}
+
+async fn start(pool: &PgPool, definition: FlowDefinition, input: Value) -> queue::ClaimedRun {
+    let flow = flows::save(
+        pool,
+        DEFAULT_TENANT_ID,
+        flows::Save {
+            id: None,
+            name: "test",
+            definition: &definition,
+            enabled: true,
+            settings: None,
+            credentials: &[],
+            registrations: &[],
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    queue::enqueue(
+        pool,
+        DEFAULT_TENANT_ID,
+        flow.id,
+        queue::Start::new("manual", queue::RunMode::Manual),
+        &input,
+        None,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    queue::claim_next(pool, "test-worker")
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn execute(pool: &PgPool, run: queue::ClaimedRun) -> Outcome {
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    run_once(pool, &registry, LIMITS, run).await
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn pinned_data_changes_only_manual_execution(pool: PgPool) {
+    let mut definition = branching_flow();
+    definition.nodes[0]
+        .pin_data
+        .insert("main".into(), vec![json!({"age": 20})]);
+    let input = json!({"age": 10});
+    let manual = start(&pool, definition, input.clone()).await;
+    let manual_id = manual.id;
+    let flow_id = manual.flow_id;
+    assert!(matches!(execute(&pool, manual).await, Outcome::Succeeded));
+    assert_eq!(
+        queue::port_items(&pool, manual_id, "start", "main")
+            .await
+            .unwrap(),
+        [json!({"age": 20})],
+    );
+    let triggered_id = queue::enqueue(
+        &pool,
+        DEFAULT_TENANT_ID,
+        flow_id,
+        queue::Start::new("webhook", queue::RunMode::Trigger),
+        &input,
+        None,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let triggered = queue::claim_next(&pool, "test-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(triggered.id, triggered_id);
+    assert!(matches!(
+        execute(&pool, triggered).await,
+        Outcome::Succeeded
+    ));
+    assert_eq!(
+        queue::port_items(&pool, triggered_id, "start", "main")
+            .await
+            .unwrap(),
+        [input],
+    );
+}
+
+async fn run_once(
+    pool: &PgPool,
+    registry: &Registry,
+    limits: Limits,
+    run: queue::ClaimedRun,
+) -> Outcome {
+    super::run(
+        pool,
+        registry,
+        limits,
+        run,
+        &rustmation_credentials::NoCredentials,
+    )
+    .await
+    .unwrap()
+}
+
+async fn states(pool: &PgPool, run_id: Uuid) -> HashMap<String, queue::NodeState> {
+    queue::node_states(pool, run_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.node_id.clone(), s))
+        .collect()
+}
+
+fn branching_flow() -> FlowDefinition {
+    FlowDefinition {
+        nodes: vec![
+            node("start", "trigger.start", Value::Null),
+            node("check", "core.if", is_adult()),
+            node(
+                "adult",
+                "core.set",
+                json!({ "assignments": [{ "name": "kind", "value": "adult" }] }),
+            ),
+            node(
+                "minor",
+                "core.set",
+                json!({ "assignments": [{ "name": "kind", "value": "minor" }] }),
+            ),
+            node("merge", "core.merge", json!({ "mode": "append" })),
+        ],
+        edges: vec![
+            Edge::new("start", "check"),
+            Edge::new("check", "adult").ports("true", "main"),
+            Edge::new("check", "minor").ports("false", "main"),
+            Edge::new("adult", "merge").ports("main", "input1"),
+            Edge::new("minor", "merge").ports("main", "input2"),
+        ],
+    }
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn routes_items_and_skips_empty_branches(pool: PgPool) {
+    let run = start(
+        &pool,
+        branching_flow(),
+        json!([{ "age": 20 }, { "age": 40 }]),
+    )
+    .await;
+    let run_id = run.id;
+    assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
+
+    let s = states(&pool, run_id).await;
+    assert_eq!(s["check"].count("true"), 2);
+    assert_eq!(s["check"].count("false"), 0);
+    assert_eq!(s["minor"].status, RunStatus::Skipped);
+    assert_eq!(s["merge"].status, RunStatus::Succeeded);
+    let merged = queue::port_items(&pool, run_id, "merge", "main")
+        .await
+        .unwrap();
+    assert_eq!(
+        merged,
+        vec![
+            json!({ "age": 20, "kind": "adult" }),
+            json!({ "age": 40, "kind": "adult" })
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn merges_both_branches(pool: PgPool) {
+    let run = start(
+        &pool,
+        branching_flow(),
+        json!([{ "age": 20 }, { "age": 9 }]),
+    )
+    .await;
+    let run_id = run.id;
+    assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
+    let merged = queue::port_items(&pool, run_id, "merge", "main")
+        .await
+        .unwrap();
+    assert_eq!(merged.len(), 2);
+    assert_eq!(merged[1]["kind"], "minor");
+
+    // Paged reads for the editor.
+    let (total, page) =
+        rustmation_db::runs::output_page(&pool, run_id, "merge", "main", 1, 10, None)
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(total, 2);
+    assert_eq!(page, json!([{ "age": 9, "kind": "minor" }]));
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn resumes_without_rerunning_finished_nodes(pool: PgPool) {
+    let run = start(&pool, branching_flow(), json!({ "age": 30 })).await;
+    let run_id = run.id;
+    assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
+    let before = states(&pool, run_id).await;
+    let expected = queue::port_items(&pool, run_id, "merge", "main")
+        .await
+        .unwrap();
+
+    // Simulate a crash before `merge` finished.
+    sqlx::query("DELETE FROM node_runs WHERE run_id = $1 AND node_id = 'merge'")
+        .bind(run_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE runs SET heartbeat_at = now() - interval '2 minutes' WHERE id = $1")
+        .bind(run_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queue::requeue_stale(&pool, 60, 3).await.unwrap(), 1);
+    let claimed = queue::claim_next(&pool, "replacement-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claimed.id, run_id);
+    assert_eq!(execute(&pool, claimed).await, Outcome::Succeeded);
+    let after = states(&pool, run_id).await;
+    assert_eq!(after["check"].started_at, before["check"].started_at);
+    assert_eq!(after["merge"].status, RunStatus::Succeeded);
+    assert_eq!(
+        queue::port_items(&pool, run_id, "merge", "main")
+            .await
+            .unwrap(),
+        expected,
+    );
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn wait_suspends_and_resumes(pool: PgPool) {
+    let flow = FlowDefinition {
+        nodes: vec![
+            node("start", "trigger.start", Value::Null),
+            node(
+                "wait",
+                "core.wait",
+                json!({ "amount": 5, "unit": "minutes" }),
+            ),
+            node("after", "core.noop", Value::Null),
+        ],
+        edges: vec![Edge::new("start", "wait"), Edge::new("wait", "after")],
+    };
+    let run = start(&pool, flow, json!({ "x": 1 })).await;
+    let run_id = run.id;
+    assert_eq!(execute(&pool, run).await, Outcome::Suspended);
+    assert_eq!(
+        states(&pool, run_id).await["wait"].status,
+        RunStatus::Waiting
+    );
+    assert!(
+        queue::claim_next(&pool, "w").await.unwrap().is_none(),
+        "not due yet"
+    );
+
+    sqlx::query("UPDATE runs SET run_after = now() WHERE id = $1")
+        .bind(run_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let again = queue::claim_next(&pool, "w").await.unwrap().unwrap();
+    assert_eq!(again.id, run_id);
+    assert_eq!(execute(&pool, again).await, Outcome::Succeeded);
+    assert_eq!(
+        queue::port_items(&pool, run_id, "after", "main")
+            .await
+            .unwrap(),
+        vec![json!({ "x": 1 })]
+    );
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn stops_when_cancelled(pool: PgPool) {
+    let run = start(&pool, branching_flow(), json!({ "age": 1 })).await;
+    let run_id = run.id;
+    rustmation_db::runs::request_cancel(&pool, DEFAULT_TENANT_ID, run_id)
+        .await
+        .unwrap();
+    assert_eq!(execute(&pool, run).await, Outcome::Cancelled);
+    assert!(states(&pool, run_id).await.is_empty());
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn fails_oversized_outputs(pool: PgPool) {
+    let run = start(
+        &pool,
+        branching_flow(),
+        json!([{ "age": 20, "blob": "x".repeat(200) }]),
+    )
+    .await;
+    let run_id = run.id;
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let tiny = Limits {
+        max_node_output_bytes: 100,
+    };
+    let Outcome::Failed(msg) = run_once(&pool, &registry, tiny, run).await else {
+        panic!("expected failure")
+    };
+    assert!(msg.contains("larger than the limit"), "{msg}");
+    let s = states(&pool, run_id).await;
+    assert_eq!(s["start"].status, RunStatus::Failed);
+}
+
+fn number_flow() -> FlowDefinition {
+    let set = node(
+        "set",
+        "core.set",
+        json!({"assignments": [{"name": "amount", "value": "{{ $json.amount }}", "type": "number"}]}),
+    );
+    FlowDefinition {
+        nodes: vec![node("start", "trigger.start", Value::Null), set],
+        edges: vec![Edge::new("start", "set")],
+    }
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn routes_only_failing_items_and_counts_inline_retries(pool: PgPool) {
+    let mut definition = number_flow();
+    definition.nodes[1].settings.on_error = OnError::ErrorOutput;
+    definition.nodes[1].settings.retry = Some(Retry {
+        max_attempts: 2,
+        delay_ms: 0,
+        ..Retry::default()
+    });
+    definition
+        .nodes
+        .push(node("handle", "core.noop", Value::Null));
+    definition
+        .edges
+        .push(Edge::new("set", "handle").ports("error", "main"));
+    let run = start(
+        &pool,
+        definition,
+        json!([{"amount": "5"}, {"amount": "bad"}]),
+    )
+    .await;
+    let id = run.id;
+    assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
+    let state = states(&pool, id).await;
+    assert_eq!(state["set"].attempts, 2);
+    assert_eq!(state["set"].error_count, 1);
+    assert_eq!(state["set"].status, RunStatus::Succeeded);
+    assert_eq!(
+        queue::port_items(&pool, id, "set", "main").await.unwrap(),
+        [json!({"amount": 5.0})]
+    );
+    let errors = queue::port_items(&pool, id, "handle", "main")
+        .await
+        .unwrap();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0]["item"], json!({"amount": "bad"}));
+    assert!(errors[0]["error"].as_str().unwrap().contains("item 1"));
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn parks_long_retry_and_fences_old_claim(pool: PgPool) {
+    let mut definition = number_flow();
+    definition.nodes[1].settings.retry = Some(Retry {
+        max_attempts: 2,
+        delay_ms: 6000,
+        ..Retry::default()
+    });
+    let run = start(&pool, definition, json!({"amount": "bad"})).await;
+    let claim = run.claim();
+    assert_eq!(execute(&pool, run).await, Outcome::Suspended);
+    let state = states(&pool, claim.id).await;
+    assert_eq!(state["set"].attempts, 1);
+    assert!(state["set"].retry_at.is_some());
+    assert!(queue::claim_next(&pool, "second").await.unwrap().is_none());
+    sqlx::query("UPDATE runs SET run_after = now() WHERE id = $1")
+        .bind(claim.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE node_runs SET retry_at = now() WHERE run_id = $1 AND node_id = 'set'")
+        .bind(claim.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let second = queue::claim_next(&pool, "second").await.unwrap().unwrap();
+    queue::finish(&pool, claim, RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+    assert!(queue::node_started(&pool, claim, "set").await.is_err());
+    assert!(matches!(execute(&pool, second).await, Outcome::Failed(_)));
+    let state = states(&pool, claim.id).await;
+    assert_eq!(state["start"].attempts, 1);
+    assert_eq!(state["set"].attempts, 2);
+    assert_eq!(state["set"].status, RunStatus::Failed);
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn enforces_node_timeout_in_flight_and_run_timeout_across_waits(pool: PgPool) {
+    let wait = |amount| FlowDefinition {
+        nodes: vec![
+            node("start", "trigger.start", Value::Null),
+            node("wait", "core.wait", json!({"amount": amount})),
+        ],
+        edges: vec![Edge::new("start", "wait")],
+    };
+    let mut definition = wait(1);
+    definition.nodes[1].settings.timeout_ms = Some(20);
+    let run = start(&pool, definition, json!({})).await;
+    assert_eq!(
+        execute(&pool, run).await,
+        node_failed("wait", "node exceeded its timeout")
+    );
+    let mut run = start(&pool, wait(30), json!({})).await;
+    run.settings.0.timeout_ms = Some(5000);
+    let claim = run.claim();
+    let deadline = run.started_at + chrono::Duration::seconds(5);
+    assert_eq!(execute(&pool, run).await, Outcome::Suspended);
+    let state = states(&pool, claim.id).await;
+    assert_eq!(state["wait"].resume_at, Some(deadline));
+    sqlx::query("UPDATE runs SET run_after = now(), started_at = now() - interval '1 minute', settings = '{\"timeout_ms\": 5000}' WHERE id = $1")
+        .bind(claim.id).execute(&pool).await.unwrap();
+    let resumed = queue::claim_next(&pool, "after-timeout")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        execute(&pool, resumed).await,
+        Outcome::Failed(RUN_TIMEOUT.into())
+    );
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn dispatches_error_flow_once_and_copies_outputs_for_retry(pool: PgPool) {
+    use rustmation_db::retention::FlowSettings;
+
+    let tenant = DEFAULT_TENANT_ID;
+    let error = FlowDefinition {
+        nodes: vec![node("error", "trigger.error", Value::Null)],
+        edges: vec![],
+    };
+    let mut original = start(&pool, number_flow(), json!({"amount": "bad"})).await;
+    let target = flows::save(
+        &pool,
+        tenant,
+        flows::Save {
+            id: None,
+            name: "Error receiver",
+            definition: &error,
+            enabled: true,
+            settings: None,
+            credentials: &[],
+            registrations: &[],
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let settings = FlowSettings {
+        error_flow_id: Some(target.id),
+        ..Default::default()
+    };
+    flows::validate_error_flow(&pool, tenant, Some(original.flow_id), Some(&settings))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE runs SET settings = $2 WHERE id = $1")
+        .bind(original.id)
+        .bind(sqlx::types::Json(&settings))
+        .execute(&pool)
+        .await
+        .unwrap();
+    original.settings.0 = settings;
+    let claim = original.claim();
+    let Outcome::Failed(message) = execute(&pool, original).await else {
+        panic!("expected failed node")
+    };
+    let (a, b) = tokio::join!(
+        queue::finish(&pool, claim, RunStatus::Failed, Some(&message)),
+        queue::finish(&pool, claim, RunStatus::Failed, Some(&message)),
+    );
+    a.unwrap();
+    b.unwrap();
+    let receiver = queue::claim_next(&pool, "error-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(receiver.flow_id, target.id);
+    assert_eq!(receiver.input.0["failedNode"], "set");
+    assert_eq!(receiver.input.0["run"], claim.id.to_string());
+    assert!(
+        queue::claim_next(&pool, "unexpected")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let queue::RetryResult::Queued(id) = queue::retry(&pool, tenant, claim.id, true, false)
+        .await
+        .unwrap()
+    else {
+        panic!("expected queued retry")
+    };
+    let copied = states(&pool, id).await;
+    assert_eq!(copied.len(), 1);
+    assert_eq!(copied["start"].status, RunStatus::Succeeded);
+    assert_eq!(
+        queue::port_items(&pool, id, "start", "main").await.unwrap(),
+        [json!({"amount": "bad"})]
+    );
+}

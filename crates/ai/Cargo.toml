@@ -1,0 +1,21 @@
+[package]
+name = "rustmation-ai"
+description = "Bounded, credential-backed model clients for Rustmation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+reqwest.workspace = true
+rustmation-credentials.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+axum.workspace = true

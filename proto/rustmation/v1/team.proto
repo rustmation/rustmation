@@ -1,0 +1,109 @@
+syntax = "proto3";
+
+package rustmation.v1;
+
+import "rustmation/v1/auth.proto";
+
+service TeamService {
+  rpc ListTenants(ListTenantsRequest) returns (ListTenantsResponse);
+  rpc SwitchTenant(SwitchTenantRequest) returns (SwitchTenantResponse);
+  rpc CreateTenant(CreateTenantRequest) returns (CreateTenantResponse);
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
+  rpc SetMember(SetMemberRequest) returns (SetMemberResponse);
+  rpc Invite(InviteRequest) returns (InviteResponse);
+  rpc AcceptInvitation(AcceptInvitationRequest) returns (AcceptInvitationResponse);
+  rpc RedeemInvitation(RedeemInvitationRequest) returns (RedeemInvitationResponse);
+  rpc SetLocalLogin(SetLocalLoginRequest) returns (SetLocalLoginResponse);
+  rpc ListAuditEvents(ListAuditEventsRequest) returns (ListAuditEventsResponse);
+}
+
+message TenantMembership {
+  string id = 1;
+  string slug = 2;
+  string name = 3;
+  string role = 4;
+  bool local_login = 5;
+}
+
+message ListTenantsRequest {}
+message ListTenantsResponse {
+  repeated TenantMembership tenants = 1;
+}
+
+message SwitchTenantRequest {
+  string tenant_id = 1;
+}
+message SwitchTenantResponse {}
+
+message CreateTenantRequest {
+  string slug = 1;
+  string name = 2;
+}
+message CreateTenantResponse {
+  string tenant_id = 1;
+}
+
+message TeamMember {
+  string id = 1;
+  string email = 2;
+  string display_name = 3;
+  string role = 4;
+}
+
+message ListMembersRequest {}
+message ListMembersResponse {
+  repeated TeamMember members = 1;
+}
+
+message SetMemberRequest {
+  string user_id = 1;
+  // Empty removes the membership.
+  string role = 2;
+}
+message SetMemberResponse {}
+
+message InviteRequest {
+  string email = 1;
+  string role = 2;
+}
+message InviteResponse {
+  string token = 1;
+}
+
+message AcceptInvitationRequest {
+  string token = 1;
+}
+message AcceptInvitationResponse {
+  string tenant_id = 1;
+}
+
+message RedeemInvitationRequest {
+  string token = 1;
+  string display_name = 2;
+  string password = 3;
+}
+message RedeemInvitationResponse {
+  User user = 1;
+}
+
+message SetLocalLoginRequest {
+  bool enabled = 1;
+}
+message SetLocalLoginResponse {}
+
+message ListAuditEventsRequest {
+  uint32 offset = 1;
+  uint32 limit = 2;
+}
+message ListAuditEventsResponse {
+  repeated AuditEvent events = 1;
+}
+
+message AuditEvent {
+  string id = 1;
+  string actor_id = 2;
+  string action = 3;
+  string target_id = 4;
+  string created_at = 5;
+  string details_json = 6;
+}

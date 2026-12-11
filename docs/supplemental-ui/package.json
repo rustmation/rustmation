@@ -1,0 +1,13 @@
+{
+  "name": "antora-supplemental-ui-template",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@antora/cli": "3.2.3",
+    "@antora/site-generator": "3.2.3",
+    "mermaid": "12.4.1",
+    "playwright": "1.65.2"
+  }
+}

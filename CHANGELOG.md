@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to Rustmation will be documented in this file.
+
+The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-10
+
+### Added
+
+- Insert a node into an existing connection or remove the connection directly from the flow canvas.
+- Choose light and dark color schemes in the Admin UI. Installation administrators can set defaults for both modes.
+- Open Admin settings from the account menu to manage tenant and installation settings in a dedicated sidebar.
+
+### Changed
+
+- Manage environment variables and Git sync in Admin settings. Editors can still look up variables and import or export flow bundles in Environments.
+
+## [0.1.0] - 2026-12-10
+
+Initial release.
+
+### Added
+
+- Self-hosted workflow automation with a visual editor and Rust workers backed by a durable PostgreSQL queue. Run workflows manually, on a schedule, through webhooks, or from MQTT, Kafka, IMAP, RSS, and file events.
+- Debug workflows with live run status, paged node inputs and outputs, partial runs, single-step execution, and pinned test data. Reuse workflows as subflows and configure retries, timeouts, and error flows.
+- Publish workflow versions independently of drafts, review version diffs, and restore earlier versions as drafts. Move workflows between environments with bundles or sync them through Git.
+- Connect HTTP APIs, databases, storage, email, messaging, and other services with built-in nodes and encrypted credentials. Extend the node catalog with sandboxed WebAssembly plugins or run JavaScript in the sandboxed Code node.
+- Use the flow assistant to propose draft edits and add AI nodes for chat, extraction, classification, embeddings, vector search, and tool-using agents. AI providers include Anthropic, OpenAI-compatible endpoints, Ollama, Opper AI, and OpenRouter.
+- Discover, build, run, and inspect workflows from MCP clients using scoped API tokens or OAuth authorization.
+- Import n8n workflows with conversion reports and credential mapping.
+- Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
+- Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
+
+[Unreleased]: https://github.com/rustmation/rustmation/compare/v0.2.0...main
+[0.2.0]: https://github.com/rustmation/rustmation/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/rustmation/rustmation/tree/v0.1.0

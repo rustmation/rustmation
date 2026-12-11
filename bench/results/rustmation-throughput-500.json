@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "engine": "rustmation",
+  "engine_version": "0.1.0",
+  "scenario": "throughput",
+  "git_sha": "100ca80a56d74f2bc2c5cd13d2f04edd6f99ef12",
+  "git_dirty": true,
+  "machine": "Darwin Apple M4 Pro; OrbStack; aarch64; 14 CPUs; 16818343936 bytes RAM",
+  "recorded_at": "2026-12-10T00:49:44.419954+00:00",
+  "topology": "1 server (2 CPUs); 2 workers (2 CPUs and 4 slots each); Postgres 18 (2 CPUs); nginx mock (1 CPU)",
+  "clients": 500,
+  "load_seconds": 60,
+  "attempted": 7290,
+  "errors": [],
+  "measurements": {
+    "client_completion_p50_ms": 3029.864666,
+    "client_completion_p95_ms": 14565.048041,
+    "client_completion_p99_ms": 15925.315250000001,
+    "completed_in_window": 6790.0,
+    "engine_completion_p50_ms": 3009.697,
+    "engine_completion_p95_ms": 14540.307999999999,
+    "engine_completion_p99_ms": 15915.729000000001,
+    "error_rate": 0.0,
+    "queue_depth_peak": 492.0,
+    "resource_samples": 372.0,
+    "runs_per_second": 113.16666666666667,
+    "succeeded_in_db": 7290.0,
+    "wall_seconds": 74.376735041
+  }
+}

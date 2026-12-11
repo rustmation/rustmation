@@ -1,0 +1,32 @@
+[package]
+name = "rustmation-nodes"
+description = "Node trait, registry and built-in node implementations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustmation-engine.workspace = true
+rustmation-credentials.workspace = true
+rustmation-triggers.workspace = true
+rustmation-expr.workspace = true
+rustmation-ai.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+reqwest.workspace = true
+rmcp = { workspace = true, features = ["transport-streamable-http-client-reqwest"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+axum.workspace = true

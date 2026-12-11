@@ -1,0 +1,36 @@
+/* Adapted from Tokyo Night (Apache-2.0); see PALETTE-SOURCES.md. */
+[data-scheme='tokyo-night-day'] {
+  --background: #e1e2e7;
+  --foreground: #242a43;
+  --card: #f0f1f5;
+  --muted: #d3d7e3;
+  --muted-foreground: #4c587e;
+  --border: #a1a6c5;
+  --scheme-control: #777f9e;
+  --primary: #2d50a4;
+  --primary-foreground: #ffffff;
+  --secondary-accent: #883b90;
+  --destructive: #a81748;
+  --success: #405c28;
+  --info: #2652a8;
+  --warning: #755423;
+  --scheme-violet: #6444a0;
+}
+
+[data-scheme='tokyo-night-night'] {
+  --background: #1a1b26;
+  --foreground: #c0caf5;
+  --card: #24283b;
+  --muted: #2f354c;
+  --muted-foreground: #a9b1d6;
+  --border: #414868;
+  --scheme-control: #67739c;
+  --primary: #7aa2f7;
+  --primary-foreground: #16161e;
+  --secondary-accent: #f0a3dd;
+  --destructive: #ff899d;
+  --success: #9ece6a;
+  --info: #7dcfff;
+  --warning: #e0af68;
+  --scheme-violet: #bb9af7;
+}

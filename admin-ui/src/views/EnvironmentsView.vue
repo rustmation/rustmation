@@ -1,0 +1,228 @@
+<script setup lang="ts">
+import { onMounted, ref, useTemplateRef, watch } from 'vue'
+import { toast } from 'vue-sonner'
+
+import { errorMessage, versionClient } from '@/api/client'
+import EnvironmentVariables from '@/components/EnvironmentVariables.vue'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { useAuthStore } from '@/stores/auth'
+import { useFlowStore } from '@/stores/flows'
+
+const auth = useAuthStore()
+const store = useFlowStore()
+const variables = useTemplateRef('variables')
+const bundleFile = useTemplateRef('bundleFile')
+const environment = ref('default')
+const includeVariables = ref(false)
+const exportEnvironment = ref('')
+const target = ref('default')
+const selection = ref<string[]>([])
+const flowsReady = ref(false)
+const flowsError = ref('')
+const busy = ref(false)
+
+watch(includeVariables, (include) => {
+  if (include && !exportEnvironment.value) exportEnvironment.value = environment.value || 'default'
+})
+
+async function loadFlows() {
+  flowsError.value = ''
+  try {
+    await store.load()
+    flowsReady.value = true
+  } catch (error) {
+    flowsReady.value = false
+    flowsError.value = errorMessage(error)
+  }
+}
+
+onMounted(loadFlows)
+
+async function action(work: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await work()
+  } catch (error) {
+    toast.error(errorMessage(error))
+  } finally {
+    busy.value = false
+  }
+}
+
+function exportBundle() {
+  return action(async () => {
+    const { bundleJson } = await versionClient.exportBundle({
+      flowIds: selection.value, environment: includeVariables.value ? exportEnvironment.value : '',
+    })
+    const url = URL.createObjectURL(new Blob([bundleJson], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'rustmation-bundle.json'
+    link.click()
+    URL.revokeObjectURL(url)
+  })
+}
+
+function importBundle() {
+  const input = bundleFile.value
+  const file = input?.files?.[0]
+  if (!input || !file) return
+  const environment = target.value
+  return action(async () => {
+    if (file.size > 2 * 1024 * 1024) throw new Error('Bundles are limited to 2 MiB.')
+    const { flowIds } = await versionClient.importBundle({ bundleJson: await file.text(), environment })
+    input.value = ''
+    toast.success(`Imported ${flowIds.length} inactive draft(s)`)
+    await Promise.all([variables.value?.load(), loadFlows()])
+  })
+}
+</script>
+
+<template>
+  <div class="h-full overflow-auto">
+    <div class="mx-auto max-w-5xl space-y-8 p-6">
+      <h1 class="text-2xl font-semibold">
+        Environments
+      </h1>
+      <section class="space-y-3">
+        <h2 class="text-lg font-semibold">
+          Variables
+        </h2>
+        <p class="text-sm text-muted-foreground">
+          Look up non-secret values for <code>$vars</code> expressions. Store secrets in Credentials.
+        </p>
+        <EnvironmentVariables
+          ref="variables"
+          v-model="environment"
+        >
+          <template
+            v-if="auth.administrator"
+            #actions
+          >
+            <Button
+              as-child
+              variant="outline"
+              size="sm"
+            >
+              <RouterLink :to="{ name: 'environment-variables', query: { environment: environment || undefined } }">
+                Manage variables
+              </RouterLink>
+            </Button>
+          </template>
+        </EnvironmentVariables>
+      </section>
+      <section class="space-y-3 border-t pt-6">
+        <h2 class="text-lg font-semibold">
+          Flow bundles
+        </h2>
+        <p class="text-sm text-muted-foreground">
+          Export drafts and credential names. Leave the selection empty to export all drafts.
+        </p>
+        <div
+          v-if="flowsError"
+          class="flex flex-wrap items-center gap-3"
+        >
+          <p
+            role="alert"
+            class="text-sm text-destructive"
+          >
+            Could not load flows for export. {{ flowsError }}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            @click="loadFlows"
+          >
+            Retry
+          </Button>
+        </div>
+        <form @submit.prevent="exportBundle">
+          <fieldset
+            :disabled="busy || !flowsReady"
+            class="space-y-3"
+          >
+            <fieldset
+              v-if="store.flows.length"
+              class="max-h-40 space-y-1 overflow-auto rounded border p-3"
+            >
+              <legend class="px-1 text-sm">
+                Flows to export
+              </legend>
+              <label
+                v-for="flow in store.flows"
+                :key="flow.id"
+                class="flex items-center gap-2 text-sm"
+              >
+                <input
+                  v-model="selection"
+                  type="checkbox"
+                  :value="flow.id"
+                >{{ flow.name }}
+              </label>
+            </fieldset>
+            <label class="flex items-center gap-2 text-sm">
+              <input
+                v-model="includeVariables"
+                type="checkbox"
+              > Include variables
+            </label>
+            <div
+              v-if="includeVariables"
+              class="max-w-xs space-y-2"
+            >
+              <Label for="bundle-source">Source environment</Label>
+              <Input
+                id="bundle-source"
+                v-model="exportEnvironment"
+                required
+                maxlength="64"
+              />
+            </div>
+            <Button
+              type="submit"
+              variant="outline"
+            >
+              Export bundle
+            </Button>
+          </fieldset>
+        </form>
+        <p class="pt-2 text-sm text-muted-foreground">
+          Import a bundle as inactive drafts. Only tenant administrators can import bundles containing variables.
+        </p>
+        <form @submit.prevent="importBundle">
+          <fieldset
+            :disabled="busy"
+            class="flex flex-wrap items-end gap-3"
+          >
+            <div class="space-y-2">
+              <Label for="bundle-target">Target environment</Label>
+              <Input
+                id="bundle-target"
+                v-model="target"
+                required
+                maxlength="64"
+              />
+            </div>
+            <div class="min-w-0 max-w-full space-y-2">
+              <Label for="bundle-file">Bundle JSON</Label>
+              <input
+                id="bundle-file"
+                ref="bundleFile"
+                type="file"
+                accept=".json,application/json"
+                required
+                class="block max-w-full rounded-md text-sm focus-visible:outline-2 focus-visible:outline-ring"
+              >
+            </div>
+            <Button type="submit">
+              Import bundle
+            </Button>
+          </fieldset>
+        </form>
+      </section>
+    </div>
+  </div>
+</template>
