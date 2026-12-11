@@ -1,0 +1,123 @@
+//! Postgres access shared by server and worker. All tenant-owned queries take
+//! a `tenant_id` and must filter on it. Execution rows (`node_runs`,
+//! `node_run_outputs`) are reached through a run the caller has already
+//! resolved for its tenant.
+
+pub mod ai;
+pub mod api_tokens;
+pub mod assistant;
+pub mod binary;
+pub mod credential_jobs;
+pub mod credentials;
+pub mod diagnostics;
+pub mod environments;
+pub mod event_triggers;
+pub mod flows;
+pub mod git_sync;
+pub mod maintenance;
+pub mod mcp_oauth;
+pub mod oidc;
+pub mod plugins;
+pub mod queue;
+pub mod retention;
+pub mod runs;
+pub mod sessions;
+pub mod subflows;
+pub mod team;
+pub mod triggers;
+pub mod users;
+pub mod versions;
+
+pub use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+pub use uuid::Uuid;
+
+/// Channel used by `NOTIFY` when a run is enqueued.
+pub const RUNS_QUEUED_CHANNEL: &str = "runs_queued";
+/// Channel used by `NOTIFY` when a run or node status changes; the payload is
+/// the run id.
+pub const RUN_EVENTS_CHANNEL: &str = "run_events";
+
+/// Tenant seeded by the initial migration.
+pub const DEFAULT_TENANT_ID: Uuid = Uuid::from_u128(1);
+
+#[derive(Debug, thiserror::Error)]
+pub enum DbError {
+    #[error(transparent)]
+    Sqlx(#[from] sqlx::Error),
+    #[error(transparent)]
+    Migrate(#[from] sqlx::migrate::MigrateError),
+    #[error("invalid flow definition: {0}")]
+    InvalidDefinition(#[from] serde_json::Error),
+    #[error(transparent)]
+    Credential(#[from] rustmation_credentials::Error),
+    #[error("flow refers to an unavailable or incompatible credential")]
+    InvalidCredentialReference,
+    #[error("select another flow in this tenant with an Error Trigger")]
+    InvalidErrorFlow,
+    #[error("webhook path is already registered for this tenant")]
+    WebhookPathTaken,
+    #[error("webhook request rate exceeded")]
+    WebhookRateLimited,
+    #[error(transparent)]
+    Trigger(#[from] rustmation_triggers::Error),
+}
+
+impl DbError {
+    /// True for unique-constraint violations.
+    pub fn is_unique_violation(&self) -> bool {
+        matches!(self, Self::Sqlx(sqlx::Error::Database(e)) if e.is_unique_violation())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, DbError>;
+
+/// Status of a run or of one node execution (`run_status` in Postgres).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "run_status", rename_all = "lowercase")]
+pub enum RunStatus {
+    Queued,
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+    Skipped,
+    Waiting,
+}
+
+impl RunStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Running => "running",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Skipped => "skipped",
+            Self::Waiting => "waiting",
+        }
+    }
+
+    /// No further changes will happen.
+    pub fn is_final(self) -> bool {
+        matches!(
+            self,
+            Self::Succeeded | Self::Failed | Self::Cancelled | Self::Skipped
+        )
+    }
+}
+
+pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool> {
+    Ok(PgPoolOptions::new()
+        .max_connections(max_connections)
+        .connect(database_url)
+        .await?)
+}
+
+pub async fn migrate(pool: &PgPool) -> Result<()> {
+    MIGRATOR.run(pool).await?;
+    Ok(())
+}
+
+/// Embedded migrations; also used by `#[sqlx::test(migrator = …)]`.
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");

@@ -1,0 +1,70 @@
+import { create } from '@bufbuild/protobuf'
+import { describe, expect, it } from 'vitest'
+
+import { FlowSchema, NodeTypeSchema } from '@/gen/rustmation/v1/flow_pb'
+
+import { fromGraph, nextNodeId, toGraph } from './convert'
+import { defaultConfig, isVisible, outputPorts, portLabel } from './schema'
+
+describe('flow conversion', () => {
+  it('round-trips nodes, config and ports', () => {
+    const flow = create(FlowSchema, {
+      name: 'demo',
+      nodes: [
+        { id: 'a', type: 'core.if', configJson: '{"conditions":{}}', x: 10, y: 20 },
+        { id: 'b', type: 'core.merge', x: 10, y: 120 },
+      ],
+      edges: [{ from: 'a', to: 'b', fromPort: 'true', toPort: 'input2' }, { from: 'a', to: 'b', fromPort: 'false', toPort: 'input1' }],
+    })
+    const { nodes, edges } = toGraph(flow)
+    expect(nodes[0].data?.config).toEqual({ conditions: {} })
+    expect(edges[0]).toMatchObject({ sourceHandle: 'true', targetHandle: 'input2' })
+    const back = fromGraph(nodes, edges)
+    expect(back.nodes.map((n) => [n.id, n.type, n.configJson, n.x, n.y])).toEqual([
+      ['a', 'core.if', '{"conditions":{}}', 10, 20],
+      ['b', 'core.merge', '', 10, 120],
+    ])
+    expect(back.edges.map((e) => [e.from, e.fromPort, e.to, e.toPort])).toEqual([
+      ['a', 'true', 'b', 'input2'],
+      ['a', 'false', 'b', 'input1'],
+    ])
+  })
+
+  it('maps main ports to empty strings on the wire', () => {
+    const { nodes, edges } = toGraph(create(FlowSchema, { nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ from: 'a', to: 'b' }] }))
+    expect(edges[0]).toMatchObject({ sourceHandle: 'main', targetHandle: 'main' })
+    expect(fromGraph(nodes, edges).edges[0]).toMatchObject({ fromPort: '', toPort: '' })
+  })
+
+  it('generates readable unique ids', () => {
+    expect(nextNodeId('core.http', ['http1', 'http2'])).toBe('http3')
+    expect(nextNodeId('trigger.start', [])).toBe('start1')
+  })
+})
+
+describe('node schema helpers', () => {
+  const switchType = create(NodeTypeSchema, { type: 'core.switch', dynamicOutputs: true })
+
+  it('derives switch outputs from rules', () => {
+    const config = { rules: [{ name: 'Small' }, {}], fallback: true }
+    expect(outputPorts(switchType, config)).toEqual(['0', '1', 'fallback'])
+    expect(portLabel('0', config)).toBe('Small')
+    expect(portLabel('1', config)).toBe('Rule 2')
+    expect(portLabel('input1', {})).toBe('Input 1')
+  })
+
+  it('applies defaults and showIf', () => {
+    const http = create(NodeTypeSchema, {
+      configSchemaJson: JSON.stringify({
+        fields: [
+          { name: 'bodyType', type: 'select', default: 'none' },
+          { name: 'body', type: 'code', showIf: { bodyType: ['json'] } },
+        ],
+      }),
+    })
+    expect(defaultConfig(http)).toEqual({ bodyType: 'none' })
+    const body = { name: 'body', label: '', type: 'code' as const, showIf: { bodyType: ['json'] } }
+    expect(isVisible(body, {}, [{ name: 'bodyType', label: '', type: 'select', default: 'none' }])).toBe(false)
+    expect(isVisible(body, { bodyType: 'json' }, [])).toBe(true)
+  })
+})

@@ -1,0 +1,13 @@
+{
+  "name": "@rustmation/docs",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "antora --clean antora-playbook.yml"
+  },
+  "devDependencies": {
+    "@antora/cli": "3.2.3",
+    "@antora/site-generator": "3.2.3",
+    "mermaid": "12.4.1"
+  }
+}

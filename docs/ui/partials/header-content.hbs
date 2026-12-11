@@ -1,0 +1,48 @@
+<header class="header">
+  <nav class="navbar brand-topbar" aria-label="Top navigation">
+    <div class="navbar-brand">
+      <a class="navbar-item brand-logo-link" href="{{relativize (or site.homeUrl (or page.componentVersion.url '/'))}}">
+        <img src="{{{uiRootPath}}}/img/rustmation-logo-light.svg" alt="{{site.title}}" width="142" height="32" class="brand-wordmark brand-wordmark-light">
+        <img src="{{{uiRootPath}}}/img/rustmation-logo-dark.svg" alt="{{site.title}}" width="142" height="32" class="brand-wordmark brand-wordmark-dark">
+        <span class="brand-logo-sub">provided by muench.dev</span>
+      </a>
+      <button class="navbar-burger" aria-controls="topbar-nav" aria-expanded="false" aria-label="Toggle main menu">
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+    </div>
+    <div id="topbar-nav" class="navbar-menu">
+      <div class="navbar-end">
+        {{#with site.homeUrl}}
+        <a class="navbar-item brand-top-link" href="{{relativize this}}">Overview</a>
+        {{/with}}
+        {{#with site.keys.quickStartUrl}}
+        <a class="navbar-item brand-top-link" href="{{relativize this}}">Quick Start</a>
+        {{/with}}
+        {{#with site.keys.apiReferenceUrl}}
+        <a class="navbar-item brand-top-link" href="{{relativize this}}">API</a>
+        {{/with}}
+        <a class="navbar-item brand-top-link" href="https://github.com/rustmation/rustmation" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <a class="navbar-item brand-top-link" href="https://muench.dev" target="_blank" rel="noopener noreferrer">muench.dev ↗</a>
+        <div class="navbar-item">
+          <button
+            type="button"
+            id="muench-theme-toggle"
+            class="brand-theme-toggle"
+            aria-label="Toggle dark mode"
+            title="Switch light / dark theme"
+          >
+            <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </nav>
+</header>

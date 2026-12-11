@@ -1,0 +1,388 @@
+//! Mapping between protobuf messages and the engine/db model.
+
+use chrono::{DateTime, Utc};
+use rustmation_db::flows::{FlowListRow, FlowRow};
+use rustmation_db::queue::NodeState;
+use rustmation_db::retention::{DataPolicy, FlowSettings};
+use rustmation_db::runs::RunSummary;
+use rustmation_engine::{
+    Backoff, Edge, FlowDefinition, MAIN_PORT, Node, NodeSettings, OnError, Position, Retry,
+};
+use rustmation_nodes::NodeDescriptor;
+use tonic::Status;
+
+use super::pb;
+
+pub fn time(t: Option<DateTime<Utc>>) -> String {
+    t.map(|t| t.to_rfc3339()).unwrap_or_default()
+}
+
+fn port_to_pb(port: String) -> String {
+    if port == MAIN_PORT {
+        String::new()
+    } else {
+        port
+    }
+}
+
+fn port_from_pb(port: &str) -> String {
+    if port.is_empty() {
+        MAIN_PORT.to_owned()
+    } else {
+        port.to_owned()
+    }
+}
+
+pub fn definition_to_pb(def: FlowDefinition) -> (Vec<pb::FlowNode>, Vec<pb::FlowEdge>) {
+    let nodes = def
+        .nodes
+        .into_iter()
+        .map(|n| {
+            let pos = n.position.unwrap_or(Position { x: 0.0, y: 0.0 });
+            pb::FlowNode {
+                id: n.id,
+                r#type: n.kind,
+                config_json: if n.config.is_null() {
+                    String::new()
+                } else {
+                    n.config.to_string()
+                },
+                x: pos.x,
+                y: pos.y,
+                settings: (!n.settings.is_default()).then(|| node_settings_to_pb(n.settings)),
+                name: n.name,
+                pin_data_json: if n.pin_data.is_empty() {
+                    String::new()
+                } else {
+                    serde_json::to_string(&n.pin_data).expect("pin data serializes")
+                },
+            }
+        })
+        .collect();
+    let edges = def
+        .edges
+        .into_iter()
+        .map(|e| pb::FlowEdge {
+            from: e.from,
+            to: e.to,
+            from_port: port_to_pb(e.from_port),
+            to_port: port_to_pb(e.to_port),
+        })
+        .collect();
+    (nodes, edges)
+}
+
+pub fn flow_to_pb(row: FlowRow) -> pb::Flow {
+    let has_error_trigger = row
+        .definition
+        .0
+        .nodes
+        .iter()
+        .any(|node| node.kind == rustmation_triggers::ERROR);
+    let has_subflow_trigger = row
+        .definition
+        .0
+        .nodes
+        .iter()
+        .any(|node| node.kind == rustmation_triggers::subflow::KIND);
+    let (nodes, edges) = definition_to_pb(row.definition.0);
+    pb::Flow {
+        id: row.id.to_string(),
+        name: row.name,
+        enabled: row.enabled,
+        nodes,
+        edges,
+        updated_at: row.updated_at.to_rfc3339(),
+        last_run: None,
+        settings: Some(settings_to_pb(row.settings.0)),
+        has_error_trigger,
+        has_subflow_trigger,
+        draft_version: row.draft_version,
+        published_version: row.published_version.unwrap_or_default(),
+    }
+}
+
+pub fn flow_list_to_pb(row: FlowListRow) -> pb::Flow {
+    let last_run = row.last_run_id.map(|id| pb::LastRun {
+        id: id.to_string(),
+        status: row
+            .last_run_status
+            .map(|s| s.as_str().to_owned())
+            .unwrap_or_default(),
+        at: time(row.last_run_at),
+    });
+    pb::Flow {
+        last_run,
+        // The list does not need the graph.
+        nodes: vec![],
+        edges: vec![],
+        ..flow_to_pb(row.flow)
+    }
+}
+
+pub fn definition_from_pb(flow: &pb::Flow) -> Result<FlowDefinition, Status> {
+    let nodes = flow
+        .nodes
+        .iter()
+        .map(|n| {
+            let config = if n.config_json.trim().is_empty() {
+                serde_json::Value::Null
+            } else {
+                serde_json::from_str(&n.config_json).map_err(|e| {
+                    Status::invalid_argument(format!("node `{}`: invalid config_json: {e}", n.id))
+                })?
+            };
+            Ok(Node {
+                id: n.id.clone(),
+                kind: n.r#type.clone(),
+                config,
+                name: n.name.trim().to_owned(),
+                pin_data: if n.pin_data_json.is_empty() {
+                    Default::default()
+                } else {
+                    if n.pin_data_json.len() > rustmation_engine::MAX_PIN_BYTES {
+                        return Err(Status::invalid_argument(format!(
+                            "node `{}`: pinned data exceeds 1 MiB",
+                            n.id
+                        )));
+                    }
+                    serde_json::from_str(&n.pin_data_json).map_err(|error| {
+                        Status::invalid_argument(format!(
+                            "node `{}`: invalid pinned data: {error}",
+                            n.id
+                        ))
+                    })?
+                },
+                settings: n
+                    .settings
+                    .as_ref()
+                    .map(node_settings_from_pb)
+                    .transpose()?
+                    .unwrap_or_default(),
+                position: Some(Position { x: n.x, y: n.y }),
+            })
+        })
+        .collect::<Result<_, Status>>()?;
+    let edges = flow
+        .edges
+        .iter()
+        .map(|e| Edge {
+            from: e.from.clone(),
+            to: e.to.clone(),
+            from_port: port_from_pb(&e.from_port),
+            to_port: port_from_pb(&e.to_port),
+        })
+        .collect();
+    Ok(FlowDefinition { nodes, edges })
+}
+
+pub fn node_type_to_pb(d: NodeDescriptor) -> pb::NodeType {
+    pb::NodeType {
+        r#type: d.kind.into(),
+        display_name: d.display_name.into(),
+        category: d.category.into(),
+        description: d.description.into(),
+        icon: d.icon.into(),
+        inputs: d.inputs,
+        outputs: d.outputs,
+        dynamic_outputs: d.dynamic_outputs,
+        trigger: d.trigger,
+        config_schema_json: d.config_schema.to_string(),
+        credentials: d
+            .credentials
+            .iter()
+            .map(|field| pb::NodeCredentialField {
+                field: field.field.into(),
+                types: field.types.iter().map(|id| (*id).into()).collect(),
+                required: field.required,
+            })
+            .collect(),
+    }
+}
+
+fn policy_to_pb(policy: DataPolicy) -> pb::DataPolicy {
+    match policy {
+        DataPolicy::Full => pb::DataPolicy::Full,
+        DataPolicy::OnError => pb::DataPolicy::OnError,
+        DataPolicy::None => pb::DataPolicy::None,
+    }
+}
+
+pub fn settings_from_pb(settings: &pb::FlowSettings) -> Result<FlowSettings, Status> {
+    let data_policy = match pb::DataPolicy::try_from(settings.data_policy) {
+        Ok(pb::DataPolicy::Full) => Some(DataPolicy::Full),
+        Ok(pb::DataPolicy::OnError) => Some(DataPolicy::OnError),
+        Ok(pb::DataPolicy::None) => Some(DataPolicy::None),
+        Ok(pb::DataPolicy::Unspecified) => None,
+        Err(_) => return Err(Status::invalid_argument("invalid data policy")),
+    };
+    if u64::from(settings.timeout_ms) > rustmation_engine::MAX_NODE_TIMEOUT_MS {
+        return Err(Status::invalid_argument(
+            "flow timeout must not exceed 24 hours",
+        ));
+    }
+    if settings.max_concurrent_runs > 10_000 {
+        return Err(Status::invalid_argument(
+            "flow concurrency must not exceed 10,000",
+        ));
+    }
+    let error_flow_id = (!settings.error_flow_id.is_empty())
+        .then(|| super::parse_id(&settings.error_flow_id))
+        .transpose()?;
+    let folder = settings.folder.trim().to_owned();
+    let mut tags: Vec<_> = settings
+        .tags
+        .iter()
+        .map(|tag| tag.trim())
+        .filter(|tag| !tag.is_empty())
+        .map(str::to_owned)
+        .collect();
+    tags.sort_unstable();
+    tags.dedup();
+    if folder.chars().count() > 120
+        || tags.len() > 20
+        || tags.iter().any(|tag| tag.chars().count() > 40)
+    {
+        return Err(Status::invalid_argument(
+            "provide a folder name up to 120 characters and up to 20 tags of 40 characters each",
+        ));
+    }
+    if !settings.environment.is_empty() {
+        rustmation_app::environments::validate_name(&settings.environment)
+            .map_err(super::app_err)?;
+    }
+    Ok(FlowSettings {
+        data_policy,
+        error_flow_id,
+        timeout_ms: (settings.timeout_ms != 0).then_some(settings.timeout_ms),
+        folder,
+        tags,
+        max_concurrent_runs: (settings.max_concurrent_runs > 0)
+            .then_some(settings.max_concurrent_runs),
+        environment: (!settings.environment.is_empty()).then(|| settings.environment.clone()),
+    })
+}
+
+pub fn settings_to_pb(settings: FlowSettings) -> pb::FlowSettings {
+    pb::FlowSettings {
+        data_policy: settings
+            .data_policy
+            .map_or(pb::DataPolicy::Unspecified, policy_to_pb)
+            .into(),
+        error_flow_id: settings
+            .error_flow_id
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
+        timeout_ms: settings.timeout_ms.unwrap_or_default(),
+        folder: settings.folder,
+        tags: settings.tags,
+        max_concurrent_runs: settings.max_concurrent_runs.unwrap_or_default(),
+        environment: settings.environment.unwrap_or_default(),
+    }
+}
+
+fn node_settings_from_pb(settings: &pb::NodeSettings) -> Result<NodeSettings, Status> {
+    let on_error = match pb::OnError::try_from(settings.on_error) {
+        Ok(pb::OnError::Unspecified | pb::OnError::Stop) => OnError::Stop,
+        Ok(pb::OnError::Continue) => OnError::Continue,
+        Ok(pb::OnError::ErrorOutput) => OnError::ErrorOutput,
+        Err(_) => return Err(Status::invalid_argument("invalid on-error setting")),
+    };
+    let retry = settings
+        .retry
+        .as_ref()
+        .map(|settings| {
+            let backoff = match pb::Backoff::try_from(settings.backoff) {
+                Ok(pb::Backoff::Unspecified | pb::Backoff::Fixed) => Backoff::Fixed,
+                Ok(pb::Backoff::Exponential) => Backoff::Exponential,
+                Err(_) => return Err(Status::invalid_argument("invalid backoff setting")),
+            };
+            Ok(Retry {
+                max_attempts: settings.max_attempts.try_into().map_err(|_| {
+                    Status::invalid_argument("maximum attempts must be between 1 and 10")
+                })?,
+                backoff,
+                delay_ms: u64::from(settings.delay_ms),
+                max_delay_ms: u64::from(settings.max_delay_ms),
+            })
+        })
+        .transpose()?;
+    Ok(NodeSettings {
+        on_error,
+        retry,
+        timeout_ms: (settings.timeout_ms != 0).then_some(u64::from(settings.timeout_ms)),
+    })
+}
+
+fn node_settings_to_pb(settings: NodeSettings) -> pb::NodeSettings {
+    let on_error = match settings.on_error {
+        OnError::Stop => pb::OnError::Stop,
+        OnError::Continue => pb::OnError::Continue,
+        OnError::ErrorOutput => pb::OnError::ErrorOutput,
+    };
+    pb::NodeSettings {
+        on_error: on_error.into(),
+        timeout_ms: settings.timeout_ms.unwrap_or_default() as u32,
+        retry: settings.retry.map(|retry| {
+            let backoff = match retry.backoff {
+                Backoff::Fixed => pb::Backoff::Fixed,
+                Backoff::Exponential => pb::Backoff::Exponential,
+            };
+            pb::RetrySettings {
+                max_attempts: u32::from(retry.max_attempts),
+                backoff: backoff.into(),
+                delay_ms: retry.delay_ms as u32,
+                max_delay_ms: retry.max_delay_ms as u32,
+            }
+        }),
+    }
+}
+
+pub fn run_to_pb(r: RunSummary) -> pb::Run {
+    let waiting = r.status == rustmation_db::RunStatus::Waiting && r.awaiting_node.is_none();
+    pb::Run {
+        id: r.id.to_string(),
+        flow_id: r.flow_id.to_string(),
+        status: r.status.as_str().into(),
+        trigger: r.trigger,
+        trigger_node_id: r.trigger_node.unwrap_or_default(),
+        retry_of: r.retry_of.map(|id| id.to_string()).unwrap_or_default(),
+        parent_run_id: r.parent_run_id.map(|id| id.to_string()).unwrap_or_default(),
+        parent_flow_id: r
+            .parent_flow_id
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
+        parent_node_id: r.parent_node_id.unwrap_or_default(),
+        mode: r.mode,
+        error: r.error.unwrap_or_default(),
+        attempts: r.attempts,
+        created_at: r.created_at.to_rfc3339(),
+        started_at: time(r.started_at),
+        finished_at: time(r.finished_at),
+        resume_at: if waiting {
+            r.run_after.to_rfc3339()
+        } else {
+            String::new()
+        },
+        draft: r.draft,
+        data_policy: policy_to_pb(r.data_policy).into(),
+        data_discarded: r.data_policy.outputs_discarded(r.status),
+        flow_version: r.flow_version.unwrap_or_default(),
+    }
+}
+
+pub fn node_state_to_pb(s: NodeState) -> pb::NodeRunState {
+    pb::NodeRunState {
+        node_id: s.node_id,
+        status: s.status.as_str().into(),
+        item_counts: s.item_counts.0.into_iter().collect(),
+        error: s.error.unwrap_or_default(),
+        started_at: s.started_at.to_rfc3339(),
+        finished_at: time(s.finished_at),
+        resume_at: time(s.resume_at),
+        attempts: s.attempts,
+        error_count: s.error_count,
+        retry_at: time(s.retry_at),
+        usage_json: s.usage.map(|usage| usage.0.to_string()).unwrap_or_default(),
+    }
+}

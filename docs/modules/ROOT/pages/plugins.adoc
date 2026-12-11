@@ -1,0 +1,142 @@
+= WASM plugins
+
+A plugin is a WebAssembly component implementing the `plugin` world in
+`crates/plugin-sdk/wit/node.wit` (`rustmation:node@0.2.0`). A component can export
+several node types. A node declares its editor fields, input and output ports, and
+whether output ports depend on config. Execution receives JSON items by port and
+can return output items or suspend the run until an RFC 3339 timestamp.
+
+== Build and run the example
+
+Install the `wasm32-unknown-unknown` Rust target and `wasm-tools`, then run:
+
+[source,shell]
+----
+just plugin-example
+----
+
+The recipe builds `target/plugins/hello.wasm`. Set `RUSTMATION_PLUGIN_DIR=target/plugins`
+on the server and each worker, then start or restart them. The default stack in
+`docker/compose.yml` mounts this directory read-only; set
+`RUSTMATION_PLUGIN_HOST_DIRECTORY` to use a different local directory for that stack.
+The same components must be available on every server and worker.
+
+Open the node palette, add *Hello Plugin*, and connect it after Start. It adds a
+`greeting` field to each input object. Its *Output port* setting demonstrates
+config-dependent ports.
+
+== Write a component
+
+Use the `guest` feature of `rustmation-plugin-sdk` to generate Rust bindings.
+Build a `cdylib` using `wasm32-unknown-unknown`, then run `wasm-tools component new`
+on the output. See `examples/plugins/hello` for the working source. Choose a unique,
+namespaced kind such as `acme.format`. Duplicate kinds and the `core`, `trigger`,
+`ai`, and `vector` namespaces are reserved. A component that cannot load is logged
+and skipped; other components remain available.
+
+The descriptor's `icon` is shown in the palette and on the canvas. It can be a
+https://lucide.dev[Lucide] icon name in kebab-case that the Admin UI registers, such as
+`globe`, `code` or `message-square`, or a Rustmation brand glyph such as `brand:slack`.
+The registered names are listed in `admin-ui/src/lib/icons.ts`, and the brand glyphs in
+`admin-ui/src/lib/brand-icons/svg/`. Any other name is shown as a box. Plugins cannot
+ship their own image files.
+
+== Limits and capabilities
+
+The host provides logging and an optional HTTP function. It links no WASI services,
+so guests have no direct filesystem, process, network, or credential access.
+Metadata calls have a separate, smaller time and fuel budget and cannot make
+HTTP requests. Every execution gets a fresh instance; a trap fails the node.
+
+[%header,cols="2,1"]
+|===
+| Setting | Default
+| `RUSTMATION_PLUGIN_TIMEOUT_MS` | 30000 ms
+| `RUSTMATION_PLUGIN_MAX_MEMORY_MB` | 128 MiB
+| `RUSTMATION_PLUGIN_MAX_OUTPUT_MB` | 32 MiB
+|===
+
+The worker's ordinary node output limit also applies. Wasmtime caches compiled code
+on disk; `RUSTMATION_PLUGIN_CACHE_CONFIG` can point at a Wasmtime cache configuration.
+
+To grant HTTP access to a node type, set `RUSTMATION_PLUGIN_HTTP_ALLOW` to comma-separated
+`kind=host` entries. For example, `acme.lookup=api.example.com`. An unlisted host is denied.
+The fetcher does not follow redirects or use environment proxies and respects
+`RUSTMATION_HTTP_DENY_PRIVATE_NETWORKS`. Each call can transfer up to 2 MiB of request and
+response body.
+
+== Install a plugin for one tenant
+
+Produce a `.rmplugin` bundle from the binary and a manifest. This example starts with
+no network or credential access:
+
+[source,toml]
+----
+id = "hello"
+version = "1.0.0"
+kinds = ["example.hello"]
+hosts = []
+http_credential = false
+----
+
+[source,shell]
+----
+rustmation-server plugin pack --manifest manifest.toml --component hello.wasm --output hello.rmplugin
+rustmation-server plugin test hello.rmplugin --items items.json
+----
+
+Open *Plugins* from the account menu, upload the bundle, and choose *Manage capabilities*.
+Approve any requested hosts or credential access, then enable the package. Credentials are
+selected on the node. The host attaches the credential on its exact HTTP origin and
+redacts reflected secret values from text responses before returning them to the
+component. Uploaded plugins cannot reach private networks.
+
+A saved flow refers to the package version and the component digest. To upgrade,
+install and enable the new version, then replace the node in the draft and reconnect
+it. Enabling another version does not change saved flows. Disabling a version stops
+new use of that version, including by flows that still refer to it.
+
+An operator can require Ed25519 signatures by setting `RUSTMATION_PLUGIN_SIGNING_KEY`
+to a hex public key on the server. Authors can add `--signing-key <seed-file>` to
+`plugin pack`. The signature covers the manifest and component digest. The server
+rejects unsigned bundles when a trusted key is configured.
+
+== Code node
+
+*Code* runs JavaScript inside a dedicated WebAssembly component using Boa. It inherits
+the host's time, fuel, memory, and output limits. Docker images include the component.
+For local development, install the `wasm32-wasip2` Rust target, run `just plugin-code`,
+and set `RUSTMATION_CODE_COMPONENT=target/code.wasm` on both the server and worker.
+
+* *All items*: use `items` and return an array of objects.
+* *Each item*: use `$json` and `$index` and return an object for each input item.
+
+[source,javascript]
+----
+return items.map(item => ({ ...item, total: item.quantity * item.price }));
+----
+
+JavaScript has no Node.js package loader, filesystem, or process environment. Its
+`fetch(url)` helper makes a synchronous GET through the same HTTP host function
+and returns `{ status, body }`. Grant hosts with entries such as
+`RUSTMATION_PLUGIN_HTTP_ALLOW=core.code=api.example.com`.
+Use `expr(name, ...args)` to call a function from the xref:expressions.adoc[expression library].
+
+== JavaScript and Python plugin templates
+
+`just plugin-new javascript <directory>` and `just plugin-new python <directory>`
+copy the corresponding guest and manifest. Edit the package ID, version, and node
+kind before building. The methods still implement the same WIT world; the build
+commands suppress direct WASI access.
+
+[source,shell]
+----
+jco componentize examples/plugins/javascript/guest.js --wit crates/plugin-sdk/wit \
+  --world-name plugin --disable all -o javascript.wasm
+componentize-py -d crates/plugin-sdk/wit -w plugin componentize \
+  -p examples/plugins/python --stub-wasi guest -o python.wasm
+----
+
+Use the local `plugin test` command before packaging. The Python tool's WASI stubs
+also remove access to fresh system randomness; use the template for deterministic
+transforms, not for generating secrets.

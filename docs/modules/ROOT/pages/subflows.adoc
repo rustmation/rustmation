@@ -1,0 +1,43 @@
+= Sub-flows
+
+Use *Execute Flow* to call a saved flow in the same tenant. The target needs a *Sub-flow*
+trigger. Manual runs use the child's saved draft. Production runs use the child's
+published version, even if the child's own production triggers are inactive.
+
+== Describe the input
+
+The Sub-flow trigger accepts an optional description and a JSON object schema. The supported
+schema has `properties` and `required`; property types are `string`, `number`, `integer`,
+`boolean`, `object`, and `array`. This checks top-level field types and required keys, and
+allows additional keys.
+
+[source,json]
+----
+{
+  "type": "object",
+  "properties": {
+    "orderId": { "type": "integer", "description": "Order reference" }
+  },
+  "required": ["orderId"]
+}
+----
+
+== Call it from another flow
+
+. Add *Execute Flow* and select the target.
+. Leave mapping empty to pass items through, or map fields from the caller using expressions
+  such as `\{{ $json.id }}`. Mapping produces a new object for each input item.
+. Choose *Once with all items*, or *Once per item* to launch separate child runs.
+. Leave *Wait for completion* on to return the last successful node's output from each child.
+  The parent releases its worker slot and resumes when the batch finishes. Results are ordered
+  by the original calls. A failed child is a node error, so the caller's retry and error policy
+  applies. Turn waiting off to return run IDs immediately.
+
+The limit is 1,000 child calls per node and a depth of 10. Normal node byte limits apply to
+inputs and collected outputs. A waiting call uses the configured node and run deadlines,
+with a default upper limit of one day if neither is set. Stopping a parent also stops children
+that it waits for; detached children continue.
+
+The parent execution's *Child runs* section links to the child execution. The child links
+back with *Called by*. A manual run also keeps child data for debugging. For other executions,
+the child's data policy applies, while the parent can still read the result it is waiting for.

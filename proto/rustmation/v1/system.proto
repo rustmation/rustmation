@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package rustmation.v1;
+
+// Installation diagnostics are available only to signed-in installation administrators.
+service SystemService {
+  rpc GetSystemStatus(GetSystemStatusRequest) returns (GetSystemStatusResponse);
+}
+
+message GetSystemStatusRequest {}
+
+message GetSystemStatusResponse {
+  ServerProcessStatus server = 1;
+  DatabaseStatus database = 2;
+  DatabasePoolStatus pool = 3;
+}
+
+// Measurements for the server process handling the request.
+message ServerProcessStatus {
+  // 100% is one logical core. Unset until two CPU samples are available.
+  optional float cpu_usage_percent = 1;
+  uint64 resident_memory_bytes = 2;
+}
+
+// Statistics for the configured PostgreSQL database, shared across tenants and replicas.
+message DatabaseStatus {
+  string name = 1;
+  string server_version = 2;
+  int64 size_bytes = 3;
+  int32 connections = 4;
+  int64 committed_transactions = 5;
+  int64 rolled_back_transactions = 6;
+  optional double buffer_hit_percent = 7;
+  // RFC 3339, omitted if PostgreSQL doesn't report a reset time.
+  optional string stats_reset_at = 8;
+}
+
+// The connection pool of the serving Rustmation replica.
+message DatabasePoolStatus {
+  uint32 open_connections = 1;
+  uint32 idle_connections = 2;
+  uint32 max_connections = 3;
+}

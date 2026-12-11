@@ -1,0 +1,49 @@
+import { Code, ConnectError, createClient, type Interceptor } from '@connectrpc/connect'
+import { createGrpcWebTransport } from '@connectrpc/connect-web'
+
+import { AuthService } from '@/gen/rustmation/v1/auth_pb'
+import { AssistantService } from '@/gen/rustmation/v1/assistant_pb'
+import { CredentialService } from '@/gen/rustmation/v1/credential_pb'
+import { FlowService } from '@/gen/rustmation/v1/flow_pb'
+import { ImportService } from '@/gen/rustmation/v1/import_pb'
+import { PluginService } from '@/gen/rustmation/v1/plugin_pb'
+import { RunService } from '@/gen/rustmation/v1/run_pb'
+import { SystemService } from '@/gen/rustmation/v1/system_pb'
+import { TeamService } from '@/gen/rustmation/v1/team_pb'
+import { VersionService } from '@/gen/rustmation/v1/version_pb'
+
+import { csrfToken, sessionExpired } from './session'
+
+// The session cookie stays out of JavaScript. Only the CSRF proof is readable.
+const auth: Interceptor = (next) => async (req) => {
+  const token = csrfToken()
+  if (token) req.header.set('x-csrf-token', token)
+  try {
+    return await next(req)
+  } catch (err) {
+    if (ConnectError.from(err).code === Code.Unauthenticated && token) sessionExpired()
+    throw err
+  }
+}
+
+const transport = createGrpcWebTransport({
+  baseUrl: import.meta.env.VITE_API_BASE_URL || window.location.origin,
+  interceptors: [auth],
+  fetch: (input, init) => fetch(input, { ...init, credentials: 'same-origin' }),
+})
+
+export const authClient = createClient(AuthService, transport)
+export const assistantClient = createClient(AssistantService, transport)
+export const credentialClient = createClient(CredentialService, transport)
+export const flowClient = createClient(FlowService, transport)
+export const importClient = createClient(ImportService, transport)
+export const pluginClient = createClient(PluginService, transport)
+export const runClient = createClient(RunService, transport)
+export const systemClient = createClient(SystemService, transport)
+export const teamClient = createClient(TeamService, transport)
+export const versionClient = createClient(VersionService, transport)
+
+/** Human-readable message of an API error. */
+export function errorMessage(err: unknown): string {
+  return ConnectError.from(err).rawMessage
+}

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "engine": "n8n",
+  "engine_version": "2.7.5",
+  "scenario": "throughput",
+  "git_sha": "100ca80a56d74f2bc2c5cd13d2f04edd6f99ef12",
+  "git_dirty": true,
+  "machine": "Darwin Apple M4 Pro; OrbStack; aarch64; 14 CPUs; 16818343936 bytes RAM",
+  "recorded_at": "2026-12-10T00:58:36.800636+00:00",
+  "topology": "1 server (2 CPUs); 2 workers (2 CPUs and 4 slots each); Postgres 18 (2 CPUs); nginx mock (1 CPU); Valkey 8.1 (1 CPU)",
+  "clients": 500,
+  "load_seconds": 60,
+  "attempted": 14551,
+  "errors": [
+    "error sending request for url (http://127.0.0.1:32828/webhook/bench-latency): operation timed out"
+  ],
+  "measurements": {
+    "client_completion_p50_ms": 2068.077333,
+    "client_completion_p95_ms": 2280.5314590000003,
+    "client_completion_p99_ms": 2331.9815830000002,
+    "completed_in_window": 14051.0,
+    "engine_completion_p50_ms": 569.0,
+    "engine_completion_p95_ms": 725.0,
+    "engine_completion_p99_ms": 776.0,
+    "error_rate": 0.00006872379905161158,
+    "failed_in_db": 0.0,
+    "queue_depth_peak": 3.0,
+    "resource_samples": 1149.0,
+    "runs_per_second": 234.18333333333334,
+    "succeeded_in_db": 14551.0,
+    "wall_seconds": 229.974594
+  }
+}

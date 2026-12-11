@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package rustmation.v1;
+
+import "rustmation/v1/flow.proto";
+
+service ImportService {
+  // Converts an exported n8n workflow. Set save to persist an inactive draft.
+  rpc ImportN8n(ImportN8nRequest) returns (ImportN8nResponse);
+}
+
+message ImportN8nRequest {
+  string workflow_json = 1;
+  // Keys are node_id:field. Values are existing Rustmation credential IDs.
+  map<string, string> credentials = 2;
+  bool save = 3;
+}
+
+message ImportN8nResponse {
+  Flow flow = 1;
+  repeated ImportNodeReport nodes = 2;
+  repeated ImportCredential credentials = 3;
+  repeated string issues = 4;
+  // Validation of this preview against the current installation.
+  string validation_error = 5;
+}
+
+message ImportNodeReport {
+  string node_id = 1;
+  string name = 2;
+  string original_type = 3;
+  double original_version = 4;
+  string status = 5;
+  repeated string issues = 6;
+}
+
+message ImportCredential {
+  string node_id = 1;
+  string field = 2;
+  string source_type = 3;
+  string name = 4;
+  repeated string allowed_types = 5;
+  bool required = 6;
+}

@@ -1,0 +1,65 @@
+# Builds every docs version from this repository: main (next) and all
+# release/X.Y branches, plus the checked-out branch read from the worktree
+# (uncommitted changes included). Only LOCAL branches are picked up: in CI run
+# `just docs-ci`, which creates local branches for origin/main and origin/release/* first.
+site:
+  title: Rustmation
+  start_page: rustmation::index.adoc # latest released version
+  keys:
+    site-description: 'Low-code automation platform: Rust server and workers, Vue admin UI.'
+    quick-start-url: '/rustmation/latest/quick-start.html'
+
+urls:
+  # Stable links: the latest release is published under /latest/, older
+  # versions keep their number, main stays under /next/.
+  latest_version_segment: latest
+
+content:
+  sources:
+    - url: ..
+      branches: [HEAD, main, release/*]
+      start_path: docs
+
+ui:
+  bundle:
+    url: https://gitlab.com/antora/antora-ui-default/-/jobs/artifacts/HEAD/raw/build/ui-bundle.zip?job=bundle-stable
+    snapshot: true
+  supplemental_files:
+    # Vendored muench.dev theme
+    - path: css/muench-dev.css
+      contents: ./supplemental-ui/supplemental-ui/css/muench-dev.css
+    - path: js/muench-dev.js
+      contents: ./supplemental-ui/supplemental-ui/js/muench-dev.js
+    - path: partials/footer-content.hbs
+      contents: ./supplemental-ui/supplemental-ui/partials/footer-content.hbs
+    - path: partials/footer-scripts.hbs
+      contents: ./supplemental-ui/supplemental-ui/partials/footer-scripts.hbs
+    # Rustmation branding, using the same artwork as the Admin UI
+    - path: img/rustmation-icon.svg
+      contents: ../admin-ui/src/assets/brand/rustmation-icon.svg
+    - path: img/rustmation-logo-light.svg
+      contents: ../admin-ui/src/assets/brand/rustmation-logo-light.svg
+    - path: img/rustmation-logo-dark.svg
+      contents: ../admin-ui/src/assets/brand/rustmation-logo-dark.svg
+    - path: css/branding.css
+      contents: ./ui/css/branding.css
+    - path: partials/head-styles.hbs
+      contents: ./ui/partials/head-styles.hbs
+    - path: partials/header-content.hbs
+      contents: ./ui/partials/header-content.hbs
+    # Rustmation-specific sidebar icons
+    - path: css/sidebar-icons.css
+      contents: ./ui/css/sidebar-icons.css
+    - path: partials/head-meta.hbs
+      contents: ./ui/partials/head-meta.hbs
+
+antora:
+  extensions:
+    - ./supplemental-ui/extensions/mermaid-asset.js
+
+asciidoc:
+  extensions:
+    - ./supplemental-ui/extensions/mermaid-block.js
+
+output:
+  dir: ./build/site

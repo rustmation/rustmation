@@ -1,0 +1,57 @@
+= Deployment and scaling
+
+For a small installation, `rustmation-server all` runs the API, scheduler and worker
+in one process. It accepts the usual server and worker environment variables. Leave out
+`all` to run the API separately, and start as many `rustmation-worker` processes as needed.
+Co-located runs use the same durable Postgres queue.
+
+== Kubernetes
+
+The Helm chart at `deploy/helm/rustmation` installs the API, workers and Admin UI. Build
+and publish the images with the Dockerfiles under `docker/`, and supply their image names
+in the chart values.
+
+The chart requires an existing Postgres instance and a Secret containing `DATABASE_URL`.
+Use separate Secrets for server bootstrap and public credentials key, and for the worker
+private key. Set the public URL and MCP hosts on the API when exposing those endpoints.
+Point your TLS ingress at the UI service, which proxies API requests to the API service.
+
+[source,shell]
+----
+helm upgrade --install rustmation deploy/helm/rustmation -f my-values.yaml
+----
+
+The API and worker have `/healthz` and `/readyz` routes. SIGTERM stops the worker from
+claiming new runs and lets in-flight work finish or park. If a worker is killed before
+that happens, another worker can reclaim its jobs after the heartbeat expires. External
+side effects still need idempotency when a process dies before recording the result.
+
+For KEDA, enable `keda.enabled` and configure the Prometheus URL. The example uses
+`max(rustmation_queue_depth)` because each API replica reports the same global depth.
+Use a release-specific label filter if Prometheus scrapes several installations.
+
+== Dispatch and admission
+
+Workers rotate between tenants with runnable work. Within a tenant, editor runs are
+claimed before synchronous webhooks, other triggers, and retries. A tenant can cap its
+total concurrency using `rustmation-server concurrency --tenant default --max-running 8`;
+`--max-running 0` removes the cap. A flow can set its own cap in *Flow settings*. Waiting
+runs do not hold capacity. A Webhook node can set *Requests per minute*: the limit is
+shared across API replicas and requests above it receive HTTP 429.
+
+Run status streams and synchronous webhook responses work across replicas through
+Postgres. Cron, retention and stale-run recovery use advisory locks. The password-login
+rate limiter is per API replica; use a shared limit at the ingress for a cluster-wide
+login rate.
+
+== Capacity
+
+Start with four slots per worker and use queue depth, queue wait and worker RSS to check
+whether more slots or workers help. Budget database connections for the API pool (ten
+by default) per replica and the worker pool (concurrency plus two) per replica, plus
+connections for monitoring and administration. Slow queries and saturation in Postgres
+won't improve by adding more workers.
+
+Reproduce a scale test with `BENCH_WORKER_REPLICAS=5 BENCH_SERVER_REPLICAS=3 just bench
+throughput --clients 100 --seconds 30`. See the benchmark results in `bench/results/`
+for the measured throughput, workload and host.

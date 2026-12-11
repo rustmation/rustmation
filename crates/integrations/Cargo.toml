@@ -1,0 +1,39 @@
+[package]
+name = "rustmation-integrations"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+async-imap.workspace = true
+cap-std.workspace = true
+chrono.workspace = true
+feed-rs.workspace = true
+futures-util.workspace = true
+lettre.workspace = true
+object_store.workspace = true
+redis.workspace = true
+reqwest.workspace = true
+russh.workspace = true
+russh-sftp.workspace = true
+rskafka.workspace = true
+rumqttc.workspace = true
+rustls.workspace = true
+rustls-native-certs.workspace = true
+rustmation-credentials.workspace = true
+rustmation-db.workspace = true
+rustmation-expr.workspace = true
+rustmation-nodes.workspace = true
+rustmation-triggers.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx = { workspace = true, features = ["mysql", "tls-rustls-aws-lc-rs-native-roots"] }
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-util = { workspace = true, features = ["io"] }
+tracing.workspace = true
+url.workspace = true
