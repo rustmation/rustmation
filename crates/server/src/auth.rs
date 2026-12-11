@@ -13,10 +13,10 @@ use axum::http::{
 };
 use axum::middleware::Next;
 use axum::response::Response;
-pub use rustmation_auth::Principal;
-use rustmation_auth::Scope;
-use rustmation_db::Uuid;
 use tonic::Status;
+pub use wormation_auth::Principal;
+use wormation_auth::Scope;
+use wormation_db::Uuid;
 
 use crate::AppState;
 
@@ -28,116 +28,114 @@ fn permitted(path: &str, principal: &Principal) -> bool {
     let session = principal.session_user().is_some();
     let scoped = |scope| principal.allows(scope);
     match path {
-        "/rustmation.v1.AuthService/GetCurrentUser" => true,
-        "/rustmation.v1.AuthService/Logout"
-        | "/rustmation.v1.AuthService/ListApiTokens"
-        | "/rustmation.v1.AuthService/IssueApiToken"
-        | "/rustmation.v1.AuthService/RevokeApiToken"
-        | "/rustmation.v1.TeamService/ListTenants"
-        | "/rustmation.v1.TeamService/SwitchTenant"
-        | "/rustmation.v1.TeamService/AcceptInvitation" => session,
-        "/rustmation.v1.TeamService/CreateTenant"
-        | "/rustmation.v1.TeamService/ListInstallationTenants"
-        | "/rustmation.v1.SystemService/GetSystemStatus"
-        | "/rustmation.v1.SystemService/ListDeploymentEnvironment"
-        | "/rustmation.v1.SystemService/ListWorkers"
-        | "/rustmation.v1.SystemService/SetAppearanceDefaults"
-        | "/rustmation.v1.SystemService/SetInstanceLogo" => installation_admin(principal),
-        "/rustmation.v1.TeamService/ListMembers"
-        | "/rustmation.v1.TeamService/SetMember"
-        | "/rustmation.v1.TeamService/Invite"
-        | "/rustmation.v1.TeamService/SetLocalLogin"
-        | "/rustmation.v1.TeamService/ListAuditEvents"
-        | "/rustmation.v1.WorkflowEndpointService/ListWorkflowEndpoints"
-        | "/rustmation.v1.WorkflowEndpointService/InspectWorkflowEndpointTarget"
-        | "/rustmation.v1.WorkflowEndpointService/PublishWorkflowEndpoint"
-        | "/rustmation.v1.WorkflowEndpointService/UnpublishWorkflowEndpoint"
-        | "/rustmation.v1.WorkflowEndpointService/ListWorkflowEndpointTokens"
-        | "/rustmation.v1.WorkflowEndpointService/IssueWorkflowEndpointToken"
-        | "/rustmation.v1.WorkflowEndpointService/RevokeWorkflowEndpointToken"
-        | "/rustmation.v1.VersionService/SetVariable"
-        | "/rustmation.v1.VersionService/GetGitConfig"
-        | "/rustmation.v1.VersionService/SaveGitConfig"
-        | "/rustmation.v1.VersionService/StartGitSync"
-        | "/rustmation.v1.VersionService/GetGitSync"
-        | "/rustmation.v1.CredentialService/CreateCredential"
-        | "/rustmation.v1.CredentialService/UpdateCredential"
-        | "/rustmation.v1.CredentialService/DeleteCredential"
-        | "/rustmation.v1.CredentialService/TestCredential"
-        | "/rustmation.v1.CredentialService/BeginOAuth"
-        | "/rustmation.v1.AssistantService/SaveAssistantSettings" => {
-            session && scoped(Scope::Admin)
-        }
-        "/rustmation.v1.FlowService/ListenForWebhook"
-        | "/rustmation.v1.FlowService/GetWebhookListener"
-        | "/rustmation.v1.FlowService/CancelWebhookListener"
-        | "/rustmation.v1.RunService/ListApprovals"
-        | "/rustmation.v1.RunService/DecideApproval" => session && scoped(Scope::RunsExecute),
-        "/rustmation.v1.FlowService/GetFlowListViews"
-        | "/rustmation.v1.FlowService/RememberFlowListView"
-        | "/rustmation.v1.FlowService/CreateFlowListView"
-        | "/rustmation.v1.FlowService/UpdateFlowListView"
-        | "/rustmation.v1.FlowService/DeleteFlowListView" => session && scoped(Scope::FlowsRead),
-        "/rustmation.v1.AssistantService/GetAssistantSettings"
-        | "/rustmation.v1.AssistantService/Chat"
-        | "/rustmation.v1.AssistantService/ApplyProposal" => session && scoped(Scope::FlowsWrite),
-        "/rustmation.v1.CredentialService/BeginModelList"
-        | "/rustmation.v1.CredentialService/WatchCredentialJob" => {
+        "/wormation.v1.AuthService/GetCurrentUser" => true,
+        "/wormation.v1.AuthService/Logout"
+        | "/wormation.v1.AuthService/ListApiTokens"
+        | "/wormation.v1.AuthService/IssueApiToken"
+        | "/wormation.v1.AuthService/RevokeApiToken"
+        | "/wormation.v1.TeamService/ListTenants"
+        | "/wormation.v1.TeamService/SwitchTenant"
+        | "/wormation.v1.TeamService/AcceptInvitation" => session,
+        "/wormation.v1.TeamService/CreateTenant"
+        | "/wormation.v1.TeamService/ListInstallationTenants"
+        | "/wormation.v1.SystemService/GetSystemStatus"
+        | "/wormation.v1.SystemService/ListDeploymentEnvironment"
+        | "/wormation.v1.SystemService/ListWorkers"
+        | "/wormation.v1.SystemService/SetAppearanceDefaults"
+        | "/wormation.v1.SystemService/SetInstanceLogo" => installation_admin(principal),
+        "/wormation.v1.TeamService/ListMembers"
+        | "/wormation.v1.TeamService/SetMember"
+        | "/wormation.v1.TeamService/Invite"
+        | "/wormation.v1.TeamService/SetLocalLogin"
+        | "/wormation.v1.TeamService/ListAuditEvents"
+        | "/wormation.v1.WorkflowEndpointService/ListWorkflowEndpoints"
+        | "/wormation.v1.WorkflowEndpointService/InspectWorkflowEndpointTarget"
+        | "/wormation.v1.WorkflowEndpointService/PublishWorkflowEndpoint"
+        | "/wormation.v1.WorkflowEndpointService/UnpublishWorkflowEndpoint"
+        | "/wormation.v1.WorkflowEndpointService/ListWorkflowEndpointTokens"
+        | "/wormation.v1.WorkflowEndpointService/IssueWorkflowEndpointToken"
+        | "/wormation.v1.WorkflowEndpointService/RevokeWorkflowEndpointToken"
+        | "/wormation.v1.VersionService/SetVariable"
+        | "/wormation.v1.VersionService/GetGitConfig"
+        | "/wormation.v1.VersionService/SaveGitConfig"
+        | "/wormation.v1.VersionService/StartGitSync"
+        | "/wormation.v1.VersionService/GetGitSync"
+        | "/wormation.v1.CredentialService/CreateCredential"
+        | "/wormation.v1.CredentialService/UpdateCredential"
+        | "/wormation.v1.CredentialService/DeleteCredential"
+        | "/wormation.v1.CredentialService/TestCredential"
+        | "/wormation.v1.CredentialService/BeginOAuth"
+        | "/wormation.v1.AssistantService/SaveAssistantSettings" => session && scoped(Scope::Admin),
+        "/wormation.v1.FlowService/ListenForWebhook"
+        | "/wormation.v1.FlowService/GetWebhookListener"
+        | "/wormation.v1.FlowService/CancelWebhookListener"
+        | "/wormation.v1.RunService/ListApprovals"
+        | "/wormation.v1.RunService/DecideApproval" => session && scoped(Scope::RunsExecute),
+        "/wormation.v1.FlowService/GetFlowListViews"
+        | "/wormation.v1.FlowService/RememberFlowListView"
+        | "/wormation.v1.FlowService/CreateFlowListView"
+        | "/wormation.v1.FlowService/UpdateFlowListView"
+        | "/wormation.v1.FlowService/DeleteFlowListView" => session && scoped(Scope::FlowsRead),
+        "/wormation.v1.AssistantService/GetAssistantSettings"
+        | "/wormation.v1.AssistantService/Chat"
+        | "/wormation.v1.AssistantService/ApplyProposal" => session && scoped(Scope::FlowsWrite),
+        "/wormation.v1.CredentialService/BeginModelList"
+        | "/wormation.v1.CredentialService/WatchCredentialJob" => {
             session && scoped(Scope::CredentialsRead)
         }
-        "/rustmation.v1.CredentialService/BeginDatabaseCatalog"
-        | "/rustmation.v1.CredentialService/GetDatabaseCatalog" => {
+        "/wormation.v1.CredentialService/BeginDatabaseCatalog"
+        | "/wormation.v1.CredentialService/GetDatabaseCatalog" => {
             session && scoped(Scope::CredentialsRead) && scoped(Scope::FlowsWrite)
         }
-        "/rustmation.v1.FlowService/ListFlows"
-        | "/rustmation.v1.FlowService/ListFlowFolders"
-        | "/rustmation.v1.FlowService/ListFlowSubflows"
-        | "/rustmation.v1.FlowService/GetFlow"
-        | "/rustmation.v1.FlowService/GetFlowTriggers"
-        | "/rustmation.v1.FlowService/ListNodeTypes"
-        | "/rustmation.v1.FlowService/InspectNodePorts"
-        | "/rustmation.v1.FlowService/ListExpressionFunctions"
-        | "/rustmation.v1.VersionService/ListVersions"
-        | "/rustmation.v1.VersionService/CompareVersions"
-        | "/rustmation.v1.FlowService/PreviewExpression" => scoped(Scope::FlowsRead),
-        "/rustmation.v1.FlowService/ListPublishedFleet" => {
+        "/wormation.v1.FlowService/ListFlows"
+        | "/wormation.v1.FlowService/ListFlowFolders"
+        | "/wormation.v1.FlowService/ListFlowSubflows"
+        | "/wormation.v1.FlowService/GetFlow"
+        | "/wormation.v1.FlowService/GetFlowTriggers"
+        | "/wormation.v1.FlowService/ListNodeTypes"
+        | "/wormation.v1.FlowService/InspectNodePorts"
+        | "/wormation.v1.FlowService/ListExpressionFunctions"
+        | "/wormation.v1.VersionService/ListVersions"
+        | "/wormation.v1.VersionService/CompareVersions"
+        | "/wormation.v1.FlowService/PreviewExpression" => scoped(Scope::FlowsRead),
+        "/wormation.v1.FlowService/ListPublishedFleet" => {
             scoped(Scope::FlowsRead) && scoped(Scope::RunsRead)
         }
-        "/rustmation.v1.FlowService/CreateFlow"
-        | "/rustmation.v1.FlowService/SaveFlow"
-        | "/rustmation.v1.FlowService/SaveFlowFolder"
-        | "/rustmation.v1.FlowService/DeleteFlowFolder"
-        | "/rustmation.v1.FlowService/MoveFlow"
-        | "/rustmation.v1.FlowService/UpdateFlowTags"
-        | "/rustmation.v1.FlowService/DeleteFlow"
-        | "/rustmation.v1.VersionService/ListVariables"
-        | "/rustmation.v1.VersionService/RestoreVersion"
-        | "/rustmation.v1.VersionService/PublishFlow"
-        | "/rustmation.v1.VersionService/SetFlowActive"
-        | "/rustmation.v1.VersionService/ExportBundle"
-        | "/rustmation.v1.VersionService/ImportBundle"
-        | "/rustmation.v1.FlowService/RotateLegacyWebhookSecret" => scoped(Scope::FlowsWrite),
-        "/rustmation.v1.RunService/GetRun"
-        | "/rustmation.v1.RunService/ListRuns"
-        | "/rustmation.v1.RunService/ListExecutions"
-        | "/rustmation.v1.RunService/ListRunTrace"
-        | "/rustmation.v1.RunService/ListChildRuns"
-        | "/rustmation.v1.RunService/ListAgentSteps"
-        | "/rustmation.v1.RunService/WatchRun"
-        | "/rustmation.v1.RunService/GetNodeData"
-        | "/rustmation.v1.RunService/GetNodePin" => scoped(Scope::RunsRead),
-        "/rustmation.v1.RunService/StartRun"
-        | "/rustmation.v1.RunService/RetryRun"
-        | "/rustmation.v1.RunService/CancelRun" => scoped(Scope::RunsExecute),
-        "/rustmation.v1.RunService/DeleteRun" | "/rustmation.v1.RunService/DeleteRuns" => {
+        "/wormation.v1.FlowService/CreateFlow"
+        | "/wormation.v1.FlowService/SaveFlow"
+        | "/wormation.v1.FlowService/SaveFlowFolder"
+        | "/wormation.v1.FlowService/DeleteFlowFolder"
+        | "/wormation.v1.FlowService/MoveFlow"
+        | "/wormation.v1.FlowService/UpdateFlowTags"
+        | "/wormation.v1.FlowService/DeleteFlow"
+        | "/wormation.v1.VersionService/ListVariables"
+        | "/wormation.v1.VersionService/RestoreVersion"
+        | "/wormation.v1.VersionService/PublishFlow"
+        | "/wormation.v1.VersionService/SetFlowActive"
+        | "/wormation.v1.VersionService/ExportBundle"
+        | "/wormation.v1.VersionService/ImportBundle"
+        | "/wormation.v1.FlowService/RotateLegacyWebhookSecret" => scoped(Scope::FlowsWrite),
+        "/wormation.v1.RunService/GetRun"
+        | "/wormation.v1.RunService/ListRuns"
+        | "/wormation.v1.RunService/ListExecutions"
+        | "/wormation.v1.RunService/ListRunTrace"
+        | "/wormation.v1.RunService/ListChildRuns"
+        | "/wormation.v1.RunService/ListAgentSteps"
+        | "/wormation.v1.RunService/WatchRun"
+        | "/wormation.v1.RunService/GetNodeData"
+        | "/wormation.v1.RunService/GetNodePin" => scoped(Scope::RunsRead),
+        "/wormation.v1.RunService/StartRun"
+        | "/wormation.v1.RunService/RetryRun"
+        | "/wormation.v1.RunService/CancelRun" => scoped(Scope::RunsExecute),
+        "/wormation.v1.RunService/DeleteRun" | "/wormation.v1.RunService/DeleteRuns" => {
             scoped(Scope::Admin)
         }
-        "/rustmation.v1.PluginService/ListPlugins"
-        | "/rustmation.v1.PluginService/UploadPlugin"
-        | "/rustmation.v1.PluginService/SetPluginActivation"
-        | "/rustmation.v1.PluginService/DeletePlugin" => scoped(Scope::Admin),
-        "/rustmation.v1.CredentialService/ListCredentials"
-        | "/rustmation.v1.CredentialService/ListCredentialTypes" => scoped(Scope::CredentialsRead),
+        "/wormation.v1.PluginService/ListPlugins"
+        | "/wormation.v1.PluginService/UploadPlugin"
+        | "/wormation.v1.PluginService/SetPluginActivation"
+        | "/wormation.v1.PluginService/DeletePlugin" => scoped(Scope::Admin),
+        "/wormation.v1.CredentialService/ListCredentials"
+        | "/wormation.v1.CredentialService/ListCredentialTypes" => scoped(Scope::CredentialsRead),
         _ => false,
     }
 }
@@ -177,8 +175,8 @@ pub fn cookie_value(name: &str, value: &str, seconds: u64, http_only: bool) -> H
     .expect("generated cookies use safe characters")
 }
 
-pub fn browser_cookies(session: &rustmation_auth::LoginSession) -> [HeaderValue; 2] {
-    let ttl = rustmation_auth::SESSION_TTL.as_secs();
+pub fn browser_cookies(session: &wormation_auth::LoginSession) -> [HeaderValue; 2] {
+    let ttl = wormation_auth::SESSION_TTL.as_secs();
     [
         cookie_value(SESSION_COOKIE, &session.token, ttl, true),
         cookie_value(
@@ -194,7 +192,7 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
     let path = req.uri().path();
     if matches!(
         path,
-        "/rustmation.v1.AuthService/Login" | "/rustmation.v1.TeamService/RedeemInvitation"
+        "/wormation.v1.AuthService/Login" | "/wormation.v1.TeamService/RedeemInvitation"
     ) {
         if req
             .headers()
@@ -205,13 +203,13 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
         }
         return next.run(req).await;
     }
-    if path == "/rustmation.v1.SystemService/GetAppearanceDefaults"
+    if path == "/wormation.v1.SystemService/GetAppearanceDefaults"
         || path.starts_with("/grpc.health.v1.Health/")
     {
         return next.run(req).await;
     }
     let identity = if let Some(token) = bearer_token(req.headers()) {
-        rustmation_auth::authenticate(&state.pool, token).await
+        wormation_auth::authenticate(&state.pool, token).await
     } else if let Some(token) = cookie(req.headers(), SESSION_COOKIE) {
         let Some(csrf) = req
             .headers()
@@ -220,7 +218,7 @@ pub async fn require_auth(State(state): State<AppState>, mut req: Request, next:
         else {
             return Status::permission_denied("CSRF token required").into_http::<Body>();
         };
-        rustmation_auth::authenticate_cookie(&state.pool, token, csrf).await
+        wormation_auth::authenticate_cookie(&state.pool, token, csrf).await
     } else {
         return Status::unauthenticated("login required").into_http::<Body>();
     };
@@ -274,13 +272,13 @@ pub fn tenant<T>(request: &tonic::Request<T>) -> Result<Uuid, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustmation_auth::{ApiToken, Role};
+    use wormation_auth::{ApiToken, Role};
 
     #[test]
     fn database_catalog_requires_an_editor_session() {
         let paths = [
-            "/rustmation.v1.CredentialService/BeginDatabaseCatalog",
-            "/rustmation.v1.CredentialService/GetDatabaseCatalog",
+            "/wormation.v1.CredentialService/BeginDatabaseCatalog",
+            "/wormation.v1.CredentialService/GetDatabaseCatalog",
         ];
         let mut principal = Principal {
             user_id: Some(Uuid::new_v4()),
@@ -303,7 +301,7 @@ mod tests {
 
     #[test]
     fn execution_overview_requires_runs_read() {
-        let path = "/rustmation.v1.RunService/ListExecutions";
+        let path = "/wormation.v1.RunService/ListExecutions";
         let mut principal = Principal {
             user_id: Some(Uuid::new_v4()),
             tenant_id: Uuid::new_v4(),
@@ -331,13 +329,13 @@ mod tests {
     #[test]
     fn installation_operations_require_an_installation_admin_session() {
         let paths = [
-            "/rustmation.v1.TeamService/CreateTenant",
-            "/rustmation.v1.TeamService/ListInstallationTenants",
-            "/rustmation.v1.SystemService/GetSystemStatus",
-            "/rustmation.v1.SystemService/ListDeploymentEnvironment",
-            "/rustmation.v1.SystemService/ListWorkers",
-            "/rustmation.v1.SystemService/SetAppearanceDefaults",
-            "/rustmation.v1.SystemService/SetInstanceLogo",
+            "/wormation.v1.TeamService/CreateTenant",
+            "/wormation.v1.TeamService/ListInstallationTenants",
+            "/wormation.v1.SystemService/GetSystemStatus",
+            "/wormation.v1.SystemService/ListDeploymentEnvironment",
+            "/wormation.v1.SystemService/ListWorkers",
+            "/wormation.v1.SystemService/SetAppearanceDefaults",
+            "/wormation.v1.SystemService/SetInstanceLogo",
         ];
         let mut principal = Principal {
             user_id: Some(Uuid::new_v4()),

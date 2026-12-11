@@ -53,4 +53,4 @@ RETURNING email AS reset_email
 \echo Password reset for :reset_email
 SQL
 } | docker compose -f "$root/docker/compose.yml" exec -T postgres \
-  psql -X -U rustmation -d rustmation -v ON_ERROR_STOP=1 -v email="$email"
+  sh -c 'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -v "email=$1"' sh "$email"

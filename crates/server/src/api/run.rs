@@ -1,12 +1,12 @@
 use std::pin::Pin;
 use std::time::Duration;
 
-use rustmation_app::{run_trace, runs as application};
-use rustmation_db::{PgPool, Uuid, approvals, flows, queue, runs};
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::Stream;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
+use wormation_app::{run_trace, runs as application};
+use wormation_db::{PgPool, Uuid, approvals, flows, queue, runs};
 
 use super::convert::{
     definition_from_pb, definition_to_pb, node_state_to_pb, run_to_pb, settings_from_pb,
@@ -47,10 +47,10 @@ async fn load_state(
 }
 
 fn run_state(run: runs::RunSummary, nodes: Vec<queue::NodeState>) -> pb::RunState {
-    let mut usage = rustmation_ai::Usage::default();
+    let mut usage = wormation_ai::Usage::default();
     for node in &nodes {
         if let Some(value) = &node.usage
-            && let Ok(value) = serde_json::from_value::<rustmation_ai::Usage>(value.0.clone())
+            && let Ok(value) = serde_json::from_value::<wormation_ai::Usage>(value.0.clone())
         {
             usage.add(value);
         }
@@ -245,7 +245,7 @@ impl RunService for RunApi {
         } else {
             input.limit.min(20)
         };
-        let (steps, total) = rustmation_db::ai::trace(
+        let (steps, total) = wormation_db::ai::trace(
             &self.state.pool,
             tenant,
             run,
@@ -304,10 +304,10 @@ impl RunService for RunApi {
     ) -> Result<Response<pb::StartRunResponse>, Status> {
         let tenant = auth::tenant(&req)?;
         if req.get_ref().draft.is_some() {
-            auth::require_scope(&req, rustmation_auth::Scope::FlowsWrite)?;
+            auth::require_scope(&req, wormation_auth::Scope::FlowsWrite)?;
         }
         if !req.get_ref().reuse_run_id.is_empty() {
-            auth::require_scope(&req, rustmation_auth::Scope::RunsRead)?;
+            auth::require_scope(&req, wormation_auth::Scope::RunsRead)?;
         }
         let req = req.into_inner();
         let flow_id = parse_id(&req.flow_id)?;
@@ -366,7 +366,7 @@ impl RunService for RunApi {
         let input = req.into_inner();
         let id = parse_id(&input.run_id)?;
         let port = if input.port.is_empty() {
-            rustmation_engine::MAIN_PORT
+            wormation_engine::MAIN_PORT
         } else {
             &input.port
         };

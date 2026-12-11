@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { useConfirm } from '@/composables/useConfirm'
-import { RetryFrom, type Run } from '@/gen/rustmation/v1/run_pb'
+import { RetryFrom, type Run } from '@/gen/wormation/v1/run_pb'
 
 import { dataPolicyLabel } from './dataPolicy'
 import { duration, formatTime } from './runview'

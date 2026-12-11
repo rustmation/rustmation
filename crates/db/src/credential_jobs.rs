@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
-use rustmation_ai::ModelPurpose;
-use rustmation_credentials::{Address, SealedFields};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
+use wormation_ai::ModelPurpose;
+use wormation_credentials::{Address, SealedFields};
 
 use crate::{PgPool, Result, Uuid};
 

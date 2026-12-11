@@ -8,9 +8,9 @@ use axum::{
     routing::{get, put},
 };
 use futures_util::{StreamExt, stream};
-use rustmation_credentials::{CredentialResolver, ResolveError, SecretFields};
-use rustmation_db::{DEFAULT_TENANT_ID, flows, queue};
-use rustmation_nodes::{BuiltinOptions, NodeResult, RunInfo};
+use wormation_credentials::{CredentialResolver, ResolveError, SecretFields};
+use wormation_db::{DEFAULT_TENANT_ID, flows, queue};
+use wormation_nodes::{BuiltinOptions, NodeResult, RunInfo};
 
 use super::*;
 use crate::PostgresBinaryStore;
@@ -26,21 +26,21 @@ impl CredentialResolver for TestCredential {
             kind: "s3".into(),
             public: BTreeMap::from([
                 ("baseUrl".into(), self.0.clone()),
-                ("bucket".into(), "rustmation-test".into()),
+                ("bucket".into(), "wormation-test".into()),
                 ("region".into(), "us-east-1".into()),
             ]),
             secrets: SecretFields::from_strings(BTreeMap::from([
-                ("accessKeyId".into(), "rustmation-test".into()),
-                ("secretAccessKey".into(), "rustmation-test-secret".into()),
+                ("accessKeyId".into(), "wormation-test".into()),
+                ("secretAccessKey".into(), "wormation-test-secret".into()),
             ])),
         })
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
-#[ignore = "needs Postgres (just test-db); RUSTMATION_TEST_S3_URL enables the S3 leg"]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db); WORMATION_TEST_S3_URL enables the S3 leg"]
 async fn http_files_reach_s3_and_raw_http_without_base64(pool: PgPool) {
-    let s3_url = std::env::var("RUSTMATION_TEST_S3_URL").ok();
+    let s3_url = std::env::var("WORMATION_TEST_S3_URL").ok();
     let tenant = DEFAULT_TENANT_ID;
     let flow = flows::save(
         &pool,

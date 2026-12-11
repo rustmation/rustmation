@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useConfirm } from '@/composables/useConfirm'
-import type { PluginVersion } from '@/gen/rustmation/v1/plugin_pb'
+import type { PluginVersion } from '@/gen/wormation/v1/plugin_pb'
 import { useFlowStore } from '@/stores/flows'
 
 const confirm = useConfirm()

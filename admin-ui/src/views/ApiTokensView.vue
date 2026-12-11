@@ -12,7 +12,7 @@ import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirm } from '@/composables/useConfirm'
 import { formatTime } from '@/flow/runview'
-import type { ApiToken } from '@/gen/rustmation/v1/auth_pb'
+import type { ApiToken } from '@/gen/wormation/v1/auth_pb'
 
 const tokens = ref<ApiToken[]>([])
 const available = ref<string[]>([])

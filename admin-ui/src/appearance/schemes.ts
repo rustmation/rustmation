@@ -1,4 +1,4 @@
-import { DarkColorScheme, LightColorScheme } from '@/gen/rustmation/v1/system_pb'
+import { DarkColorScheme, LightColorScheme } from '@/gen/wormation/v1/system_pb'
 
 export interface Scheme {
   id: string

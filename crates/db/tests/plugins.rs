@@ -1,6 +1,6 @@
-use rustmation_db::{DEFAULT_TENANT_ID, PgPool, Uuid, plugins};
+use wormation_db::{DEFAULT_TENANT_ID, PgPool, Uuid, plugins};
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn plugin_versions_and_grants_are_tenant_scoped(pool: PgPool) {
     let other: Uuid = sqlx::query_scalar(

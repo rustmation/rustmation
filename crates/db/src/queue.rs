@@ -4,12 +4,12 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use rustmation_engine::FlowDefinition;
-use rustmation_observability::{metrics, trace_parent};
-use rustmation_triggers::{ResponseMode, WebhookResponse};
 use serde_json::Value;
 use sqlx::types::Json;
 use uuid::Uuid;
+use wormation_engine::FlowDefinition;
+use wormation_observability::{metrics, trace_parent};
+use wormation_triggers::{ResponseMode, WebhookResponse};
 
 use crate::{PgPool, Result, RunStatus, retention::FlowSettings};
 
@@ -99,7 +99,7 @@ impl<'a> Start<'a> {
 /// Enqueues a run of `flow_id`. Executes `definition` if given, otherwise a
 /// snapshot of the saved flow. Returns `None` if the flow does not exist for
 /// this tenant.
-#[tracing::instrument(target = "rustmation", skip_all, fields(%tenant_id, %flow_id, trigger = start.trigger))]
+#[tracing::instrument(target = "wormation", skip_all, fields(%tenant_id, %flow_id, trigger = start.trigger))]
 pub async fn enqueue<'e>(
     executor: impl sqlx::PgExecutor<'e>,
     tenant_id: Uuid,
@@ -364,7 +364,7 @@ pub async fn retry(
     .bind(original)
     .bind(resume)
     .bind(Json(
-        serde_json::json!({"nodes": [{"type": rustmation_engine::APPROVAL_KIND}]}),
+        serde_json::json!({"nodes": [{"type": wormation_engine::APPROVAL_KIND}]}),
     ))
     .fetch_optional(&mut *tx)
     .await?;
@@ -923,7 +923,7 @@ pub async fn input_items(
     pool: &PgPool,
     tenant: Uuid,
     run_id: Uuid,
-    edges: &[&rustmation_engine::Edge],
+    edges: &[&wormation_engine::Edge],
 ) -> Result<BTreeMap<String, Vec<Value>>> {
     if edges.is_empty() {
         return Ok(BTreeMap::new());
@@ -970,7 +970,7 @@ pub async fn input_batch(
     pool: &PgPool,
     tenant: Uuid,
     run: Uuid,
-    edges: &[&rustmation_engine::Edge],
+    edges: &[&wormation_engine::Edge],
     window: BatchWindow,
 ) -> Result<InputBatch> {
     let nodes: Vec<_> = edges.iter().map(|edge| edge.from.as_str()).collect();

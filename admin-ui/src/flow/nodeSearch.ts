@@ -1,5 +1,5 @@
 // Ranked node-type search shared by the palette and the quick-add popup.
-import type { NodeType } from '@/gen/rustmation/v1/flow_pb'
+import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 
 import { insertionPorts } from './connections'
 import { compareCategories } from './nodeCategories'

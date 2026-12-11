@@ -4,7 +4,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 
 import { errorMessage, runClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import type { ListRunTraceResponse, TraceInterval } from '@/gen/rustmation/v1/run_pb'
+import type { ListRunTraceResponse, TraceInterval } from '@/gen/wormation/v1/run_pb'
 
 import ChildRuns from './ChildRuns.vue'
 

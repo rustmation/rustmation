@@ -1,11 +1,11 @@
 use chrono::{TimeDelta, Utc};
-use rustmation_db::{
+use serde_json::json;
+use wormation_db::{
     DEFAULT_TENANT_ID, PgPool, RunStatus, Uuid, flows,
     mcp_workflows::{self as endpoints, Endpoint, Identity, IssueToken, Publish, Tool},
     queue::{self, RunMode, Start},
     versions,
 };
-use serde_json::json;
 
 async fn publish(
     pool: &PgPool,
@@ -73,7 +73,7 @@ async fn issue(pool: &PgPool, endpoint: Uuid, actor: Uuid, hash: &[u8; 32]) -> I
         .unwrap()
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn mcp_publication_and_results_are_revision_tenant_and_token_scoped(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;

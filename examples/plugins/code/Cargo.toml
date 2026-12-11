@@ -1,5 +1,5 @@
 [package]
-name = "rustmation-code-plugin"
+name = "wormation-code-plugin"
 description = "JavaScript Code node guest, compiled to a sandboxed component"
 version.workspace = true
 edition.workspace = true
@@ -11,6 +11,6 @@ crate-type = ["cdylib"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 boa_engine.workspace = true
-rustmation-expr.workspace = true
-rustmation-plugin-sdk = { workspace = true, features = ["guest"] }
+wormation-expr.workspace = true
+wormation-plugin-sdk = { workspace = true, features = ["guest"] }
 serde_json.workspace = true

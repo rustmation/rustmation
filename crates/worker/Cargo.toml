@@ -1,5 +1,5 @@
 [package]
-name = "rustmation-worker"
+name = "wormation-worker"
 description = "Claims queued runs from Postgres and executes flow DAGs"
 version.workspace = true
 edition.workspace = true
@@ -7,18 +7,18 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rustmation-db.workspace = true
-rustmation-app.workspace = true
-rustmation-ai.workspace = true
-rustmation-assistant.workspace = true
-rustmation-credentials = { workspace = true, features = ["external"] }
+wormation-db.workspace = true
+wormation-app.workspace = true
+wormation-ai.workspace = true
+wormation-assistant.workspace = true
+wormation-credentials = { workspace = true, features = ["external"] }
 reqwest.workspace = true
-rustmation-engine.workspace = true
-rustmation-expr.workspace = true
-rustmation-nodes.workspace = true
-rustmation-observability.workspace = true
-rustmation-plugin-host.workspace = true
-rustmation-integrations.workspace = true
+wormation-engine.workspace = true
+wormation-expr.workspace = true
+wormation-nodes.workspace = true
+wormation-observability.workspace = true
+wormation-plugin-host.workspace = true
+wormation-integrations.workspace = true
 axum.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
@@ -36,4 +36,4 @@ clap.workspace = true
 tracing.workspace = true
 zeroize.workspace = true
 
-rustmation-triggers.workspace = true
+wormation-triggers.workspace = true

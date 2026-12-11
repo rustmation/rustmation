@@ -4,12 +4,12 @@ use std::{collections::BTreeMap, process::Stdio, time::Duration};
 
 use anyhow::{Context, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rustmation_db::Uuid;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::Command,
     time::timeout,
 };
+use wormation_db::Uuid;
 use zeroize::Zeroizing;
 
 const DIRECTORY: &str = "rustmation/flows";
@@ -114,10 +114,10 @@ impl Repository {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_AUTHOR_NAME", "Rustmation")
-            .env("GIT_AUTHOR_EMAIL", "git-sync@rustmation.invalid")
-            .env("GIT_COMMITTER_NAME", "Rustmation")
-            .env("GIT_COMMITTER_EMAIL", "git-sync@rustmation.invalid")
+            .env("GIT_AUTHOR_NAME", "Wormation")
+            .env("GIT_AUTHOR_EMAIL", "git-sync@wormation.invalid")
+            .env("GIT_COMMITTER_NAME", "Wormation")
+            .env("GIT_COMMITTER_EMAIL", "git-sync@wormation.invalid")
             .env("GIT_CONFIG_COUNT", "1")
             .env("GIT_CONFIG_KEY_0", "http.extraHeader")
             .env("GIT_CONFIG_VALUE_0", self.auth.as_str())
@@ -142,7 +142,7 @@ impl Repository {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
-        if let Some(ca_file) = std::env::var_os("RUSTMATION_GIT_CA_FILE") {
+        if let Some(ca_file) = std::env::var_os("WORMATION_GIT_CA_FILE") {
             command.env("GIT_SSL_CAINFO", ca_file);
         }
         let mut child = command
@@ -295,7 +295,7 @@ impl Repository {
                 .await?;
         }
         let tree = self.oid(&["write-tree"], &[]).await?;
-        let mut args = vec!["commit-tree", &tree, "-m", "Publish Rustmation flows"];
+        let mut args = vec!["commit-tree", &tree, "-m", "Publish Wormation flows"];
         if let Some(head) = head {
             args.extend(["-p", head]);
         }

@@ -3,8 +3,8 @@ import { computed, ref } from 'vue'
 
 import { authClient, teamClient } from '@/api/client'
 import { clearSession, csrfToken } from '@/api/session'
-import type { User } from '@/gen/rustmation/v1/auth_pb'
-import type { TenantMembership } from '@/gen/rustmation/v1/team_pb'
+import type { User } from '@/gen/wormation/v1/auth_pb'
+import type { TenantMembership } from '@/gen/wormation/v1/team_pb'
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User>()

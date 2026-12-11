@@ -14,10 +14,10 @@ use rmcp::{
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     },
 };
-use rustmation_app::{Error, events::RunEvents};
-use rustmation_auth::{Principal, Scope, api_tokens};
-use rustmation_db::{PgPool, Uuid};
-use rustmation_nodes::Registry;
+use wormation_app::{Error, events::RunEvents};
+use wormation_auth::{Principal, Scope, api_tokens};
+use wormation_db::{PgPool, Uuid};
+use wormation_nodes::Registry;
 
 mod catalogue;
 mod tools;
@@ -27,7 +27,7 @@ mod workflow_endpoints;
 pub(crate) struct Mcp {
     pool: PgPool,
     registry: Registry,
-    plugins: rustmation_plugin_host::tenant::Catalog,
+    plugins: wormation_plugin_host::tenant::Catalog,
     events: RunEvents,
     editor_trace_detail: bool,
     tool_router: ToolRouter<Self>,
@@ -111,7 +111,7 @@ async fn authenticate(
     (
         StatusCode::UNAUTHORIZED,
         [(header::WWW_AUTHENTICATE, challenge)],
-        "A valid Rustmation API token is required",
+        "A valid Wormation API token is required",
     )
         .into_response()
 }

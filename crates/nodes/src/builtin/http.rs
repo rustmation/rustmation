@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use rustmation_credentials::Resolved;
-use rustmation_expr::{Scope, render_string};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use wormation_credentials::Resolved;
+use wormation_expr::{Scope, render_string};
 use zeroize::Zeroizing;
 
 use super::{descriptor, http_auth};
@@ -41,8 +41,8 @@ pub struct HttpOptions {
 
 impl HttpOptions {
     fn client_builder(&self) -> reqwest::ClientBuilder {
-        let builder = reqwest::Client::builder()
-            .user_agent(concat!("rustmation/", env!("CARGO_PKG_VERSION")));
+        let builder =
+            reqwest::Client::builder().user_agent(concat!("wormation/", env!("CARGO_PKG_VERSION")));
         if self.deny_private_networks {
             builder.dns_resolver(Arc::new(PublicOnlyResolver))
         } else {
@@ -745,7 +745,7 @@ mod tests {
     #[test]
     fn disabled_request_can_omit_its_required_credential_but_retains_references() {
         let registry = crate::Registry::with_builtins(&crate::BuiltinOptions::default());
-        let mut flow: rustmation_engine::FlowDefinition = serde_json::from_value(json!({
+        let mut flow: wormation_engine::FlowDefinition = serde_json::from_value(json!({
             "nodes": [{"id":"http","type":"core.http","config":{"authMode":"credential"}}],
         }))
         .unwrap();

@@ -2,7 +2,7 @@ import { create } from '@bufbuild/protobuf'
 import { createPinia, setActivePinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 
-import { UserSchema } from '@/gen/rustmation/v1/auth_pb'
+import { UserSchema } from '@/gen/wormation/v1/auth_pb'
 import { router } from '@/router'
 import { useAuthStore } from '@/stores/auth'
 

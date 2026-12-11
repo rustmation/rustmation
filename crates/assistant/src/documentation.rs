@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use rustmation_nodes::HttpOptions;
 use url::Url;
+use wormation_nodes::HttpOptions;
 
 use crate::Error;
 

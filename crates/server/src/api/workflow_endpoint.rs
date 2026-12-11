@@ -1,18 +1,18 @@
 use chrono::{DateTime, TimeDelta, Utc};
-use rustmation_app::mcp_workflows as app;
-use rustmation_auth::{api_tokens::generate_workflow_token, token_hash};
-use rustmation_db::{
+use tonic::{Request, Response, Status};
+use wormation_app::mcp_workflows as app;
+use wormation_auth::{api_tokens::generate_workflow_token, token_hash};
+use wormation_db::{
     Uuid,
     mcp_workflows::{self as store, Endpoint, Identity, IssueToken, Publish, Token, Tool},
 };
-use tonic::{Request, Response, Status};
 
 use super::{
     app_err, db_err, parse_id,
     pb::{self, workflow_endpoint_service_server::WorkflowEndpointService},
 };
 use crate::{AppState, auth};
-use rustmation_engine::NodeCatalog;
+use wormation_engine::NodeCatalog;
 
 const PAGE_SIZE: usize = 20;
 
@@ -113,7 +113,7 @@ impl WorkflowEndpointService for WorkflowEndpointApi {
             .pool
             .begin()
             .await
-            .map_err(rustmation_db::DbError::from)
+            .map_err(wormation_db::DbError::from)
             .map_err(db_err)?;
         let definition =
             store::published_definition(&mut tx, tenant, parse_id(&req.flow_id)?, req.flow_version)
@@ -126,7 +126,7 @@ impl WorkflowEndpointService for WorkflowEndpointApi {
                 })?;
         tx.commit()
             .await
-            .map_err(rustmation_db::DbError::from)
+            .map_err(wormation_db::DbError::from)
             .map_err(db_err)?;
         let registry = self.0.tenant_nodes(tenant, None).await?;
         let mut response = pb::InspectWorkflowEndpointTargetResponse::default();

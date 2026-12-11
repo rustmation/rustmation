@@ -3,11 +3,11 @@
 # (uncommitted changes included). Only LOCAL branches are picked up: in CI run
 # `just docs-ci`, which creates local branches for origin/main and origin/release/* first.
 site:
-  title: Rustmation
-  start_page: rustmation::index.adoc # latest released version
+  title: Wormation
+  start_page: wormation::index.adoc # latest released version
   keys:
     site-description: 'Low-code automation platform: Rust server and workers, Vue admin UI.'
-    quick-start-url: '/rustmation/latest/quick-start.html'
+    quick-start-url: '/wormation/latest/quick-start.html'
 
 urls:
   # Stable links: the latest release is published under /latest/, older
@@ -34,20 +34,20 @@ ui:
       contents: ./supplemental-ui/supplemental-ui/partials/footer-content.hbs
     - path: partials/footer-scripts.hbs
       contents: ./supplemental-ui/supplemental-ui/partials/footer-scripts.hbs
-    # Rustmation branding, using the same artwork as the Admin UI
-    - path: img/rustmation-icon.svg
-      contents: ../admin-ui/src/assets/brand/rustmation-icon.svg
-    - path: img/rustmation-logo-light.svg
-      contents: ../admin-ui/src/assets/brand/rustmation-logo-light.svg
-    - path: img/rustmation-logo-dark.svg
-      contents: ../admin-ui/src/assets/brand/rustmation-logo-dark.svg
+    # Wormation branding, using the same artwork as the Admin UI
+    - path: img/wormation-icon.svg
+      contents: ../admin-ui/src/assets/brand/wormation-icon.svg
+    - path: img/wormation-logo-light.svg
+      contents: ../admin-ui/src/assets/brand/wormation-logo-light.svg
+    - path: img/wormation-logo-dark.svg
+      contents: ../admin-ui/src/assets/brand/wormation-logo-dark.svg
     - path: css/branding.css
       contents: ./ui/css/branding.css
     - path: partials/head-styles.hbs
       contents: ./ui/partials/head-styles.hbs
     - path: partials/header-content.hbs
       contents: ./ui/partials/header-content.hbs
-    # Rustmation-specific sidebar
+    # Wormation-specific sidebar
     - path: css/sidebar-icons.css
       contents: ./ui/css/sidebar-icons.css
     - path: css/sidebar-tree.css

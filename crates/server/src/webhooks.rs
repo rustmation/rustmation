@@ -8,13 +8,13 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rustmation_credentials::Address;
-use rustmation_db::{DbError, Uuid, credentials, runs, triggers};
-use rustmation_triggers::{ResponseMode, Webhook, WebhookResponse};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::sync::{Semaphore, broadcast};
+use wormation_credentials::Address;
+use wormation_db::{DbError, Uuid, credentials, runs, triggers};
+use wormation_triggers::{ResponseMode, Webhook, WebhookResponse};
 use zeroize::Zeroizing;
 
 use crate::AppState;
@@ -37,15 +37,15 @@ pub async fn legacy(
 ) -> Result<Response, StatusCode> {
     let supplied =
         credential_header(request.headers(), "Bearer").ok_or(StatusCode::UNAUTHORIZED)?;
-    let (tenant, digest) = if supplied.starts_with(rustmation_auth::api_tokens::PREFIX) {
-        let principal = rustmation_auth::api_tokens::authenticate(&state.pool, supplied)
+    let (tenant, digest) = if supplied.starts_with(wormation_auth::api_tokens::PREFIX) {
+        let principal = wormation_auth::api_tokens::authenticate(&state.pool, supplied)
             .await
             .map_err(|error| {
                 tracing::warn!(%error, "API token authentication failed");
                 StatusCode::INTERNAL_SERVER_ERROR
             })?
             .ok_or(StatusCode::UNAUTHORIZED)?;
-        if !principal.allows(rustmation_auth::Scope::RunsExecute) {
+        if !principal.allows(wormation_auth::Scope::RunsExecute) {
             return Err(StatusCode::FORBIDDEN);
         }
         (principal.tenant_id, None)
@@ -278,7 +278,7 @@ async fn authenticate(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let matches = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        rustmation_auth::verify_password(&hash, &secret)
+        wormation_auth::verify_password(&hash, &secret)
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -311,7 +311,7 @@ async fn respond(
             return output(response.0);
         }
         if status.is_final() {
-            let message = if status == rustmation_db::RunStatus::Succeeded {
+            let message = if status == wormation_db::RunStatus::Succeeded {
                 "flow finished without a webhook response"
             } else {
                 "workflow did not succeed"

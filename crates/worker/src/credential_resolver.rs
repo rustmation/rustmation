@@ -1,9 +1,9 @@
 use chrono::Duration;
-use rustmation_credentials::{
+use wormation_credentials::{
     Address, CredentialResolver, OpenKey, ResolveError, Resolved, SecretFields, external, oauth,
 };
-use rustmation_db::{PgPool, Uuid, credentials};
-use rustmation_nodes::HttpOptions;
+use wormation_db::{PgPool, Uuid, credentials};
+use wormation_nodes::HttpOptions;
 
 pub struct Services {
     client: reqwest::Client,

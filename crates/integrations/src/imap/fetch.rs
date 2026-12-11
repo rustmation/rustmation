@@ -5,15 +5,15 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::{TryStreamExt, stream};
 use mail_parser::{Address, Message, MessageParser, MimeHeaders, PartType};
-use rustmation_credentials::Resolved;
-use rustmation_db::{PgPool, Uuid, binary};
-use rustmation_expr::{Scope, render_string};
-use rustmation_nodes::{
+use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncWrite};
+use wormation_credentials::Resolved;
+use wormation_db::{PgPool, Uuid, binary};
+use wormation_expr::{Scope, render_string};
+use wormation_nodes::{
     CredentialField, MAIN, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems,
     Registry,
 };
-use serde_json::{Value, json};
-use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::{connect, mutate};
 

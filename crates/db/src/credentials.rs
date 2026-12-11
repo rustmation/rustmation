@@ -1,11 +1,11 @@
 use chrono::{DateTime, Utc};
-use rustmation_credentials::descriptor::{MQTT_PROTOCOL_VERSION, MqttVersion};
-use rustmation_credentials::{Address, ExternalFields, OpenKey, SealedFields};
 use sqlx::types::Json;
+use wormation_credentials::descriptor::{MQTT_PROTOCOL_VERSION, MqttVersion};
+use wormation_credentials::{Address, ExternalFields, OpenKey, SealedFields};
 
 use crate::{PgPool, Result, Uuid};
 
-pub use rustmation_credentials::PublicMeta;
+pub use wormation_credentials::PublicMeta;
 
 #[derive(sqlx::FromRow)]
 pub struct Metadata {

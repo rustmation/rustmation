@@ -3,11 +3,6 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::TryStreamExt;
-use rustmation_credentials::Resolved;
-use rustmation_expr::{Scope, render_string, render_value};
-use rustmation_nodes::{
-    CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, Registry,
-};
 use serde_json::{Map, Value, json};
 use sqlx::{
     AssertSqlSafe, Column, Connection, MySql, MySqlConnection, PgConnection, Postgres, Row,
@@ -15,6 +10,11 @@ use sqlx::{
     mysql::{MySqlConnectOptions, MySqlRow, MySqlSslMode},
     postgres::{PgConnectOptions, PgRow, PgSslMode},
     types::Json,
+};
+use wormation_credentials::Resolved;
+use wormation_expr::{Scope, render_string, render_value};
+use wormation_nodes::{
+    CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, Registry,
 };
 
 mod catalog;
@@ -72,7 +72,7 @@ impl Database {
     }
 
     fn quote(self, value: &str) -> Result<String, String> {
-        use rustmation_db::credential_jobs::valid_database_identifier;
+        use wormation_db::credential_jobs::valid_database_identifier;
         if !valid_database_identifier(value)
             || (matches!(self, Self::Postgres) && value.len() > 63)
             || (!matches!(self, Self::Postgres) && value.chars().count() > 64)
@@ -312,7 +312,7 @@ fn postgres_values(row: PgRow) -> Result<Value, String> {
                         .to_plain_string()
                 ),
                 "TEXT" | "VARCHAR" | "BPCHAR" | "NAME" | "UNKNOWN" => read!(String),
-                "UUID" => read!(rustmation_db::Uuid),
+                "UUID" => read!(wormation_db::Uuid),
                 "DATE" => read!(chrono::NaiveDate),
                 "TIME" => read!(chrono::NaiveTime),
                 "TIMESTAMP" => read!(chrono::NaiveDateTime),

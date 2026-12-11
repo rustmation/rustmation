@@ -8,8 +8,8 @@ use axum::{
     response::Redirect,
     routing::get,
 };
-use rustmation_credentials::{CredentialResolver, ResolveError, SecretFields};
 use uuid::Uuid;
+use wormation_credentials::{CredentialResolver, ResolveError, SecretFields};
 
 use super::*;
 use crate::builtin::http::HttpOptions;

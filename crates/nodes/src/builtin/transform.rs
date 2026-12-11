@@ -3,9 +3,9 @@ use std::collections::HashSet;
 use async_trait::async_trait;
 use chrono::{Datelike, Timelike};
 use chrono_tz::Tz;
-use rustmation_expr::{compare, date, format_date, render, render_string, shift_days};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use wormation_expr::{compare, date, format_date, render, render_string, shift_days};
 
 use super::descriptor;
 use crate::util::{config, schema, set_path};
@@ -458,7 +458,7 @@ impl Default for DateConfig {
 }
 
 impl DateConfig {
-    fn transform(&self, text: &str) -> Result<Value, rustmation_expr::ExprError> {
+    fn transform(&self, text: &str) -> Result<Value, wormation_expr::ExprError> {
         let input_format = (!self.input_format.is_empty()).then_some(self.input_format.as_str());
         let date = date(text, input_format, self.timezone)?;
         Ok(match self.mode {

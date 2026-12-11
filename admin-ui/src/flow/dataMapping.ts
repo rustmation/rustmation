@@ -1,4 +1,4 @@
-export const DATA_FIELD = 'application/x-rustmation-field'
+export const DATA_FIELD = 'application/x-wormation-field'
 
 export type DataField = { path: string; label: string; depth: number; type: string; preview?: string }
 

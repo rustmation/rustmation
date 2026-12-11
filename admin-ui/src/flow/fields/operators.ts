@@ -1,4 +1,4 @@
-// Condition operators understood by rustmation-expr (camelCase names).
+// Condition operators understood by wormation-expr (camelCase names).
 export const OPERATORS = [
   { value: 'equals', label: 'is equal to' },
   { value: 'notEquals', label: 'is not equal to' },

@@ -1,11 +1,11 @@
 // Node metadata helpers: config form schema, ports and labels.
-import { type NodeSettings, type NodeType, OnError } from '@/gen/rustmation/v1/flow_pb'
+import { type NodeSettings, type NodeType, OnError } from '@/gen/wormation/v1/flow_pb'
 
 export const MAIN = 'main'
 export const ERROR = 'error'
 
 /** dataTransfer type used when dragging a node type from the palette. */
-export const DRAG_TYPE = 'application/x-rustmation-node'
+export const DRAG_TYPE = 'application/x-wormation-node'
 
 export type FieldType =
   | 'string'

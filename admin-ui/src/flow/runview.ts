@@ -1,7 +1,7 @@
 // Pure helpers that turn a run state (statuses and item counts, never item
 // data) into what the canvas shows.
-import type { FlowNode } from '@/gen/rustmation/v1/flow_pb'
-import type { NodeRunState, RunState } from '@/gen/rustmation/v1/run_pb'
+import type { FlowNode } from '@/gen/wormation/v1/flow_pb'
+import type { NodeRunState, RunState } from '@/gen/wormation/v1/run_pb'
 
 import { port } from './convert'
 

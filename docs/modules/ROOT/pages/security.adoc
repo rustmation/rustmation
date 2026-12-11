@@ -19,11 +19,11 @@ Disable a published flow using the *Active* switch to stop receiving production 
 
 The Shell Execute node runs arbitrary commands on the worker host with the worker's permissions.
 It is *not sandboxed*, so it is off by default.
-To enable it, set `RUSTMATION_ENABLE_SHELL_NODE=true` on the server (palette and validation) *and* on every worker (execution).
+To enable it, set `WORMATION_ENABLE_SHELL_NODE=true` on the server (palette and validation) *and* on every worker (execution).
 Only enable it when the editors who build flows are trusted to run commands on the workers.
 
 == HTTP Request and private networks
 
-Set `RUSTMATION_HTTP_DENY_PRIVATE_NETWORKS=true` on workers to stop HTTP Request nodes from reaching loopback, private, link-local and similar addresses (for example cloud metadata endpoints).
+Set `WORMATION_HTTP_DENY_PRIVATE_NETWORKS=true` on workers to stop HTTP Request nodes from reaching loopback, private, link-local and similar addresses (for example cloud metadata endpoints).
 The check applies to every resolved address and to redirects.
 The Docker stack enables it; local development leaves it off so flows can call local services.

@@ -1,9 +1,9 @@
 use super::{Outcome, execute_parallel, start_with_settings, states};
-use rustmation_db::{DEFAULT_TENANT_ID, RunStatus, Uuid, queue, retention::FlowSettings};
-use rustmation_engine::FlowDefinition;
-use rustmation_nodes::{BuiltinOptions, MAIN, Registry};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use wormation_db::{DEFAULT_TENANT_ID, RunStatus, Uuid, queue, retention::FlowSettings};
+use wormation_engine::FlowDefinition;
+use wormation_nodes::{BuiltinOptions, MAIN, Registry};
 
 const FLOW: &str = include_str!("fixtures/bookmark-sync.json");
 
@@ -40,7 +40,7 @@ async fn run(
     (id, outcome)
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn bookmark_sync_routes_snapshots_and_builds_actions_in_both_schedulers(pool: PgPool) {
     let definition: FlowDefinition = serde_json::from_str(FLOW).unwrap();

@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
-use rustmation_engine::FlowDefinition;
-use rustmation_triggers::Registration;
 use serde_json::Value;
 use sqlx::{Postgres, Transaction, types::Json};
+use wormation_engine::FlowDefinition;
+use wormation_triggers::Registration;
 
 use crate::{PgPool, Result, Uuid, flows::FlowRow, retention::FlowSettings};
 
@@ -135,7 +135,7 @@ pub struct Publish<'a> {
     pub published_version: Option<i64>,
     pub actor: Option<Uuid>,
     pub registrations: &'a [Registration],
-    pub credentials: &'a [rustmation_credentials::Reference],
+    pub credentials: &'a [wormation_credentials::Reference],
 }
 
 pub async fn publish(pool: &PgPool, tenant: Uuid, publish: Publish<'_>) -> Result<Option<FlowRow>> {

@@ -1,6 +1,6 @@
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
 
-import { FlowActivityFilter, FlowVersionView, SubflowRole, type FlowListState } from '@/gen/rustmation/v1/flow_pb'
+import { FlowActivityFilter, FlowVersionView, SubflowRole, type FlowListState } from '@/gen/wormation/v1/flow_pb'
 
 const stateKeys = ['view', 'version', 'q', 'folder', 'subfolders', 'status', 'role', 'tag', 'untagged', 'activity', 'days', 'mode']
 

@@ -1,26 +1,26 @@
 use rmcp::{
     ServiceExt,
-    model::CallToolRequestParams,
+    model::{CallToolRequestParams, ReadResourceRequestParams, ResourceContents},
     transport::{
         StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
     },
 };
-use rustmation_app::events::RunEvents;
-use rustmation_auth::{Principal, Scope, api_tokens};
-use rustmation_db::{PgPool, RunStatus, Uuid, queue};
-use rustmation_nodes::{BuiltinOptions, Registry};
 use serde_json::{Value, json};
+use wormation_app::events::RunEvents;
+use wormation_auth::{Principal, Scope, api_tokens};
+use wormation_db::{PgPool, RunStatus, Uuid, queue};
+use wormation_nodes::{BuiltinOptions, Registry};
 
 mod published_fleet;
 mod workflow_endpoints;
 
 async fn user(pool: &PgPool, tenant: &str) -> Principal {
     let email = format!("{tenant}@example.invalid");
-    let password = "test password for Rustmation";
-    rustmation_auth::create_user(pool, tenant, &email, tenant, password)
+    let password = "test password for Wormation";
+    wormation_auth::create_user(pool, tenant, &email, tenant, password)
         .await
         .unwrap();
-    rustmation_auth::login(pool, &email, password)
+    wormation_auth::login(pool, &email, password)
         .await
         .unwrap()
         .unwrap()
@@ -31,7 +31,7 @@ fn tool(name: &'static str, args: Value) -> CallToolRequestParams {
     CallToolRequestParams::new(name).with_arguments(args.as_object().unwrap().clone())
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn scoped_mcp_roundtrip(pool: PgPool) {
     sqlx::query("INSERT INTO tenants (slug, name) VALUES ('other', 'Other')")
@@ -66,7 +66,7 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
     )
     .await
     .unwrap();
-    let router = rustmation_mcp::router(
+    let router = wormation_mcp::router(
         pool.clone(),
         Registry::with_builtins(&BuiltinOptions::default()),
         RunEvents::start(pool.clone()),
@@ -83,7 +83,27 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
     };
     let writer_client = ().serve(transport(writer.clone())).await.unwrap();
     let reader_client = ().serve(transport(reader)).await.unwrap();
-    let nonexistent = rustmation_db::Uuid::new_v4();
+    let resources = writer_client.list_all_resources().await.unwrap();
+    assert_eq!(resources[0].uri, "wormation://docs/expressions");
+    for uri in [resources[0].uri.as_str(), "rustmation://docs/expressions"] {
+        let result = writer_client
+            .read_resource(ReadResourceRequestParams::new(uri))
+            .await
+            .unwrap();
+        let [
+            ResourceContents::TextResourceContents {
+                uri: returned_uri,
+                text,
+                ..
+            },
+        ] = result.contents.as_slice()
+        else {
+            panic!("expected the expression guide");
+        };
+        assert_eq!(returned_uri, uri);
+        assert!(text.contains("Functions:"));
+    }
+    let nonexistent = wormation_db::Uuid::new_v4();
     for (name, args) in [
         (
             "begin_database_catalog",
@@ -295,7 +315,7 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
         .parse()
         .unwrap();
     assert!(
-        rustmation_db::runs::get(&pool, owner.tenant_id, run)
+        wormation_db::runs::get(&pool, owner.tenant_id, run)
             .await
             .unwrap()
             .is_some()
@@ -484,14 +504,14 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
     assert!(denied.to_string().contains("runs:execute"));
     set_role("owner").execute(&pool).await.unwrap();
     assert!(
-        rustmation_db::api_tokens::list(&pool, owner.tenant_id, owner.user_id.unwrap(), false)
+        wormation_db::api_tokens::list(&pool, owner.tenant_id, owner.user_id.unwrap(), false)
             .await
             .unwrap()[0]
             .last_used_at
             .is_some()
     );
     assert!(
-        rustmation_db::api_tokens::revoke(
+        wormation_db::api_tokens::revoke(
             &pool,
             owner.tenant_id,
             owner.user_id.unwrap(),

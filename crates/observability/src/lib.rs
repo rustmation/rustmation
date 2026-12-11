@@ -34,7 +34,7 @@ pub fn init(service: &'static str) -> anyhow::Result<Option<SdkTracerProvider>> 
         tracing_opentelemetry::layer()
             .with_tracer(provider.tracer(service))
             .with_filter(filter_fn(|metadata| {
-                metadata.is_span() && metadata.target() == "rustmation"
+                metadata.is_span() && metadata.target() == "wormation"
             }))
     });
     tracing_subscriber::registry()
@@ -81,7 +81,7 @@ pub async fn trace_request(request: Request, next: Next) -> Response {
         *path == "/hooks/{flow_id}"
             || *path == "/webhook/{tenant}/{*path}"
             || *path == "/webhook-test/{tenant}/{token}/{*path}"
-            || path.starts_with("/rustmation.v1.")
+            || path.starts_with("/wormation.v1.")
             || path.starts_with("/grpc.health.v1.")
     }) else {
         return next.run(request).await;
@@ -99,7 +99,7 @@ pub async fn trace_request(request: Request, next: Next) -> Response {
         });
     let operation = rpc.map_or(route, |_| request.uri().path());
     let span = tracing::info_span!(
-        target: "rustmation", "request", otel.name = operation, otel.kind = "server",
+        target: "wormation", "request", otel.name = operation, otel.kind = "server",
         http.request.method = %request.method(), http.route = route, rpc.method = rpc,
         http.response.status_code = field::Empty, rpc.grpc.status_code = field::Empty
     );

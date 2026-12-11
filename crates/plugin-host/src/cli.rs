@@ -9,12 +9,12 @@ use anyhow::{Context, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use clap::Subcommand;
 use ed25519_dalek::{Signer, SigningKey};
-use rustmation_credentials::NoCredentials;
-use rustmation_nodes::{NodeContext, NodeResult, PortItems, Registry, RunInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
+use wormation_credentials::NoCredentials;
+use wormation_nodes::{NodeContext, NodeResult, PortItems, Registry, RunInfo};
 
 use crate::{Limits, Runtime, read_component, tenant::Manifest};
 

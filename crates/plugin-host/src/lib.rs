@@ -10,10 +10,6 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, ensure};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use rustmation_credentials::Resolved;
-use rustmation_nodes::{
-    HttpOptions, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
-};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use wasmtime::{
@@ -21,6 +17,10 @@ use wasmtime::{
     component::{Component, HasSelf, Linker, ResourceTable},
 };
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
+use wormation_credentials::Resolved;
+use wormation_nodes::{
+    HttpOptions, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
+};
 
 pub mod cli;
 mod http;
@@ -239,7 +239,7 @@ impl Runtime {
             .map_err(|_| anyhow::anyhow!("Code component must export one node"))?;
         ensure!(
             descriptor.kind == "builtin.code",
-            "expected the Rustmation Code component"
+            "expected the Wormation Code component"
         );
         descriptor.kind = "core.code".into();
         registry
@@ -611,30 +611,29 @@ fn valid_identifier(value: &str) -> bool {
 /// Loads directory plugins only when configured. An invalid component does not
 /// prevent other components or built-ins from running.
 pub fn load_directory(registry: &mut Registry, http: HttpOptions) -> Result<()> {
-    let mut paths =
-        match std::env::var_os("RUSTMATION_PLUGIN_DIR").filter(|value| !value.is_empty()) {
-            Some(directory) => std::fs::read_dir(directory)?
-                .map(|entry| entry.map(|entry| entry.path()))
-                .collect::<std::io::Result<Vec<_>>>()?,
-            None => Vec::new(),
-        };
-    let code = std::env::var_os("RUSTMATION_CODE_COMPONENT").filter(|value| !value.is_empty());
+    let mut paths = match std::env::var_os("WORMATION_PLUGIN_DIR").filter(|value| !value.is_empty())
+    {
+        Some(directory) => std::fs::read_dir(directory)?
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect::<std::io::Result<Vec<_>>>()?,
+        None => Vec::new(),
+    };
+    let code = std::env::var_os("WORMATION_CODE_COMPONENT").filter(|value| !value.is_empty());
     paths.retain(|path| path.extension() == Some(OsStr::new("wasm")));
     if paths.is_empty() && code.is_none() {
         return Ok(());
     }
     paths.sort_unstable();
     let limits = Limits {
-        timeout: Duration::from_millis(env_limit("RUSTMATION_PLUGIN_TIMEOUT_MS", 30_000, 120_000)?),
-        memory: env_limit("RUSTMATION_PLUGIN_MAX_MEMORY_MB", 128, 512)? as usize * 1024 * 1024,
-        output: env_limit("RUSTMATION_PLUGIN_MAX_OUTPUT_MB", 32, 128)? as usize * 1024 * 1024,
+        timeout: Duration::from_millis(env_limit("WORMATION_PLUGIN_TIMEOUT_MS", 30_000, 120_000)?),
+        memory: env_limit("WORMATION_PLUGIN_MAX_MEMORY_MB", 128, 512)? as usize * 1024 * 1024,
+        output: env_limit("WORMATION_PLUGIN_MAX_OUTPUT_MB", 32, 128)? as usize * 1024 * 1024,
         ..Limits::default()
     };
-    let cache =
-        std::env::var_os("RUSTMATION_PLUGIN_CACHE_CONFIG").filter(|value| !value.is_empty());
+    let cache = std::env::var_os("WORMATION_PLUGIN_CACHE_CONFIG").filter(|value| !value.is_empty());
     let runtime = Runtime::new(limits, http, cache.as_deref().map(Path::new))?;
     let hosts =
-        http::parse_allowlist(&std::env::var("RUSTMATION_PLUGIN_HTTP_ALLOW").unwrap_or_default())?;
+        http::parse_allowlist(&std::env::var("WORMATION_PLUGIN_HTTP_ALLOW").unwrap_or_default())?;
     if let Some(path) = code {
         tracing::info!(component = %Path::new(&path).display(), "loading Code node runtime");
         let bytes = read_component(Path::new(&path)).context("read Code node component")?;

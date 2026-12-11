@@ -19,7 +19,7 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { NodeType } from '@/gen/rustmation/v1/flow_pb'
+import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 
 import NodeTypeItem from './NodeTypeItem.vue'
 import PanelResizeHandle from './PanelResizeHandle.vue'

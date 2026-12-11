@@ -1,9 +1,9 @@
 use bytes::Bytes;
 use futures_util::{TryStreamExt, stream};
-use rustmation_db::{DEFAULT_TENANT_ID, PgPool, Uuid, binary, flows, queue};
 use serde_json::json;
+use wormation_db::{DEFAULT_TENANT_ID, PgPool, Uuid, binary, flows, queue};
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn binary_objects_are_atomic_tenant_scoped_and_deleted_with_runs(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;

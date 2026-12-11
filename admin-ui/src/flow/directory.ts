@@ -1,4 +1,4 @@
-import type { FlowSubflow } from '@/gen/rustmation/v1/flow_pb'
+import type { FlowSubflow } from '@/gen/wormation/v1/flow_pb'
 
 export interface SubflowPage {
   rows: FlowSubflow[]

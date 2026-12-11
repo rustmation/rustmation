@@ -7,7 +7,7 @@ import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { AuditEvent, TeamMember, TenantMembership } from '@/gen/rustmation/v1/team_pb'
+import type { AuditEvent, TeamMember, TenantMembership } from '@/gen/wormation/v1/team_pb'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
@@ -88,7 +88,7 @@ function exportAudit() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = 'rustmation-audit.json'
+    link.download = 'wormation-audit.json'
     link.click()
     URL.revokeObjectURL(url)
   })

@@ -1,9 +1,9 @@
 use chrono::{DateTime, Utc};
-use rustmation_engine::FlowDefinition;
-use rustmation_observability::trace_parent;
-use rustmation_triggers::subflow::{self, MAX_CALLS, MAX_DEPTH};
 use serde_json::Value;
 use sqlx::types::Json;
+use wormation_engine::FlowDefinition;
+use wormation_observability::trace_parent;
+use wormation_triggers::subflow::{self, MAX_CALLS, MAX_DEPTH};
 
 use crate::{
     PgPool, Result, RunStatus, Uuid,
@@ -33,7 +33,7 @@ pub enum Error {
     #[error("at least one sub-flow is still running at the deadline")]
     Timeout,
     #[error(transparent)]
-    Trigger(#[from] rustmation_triggers::Error),
+    Trigger(#[from] wormation_triggers::Error),
     #[error(transparent)]
     Database(#[from] crate::DbError),
 }

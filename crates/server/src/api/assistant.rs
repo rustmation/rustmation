@@ -1,16 +1,16 @@
 use std::time::Duration;
 
-use rustmation_app::{flows, run_trace, runs};
-use rustmation_assistant::{self as plan, Purpose};
-use rustmation_auth::Scope;
-use rustmation_credentials::Address;
-use rustmation_db::{Uuid, assistant as jobs, credentials};
-use rustmation_engine::FlowDefinition;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
+use wormation_app::{flows, run_trace, runs};
+use wormation_assistant::{self as plan, Purpose};
+use wormation_auth::Scope;
+use wormation_credentials::Address;
+use wormation_db::{Uuid, assistant as jobs, credentials};
+use wormation_engine::FlowDefinition;
 
 use super::{
     app_err,
@@ -51,7 +51,7 @@ impl AssistantApi {
         let focus = if input.node_id.is_empty() {
             nodes
                 .iter()
-                .find(|node| node.status == rustmation_db::RunStatus::Failed)
+                .find(|node| node.status == wormation_db::RunStatus::Failed)
                 .map(|node| node.node_id.as_str())
         } else {
             Some(input.node_id.as_str())
@@ -159,7 +159,7 @@ fn snapshot_hash(name: &str, draft: &FlowDefinition) -> sha2::digest::Output<Sha
 }
 
 fn proposed_draft(
-    registry: &rustmation_nodes::Registry,
+    registry: &wormation_nodes::Registry,
     mut base: pb::Flow,
     draft: &FlowDefinition,
     operations: Vec<flows::Patch>,
@@ -218,7 +218,7 @@ impl AssistantService for AssistantApi {
                 .map_err(db_err)?
                 .ok_or_else(|| Status::not_found("AI credential not found"))?
                 .kind;
-            if !rustmation_ai::CHAT_CREDENTIALS.contains(&kind.as_str()) {
+            if !wormation_ai::CHAT_CREDENTIALS.contains(&kind.as_str()) {
                 return Err(Status::invalid_argument("select an AI provider credential"));
             }
             Some(credential)
@@ -434,7 +434,7 @@ impl AssistantService for AssistantApi {
 }
 
 fn event(
-    registry: &rustmation_nodes::Registry,
+    registry: &wormation_nodes::Registry,
     id: Uuid,
     row: jobs::Status,
     base: &pb::Flow,
@@ -495,7 +495,7 @@ fn event(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustmation_nodes::{BuiltinOptions, Registry};
+    use wormation_nodes::{BuiltinOptions, Registry};
 
     #[test]
     fn edit_events_report_actual_draft_changes() {
@@ -518,7 +518,7 @@ mod tests {
                         "answer": "I added a node to the canvas.",
                         "operations": operations,
                     },
-                    "usage": rustmation_ai::Usage::default(),
+                    "usage": wormation_ai::Usage::default(),
                 }))),
                 error: None,
             };

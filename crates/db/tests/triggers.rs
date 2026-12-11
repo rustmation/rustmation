@@ -1,11 +1,11 @@
-use rustmation_credentials::{Address, descriptor::MQTT_PROTOCOL_VERSION};
-use rustmation_db::event_triggers::{self, Event, Outcome, PollResult};
-use rustmation_db::{
+use serde_json::json;
+use wormation_credentials::{Address, descriptor::MQTT_PROTOCOL_VERSION};
+use wormation_db::event_triggers::{self, Event, Outcome, PollResult};
+use wormation_db::{
     DEFAULT_TENANT_ID, DbError, PgPool, Uuid, credentials, flows, runs, triggers, users, versions,
 };
-use rustmation_engine::FlowDefinition;
-use rustmation_triggers::registrations;
-use serde_json::json;
+use wormation_engine::FlowDefinition;
+use wormation_triggers::registrations;
 
 const TENANT: Uuid = DEFAULT_TENANT_ID;
 
@@ -26,7 +26,7 @@ async fn save(
     id: Option<Uuid>,
     enabled: bool,
     definition: &FlowDefinition,
-) -> rustmation_db::Result<flows::FlowRow> {
+) -> wormation_db::Result<flows::FlowRow> {
     let registrations = registrations(definition).unwrap();
     flows::save(
         pool,
@@ -45,7 +45,7 @@ async fn save(
     .map(Option::unwrap)
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn event_polls_fence_reclaims_and_commit_receipts_with_runs(pool: PgPool) {
     let graph: FlowDefinition = serde_json::from_value(json!({
@@ -146,7 +146,7 @@ async fn event_polls_fence_reclaims_and_commit_receipts_with_runs(pool: PgPool) 
     assert_eq!(runs, 1);
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn editing_an_mqtt_protocol_restarts_the_session_and_preserves_receipts(pool: PgPool) {
     let owner = users::create(&pool, TENANT, "mqtt@example.invalid", "Test", "unused")
@@ -249,7 +249,7 @@ async fn editing_an_mqtt_protocol_restarts_the_session_and_preserves_receipts(po
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn event_poll_health_follows_the_published_registration(pool: PgPool) {
     let graph = |url: &str| {
@@ -317,7 +317,7 @@ async fn event_poll_health_follows_the_published_registration(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn registrations_follow_activation_and_are_unique_within_a_tenant(pool: PgPool) {
     let other: Uuid = sqlx::query_scalar(
@@ -390,7 +390,7 @@ async fn registrations_follow_activation_and_are_unique_within_a_tenant(pool: Pg
             .unwrap()
             .is_none()
     );
-    let changed_registrations = rustmation_triggers::registrations(&changed).unwrap();
+    let changed_registrations = wormation_triggers::registrations(&changed).unwrap();
     let published = versions::publish(
         &pool,
         TENANT,
@@ -458,7 +458,7 @@ async fn registrations_follow_activation_and_are_unique_within_a_tenant(pool: Pg
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn webhook_quota_is_shared_across_request_handlers(pool: PgPool) {
     let mut graph = definition("limited");
@@ -490,7 +490,7 @@ async fn webhook_quota_is_shared_across_request_handlers(pool: PgPool) {
     ));
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn concurrent_schedulers_enqueue_a_missed_cron_once(pool: PgPool) {
     let graph = definition("orders");
@@ -518,7 +518,7 @@ async fn concurrent_schedulers_enqueue_a_missed_cron_once(pool: PgPool) {
     assert_eq!(triggers::fire_due(&pool).await.unwrap(), 0);
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn only_one_request_consumes_an_editor_listener(pool: PgPool) {
     let owner = users::create(&pool, TENANT, "editor@example.invalid", "Editor", "unused")
@@ -526,7 +526,7 @@ async fn only_one_request_consumes_an_editor_listener(pool: PgPool) {
         .unwrap();
     let graph = definition("orders");
     let flow = save(&pool, TENANT, None, false, &graph).await.unwrap();
-    let config = rustmation_triggers::Webhook::parse(&graph.node("web").unwrap().config).unwrap();
+    let config = wormation_triggers::Webhook::parse(&graph.node("web").unwrap().config).unwrap();
     let id = triggers::listen(
         &pool,
         triggers::Listen {
@@ -558,7 +558,7 @@ async fn only_one_request_consumes_an_editor_listener(pool: PgPool) {
     assert_ne!(one.is_some(), two.is_some());
     let run = one.or(two).unwrap();
     assert!(
-        rustmation_db::runs::get(&pool, TENANT, run)
+        wormation_db::runs::get(&pool, TENANT, run)
             .await
             .unwrap()
             .unwrap()

@@ -6,15 +6,15 @@ use axum::{
     routing::{get, post},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use rustmation_auth::{Principal, Scope, api_tokens, new_token, oidc::public_http_url, token_hash};
-use rustmation_db::{
-    Uuid,
-    mcp_oauth::{self, Client, Grant},
-};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use url::Url;
+use wormation_auth::{Principal, Scope, api_tokens, new_token, oidc::public_http_url, token_hash};
+use wormation_db::{
+    Uuid,
+    mcp_oauth::{self, Client, Grant},
+};
 
 use crate::{AppState, auth};
 
@@ -234,7 +234,7 @@ async fn browser(
     let Some(token) = auth::cookie(headers, auth::SESSION_COOKIE) else {
         return Ok(None);
     };
-    rustmation_auth::authenticate_cookie(&state.pool, token, csrf)
+    wormation_auth::authenticate_cookie(&state.pool, token, csrf)
         .await
         .map_err(internal)
 }
@@ -263,7 +263,7 @@ async fn authorize(
         return Ok(Redirect::to(&format!("/login?{query}")).into_response());
     };
     let scopes = requested_scopes(&input, &principal)?;
-    let tenant = rustmation_db::team::memberships(
+    let tenant = wormation_db::team::memberships(
         &state.pool,
         principal.user_id.ok_or(StatusCode::UNAUTHORIZED)?,
     )

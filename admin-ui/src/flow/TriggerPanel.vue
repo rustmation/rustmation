@@ -5,7 +5,7 @@ import { toast } from 'vue-sonner'
 
 import { errorMessage, flowClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { EventPollOutcome, type Flow, type GetFlowTriggersResponse } from '@/gen/rustmation/v1/flow_pb'
+import { EventPollOutcome, type Flow, type GetFlowTriggersResponse } from '@/gen/wormation/v1/flow_pb'
 
 const props = defineProps<{
   flowId: string

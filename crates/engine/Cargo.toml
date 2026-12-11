@@ -1,5 +1,5 @@
 [package]
-name = "rustmation-engine"
+name = "wormation-engine"
 description = "Shared flow model: DAG types, validation and execution order"
 version.workspace = true
 edition.workspace = true

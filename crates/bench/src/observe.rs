@@ -16,7 +16,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{Run, rustmation::Rustmation, scenarios::Scenario};
+use crate::{Run, scenarios::Scenario, wormation::Wormation};
 
 pub struct Monitor {
     stop: oneshot::Sender<()>,
@@ -25,7 +25,7 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    pub fn start(args: &Run, api: &Rustmation, db: &PgPool, http: &reqwest::Client) -> Self {
+    pub fn start(args: &Run, api: &Wormation, db: &PgPool, http: &reqwest::Client) -> Self {
         let (stop, mut end) = oneshot::channel();
         let (args, api, db, http) = (args.clone(), api.clone(), db.clone(), http.clone());
         let settled = Arc::new(AtomicBool::new(false));
@@ -73,7 +73,7 @@ impl Monitor {
                     }
                 } else if matches!(scenario, Scenario::Throughput | Scenario::WaitHeavy) {
                     let metrics = scrape(&http, &format!("{}/metrics", args.url)).await?;
-                    let depth = read_gauge(&metrics, "rustmation_queue_depth")?;
+                    let depth = read_gauge(&metrics, "wormation_queue_depth")?;
                     peak(&mut stats, "queue_depth_peak", depth);
                     let lock_waiters: i64 = sqlx::query_scalar(
                         "SELECT count(*) FROM pg_stat_activity
@@ -161,7 +161,7 @@ async fn worker_slots(http: &reqwest::Client, urls: &[String]) -> Result<Option<
     }
     let mut total = 0.0;
     for url in urls {
-        total += read_gauge(&scrape(http, url).await?, "rustmation_worker_active_runs")?;
+        total += read_gauge(&scrape(http, url).await?, "wormation_worker_active_runs")?;
     }
     Ok(Some(total))
 }
@@ -198,7 +198,7 @@ async fn sample_rss(ids: &[String]) -> Result<BTreeMap<String, f64>> {
     Ok(samples)
 }
 
-async fn rust_active_nodes(db: &PgPool, api: &Rustmation) -> Result<Vec<(String, String)>> {
+async fn rust_active_nodes(db: &PgPool, api: &Wormation) -> Result<Vec<(String, String)>> {
     Ok(sqlx::query_as(
         "SELECT r.worker_id, n.node_id FROM node_runs n JOIN runs r ON r.tenant_id = n.tenant_id AND r.id = n.run_id
          WHERE r.tenant_id = $1 AND r.flow_id = $2 AND r.status = 'running' AND n.status = 'running'",
@@ -207,7 +207,7 @@ async fn rust_active_nodes(db: &PgPool, api: &Rustmation) -> Result<Vec<(String,
 
 pub async fn rust_totals(
     db: &PgPool,
-    api: &Rustmation,
+    api: &Wormation,
     scenario: Scenario,
     ids: &[Uuid],
     metrics: &mut BTreeMap<String, f64>,
@@ -228,7 +228,7 @@ pub async fn rust_totals(
         metrics.insert("pending_at_end".into(), pending as f64);
         ensure!(
             failed == 0,
-            "{failed} parked Rustmation runs failed after acceptance"
+            "{failed} parked Wormation runs failed after acceptance"
         );
         return Ok(());
     }

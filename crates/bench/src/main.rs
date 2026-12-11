@@ -1,7 +1,7 @@
 mod dataset_comparison;
 mod observe;
-mod rustmation;
 mod scenarios;
+mod wormation;
 
 use std::{
     collections::BTreeMap,
@@ -12,12 +12,12 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use rustmation_bench::{ResultFile, compare, record_percentiles};
 use sqlx::postgres::PgPoolOptions;
 use tokio::task::JoinSet;
 use uuid::Uuid;
+use wormation_bench::{ResultFile, compare, record_percentiles};
 
-use crate::{rustmation::Rustmation, scenarios::Scenario};
+use crate::{scenarios::Scenario, wormation::Wormation};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -43,7 +43,7 @@ enum StoragePolicy {
 struct Run {
     #[arg(value_enum)]
     scenario: Scenario,
-    /// Storage policy for triggered Rustmation runs. Manual runs always keep data.
+    /// Storage policy for triggered Wormation runs. Manual runs always keep data.
     #[arg(long, default_value = "full")]
     data_policy: StoragePolicy,
     #[arg(long, env = "BENCH_URL")]
@@ -118,7 +118,7 @@ struct Sample {
 }
 
 async fn operation(
-    api: &Rustmation,
+    api: &Wormation,
     http: &reqwest::Client,
     scenario: Scenario,
     input: &str,
@@ -182,7 +182,7 @@ async fn run(args: Run) -> Result<()> {
     });
     ensure!(
         args.data_policy == StoragePolicy::Full || (scenario.webhook() && args.capture.is_none()),
-        "non-full data policies can only be measured on triggered Rustmation workflows"
+        "non-full data policies can only be measured on triggered Wormation workflows"
     );
     let clients = args.clients.map(|n| n as usize).unwrap_or(match scenario {
         Scenario::Throughput => 100,
@@ -207,7 +207,7 @@ async fn run(args: Run) -> Result<()> {
         .max_connections(4)
         .connect(&args.database_url)
         .await?;
-    let api = Rustmation::setup(&args, db.clone()).await?;
+    let api = Wormation::setup(&args, db.clone()).await?;
     let input: Arc<str> = comparison_rows
         .map_or_else(|| scenario.input(), dataset_comparison::input)
         .to_string()
@@ -371,7 +371,7 @@ fn write_result(
 ) -> Result<()> {
     let result = ResultFile {
         schema_version: 1,
-        engine: "rustmation".into(),
+        engine: "wormation".into(),
         engine_version: args
             .engine_version
             .clone()

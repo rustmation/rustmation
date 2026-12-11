@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { GitConfigSchema, GitSyncDirection, GitSyncJobSchema, type GitSyncJob } from '@/gen/rustmation/v1/version_pb'
+import { GitConfigSchema, GitSyncDirection, GitSyncJobSchema, type GitSyncJob } from '@/gen/wormation/v1/version_pb'
 import { useFlowStore } from '@/stores/flows'
 
 const store = useFlowStore()

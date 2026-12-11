@@ -13,7 +13,7 @@ records the version it used when a saved version was available.
 
 Use *Versions* to compare any saved version with the current draft. *Restore as
 draft* saves a new version without changing the published one. By default,
-editors can publish. Set `RUSTMATION_PUBLISH_ADMIN_ONLY=true` on each server
+editors can publish. Set `WORMATION_PUBLISH_ADMIN_ONLY=true` on each server
 replica to require a tenant administrator.
 
 The gRPC `FlowService.SaveFlow` method still supports creating an enabled flow
@@ -82,10 +82,11 @@ account's username and repository token as the password. In *Admin settings* →
 *Git sync*, enter a Forgejo, GitHub, or GitLab HTTPS repository URL and branch, select the
 credential, and save the configuration. The worker needs `git` and HTTPS
 access to the repository. The container images include Git. For an internal CA,
-set `RUSTMATION_GIT_CA_FILE` to a trusted CA file on the workers.
+set `WORMATION_GIT_CA_FILE` to a trusted CA file on the workers.
 
 *Push published flows* writes one canonical JSON file per published flow under
-`rustmation/flows/`. Enable *Push on publish* to queue the same operation when
+`rustmation/flows/` (the existing directory name is retained for compatibility).
+Enable *Push on publish* to queue the same operation when
 a version is published. *Pull drafts* imports remote changes as drafts into
 the configured environment. Manage environment-specific variables separately
 or transfer them with a bundle.

@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rustmation_ai::{
+use serde::Deserialize;
+use serde_json::{Value, json};
+use wormation_ai::{
     CHAT_CREDENTIALS, Chat, ChatModel, Client, EMBEDDING_CREDENTIALS, EmbeddingModel, Message,
     Schema, Usage,
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
 
 use super::descriptor;
 use crate::{
@@ -187,7 +187,7 @@ impl Node for Ai {
             .map_err(|error| NodeError::Execution(error.to_string()))?;
         let client = Client::from_credential(self.http.clone(), &credential).map_err(provider)?;
         if !self.network.allows(client.base_url()) {
-            return Err(provider(rustmation_ai::Error::Blocked));
+            return Err(provider(wormation_ai::Error::Blocked));
         }
         let model = if !cfg.model.trim().is_empty() {
             cfg.model.trim()
@@ -256,7 +256,7 @@ impl Node for Ai {
                 let mut accepted = Vec::new();
                 for (offset, item) in batch.iter().enumerate() {
                     let index = batch_index * 32 + offset;
-                    match rustmation_expr::render_string(
+                    match wormation_expr::render_string(
                         &cfg.prompt,
                         &base.item(item, &items, index),
                     ) {
@@ -305,8 +305,8 @@ impl Node for Ai {
         for (index, item) in items.iter().enumerate() {
             let scope = base.item(item, &items, index);
             let result: Result<(String, Value), NodeError> = async {
-                let text = rustmation_expr::render_string(&cfg.prompt, &scope)?;
-                let mut instructions = rustmation_expr::render_string(&cfg.system, &scope)?;
+                let text = wormation_expr::render_string(&cfg.prompt, &scope)?;
+                let mut instructions = wormation_expr::render_string(&cfg.system, &scope)?;
                 if self.kind == Kind::Classify {
                     instructions.push_str("\nChoose exactly one category. Return only its name, or other if none match. Categories:\n");
                     for category in &cfg.categories {
@@ -360,7 +360,7 @@ impl Node for Ai {
     }
 }
 
-fn provider(error: rustmation_ai::Error) -> NodeError {
+fn provider(error: wormation_ai::Error) -> NodeError {
     NodeError::Execution(error.to_string())
 }
 

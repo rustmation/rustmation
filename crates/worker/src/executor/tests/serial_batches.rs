@@ -1,8 +1,8 @@
 use super::{Outcome, execute, node, save_subflow_test, start, states};
-use rustmation_db::{DEFAULT_TENANT_ID, RunStatus, Uuid, flows, queue};
-use rustmation_engine::{Edge, FlowDefinition};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use wormation_db::{DEFAULT_TENANT_ID, RunStatus, Uuid, flows, queue};
+use wormation_engine::{Edge, FlowDefinition};
 
 async fn claim(pool: &PgPool, worker: &str) -> queue::ClaimedRun {
     queue::claim_next(pool, worker).await.unwrap().unwrap()
@@ -62,7 +62,7 @@ async fn abandon_parent(pool: &PgPool, claim: queue::Claim, budget: i32) {
     assert!(queue::node_started(pool, claim, "batches").await.is_err());
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn reclaimed_batch_run_reuses_committed_children_and_keeps_input_order(pool: PgPool) {
     queue::set_tenant_concurrency(&pool, DEFAULT_TENANT_ID, Some(1))
@@ -160,7 +160,7 @@ async fn reclaimed_batch_run_reuses_committed_children_and_keeps_input_order(poo
 
         if children.len() == 1 {
             assert!(
-                rustmation_db::runs::delete(&pool, DEFAULT_TENANT_ID, id)
+                wormation_db::runs::delete(&pool, DEFAULT_TENANT_ID, id)
                     .await
                     .unwrap()
             );
@@ -227,7 +227,7 @@ async fn reclaimed_batch_run_reuses_committed_children_and_keeps_input_order(poo
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn failed_batches_follow_policy_without_collecting_outputs(pool: PgPool) {
     let child = save_subflow_test(

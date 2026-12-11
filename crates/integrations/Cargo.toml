@@ -1,5 +1,5 @@
 [package]
-name = "rustmation-integrations"
+name = "wormation-integrations"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -30,11 +30,11 @@ rskafka.workspace = true
 rumqttc.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
-rustmation-credentials.workspace = true
-rustmation-db.workspace = true
-rustmation-expr.workspace = true
-rustmation-nodes.workspace = true
-rustmation-triggers.workspace = true
+wormation-credentials.workspace = true
+wormation-db.workspace = true
+wormation-expr.workspace = true
+wormation-nodes.workspace = true
+wormation-triggers.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

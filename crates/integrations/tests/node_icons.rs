@@ -5,10 +5,10 @@
 
 use std::path::PathBuf;
 
-use rustmation_nodes::{BuiltinOptions, Registry};
 use serde_json::{Value, json};
+use wormation_nodes::{BuiltinOptions, Registry};
 
-const UPDATE_ENV: &str = "RUSTMATION_UPDATE_ICON_MANIFEST";
+const UPDATE_ENV: &str = "WORMATION_UPDATE_ICON_MANIFEST";
 
 fn manifest_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../admin-ui/src/lib/node-icons.json")
@@ -25,7 +25,7 @@ async fn icon_manifest_is_current() {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect_lazy("postgres://localhost/unused")
         .expect("lazy pool");
-    rustmation_integrations::register(&mut registry, pool);
+    wormation_integrations::register(&mut registry, pool);
 
     let mut nodes: Vec<Value> = registry
         .descriptors()

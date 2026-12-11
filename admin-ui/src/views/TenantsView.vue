@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import type { InstallationTenant } from '@/gen/rustmation/v1/team_pb'
+import type { InstallationTenant } from '@/gen/wormation/v1/team_pb'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()

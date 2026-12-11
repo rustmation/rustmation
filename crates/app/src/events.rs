@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use rustmation_db::{PgPool, RUN_EVENTS_CHANNEL, Uuid};
 use sqlx::postgres::PgListener;
 use tokio::sync::broadcast;
+use wormation_db::{PgPool, RUN_EVENTS_CHANNEL, Uuid};
 
 #[derive(Clone)]
 pub struct RunEvents {

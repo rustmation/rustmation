@@ -5,12 +5,12 @@ mod read_limit;
 use async_imap::{Client, Session};
 use futures_util::TryStreamExt;
 use read_limit::ReadLimit;
-use rustmation_credentials::Resolved;
-use rustmation_db::event_triggers::Event;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsConnector, client::TlsStream};
+use wormation_credentials::Resolved;
+use wormation_db::event_triggers::Event;
 
 pub use fetch::register;
 

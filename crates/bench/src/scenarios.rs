@@ -1,6 +1,6 @@
 use clap::ValueEnum;
-use rustmation_api_proto::{Flow, FlowEdge, FlowNode};
 use serde_json::{Value, json};
+use wormation_api_proto::{Flow, FlowEdge, FlowNode};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum Scenario {

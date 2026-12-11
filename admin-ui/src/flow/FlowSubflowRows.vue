@@ -4,7 +4,7 @@ import { computed, reactive, watch } from 'vue'
 
 import { Button } from '@/components/ui/button'
 import { TableCell, TableRow } from '@/components/ui/table'
-import { SubflowTargetStatus } from '@/gen/rustmation/v1/flow_pb'
+import { SubflowTargetStatus } from '@/gen/wormation/v1/flow_pb'
 import { folderPath, type SubflowPage } from './directory'
 
 const props = defineProps<{

@@ -1,8 +1,8 @@
-use rustmation_db::flows;
+use wormation_db::flows;
 
 use super::*;
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn published_inventory_uses_both_read_scopes_and_omits_drafts(pool: PgPool) {
     let operator = user(&pool, "default").await;
@@ -19,7 +19,7 @@ async fn published_inventory_uses_both_read_scopes_and_omits_drafts(pool: PgPool
     let first = save("First published workflow", true).await;
     let second = save("Second published workflow", true).await;
     save("Unpublished workflow", false).await;
-    let router = rustmation_mcp::router(
+    let router = wormation_mcp::router(
         pool.clone(),
         Registry::with_builtins(&BuiltinOptions::default()),
         RunEvents::start(pool.clone()),

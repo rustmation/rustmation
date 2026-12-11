@@ -43,4 +43,4 @@ The worker loads only the input of the node it is about to execute (from the out
 The editor, in turn, fetches data lazily per node and per page.
 Large flows therefore cost database storage, not worker or browser memory.
 
-A single node's output is limited by `RUSTMATION_MAX_NODE_OUTPUT_BYTES` (default 16 MiB); larger outputs fail the node with a clear error.
+A single node's output is limited by `WORMATION_MAX_NODE_OUTPUT_BYTES` (default 16 MiB); larger outputs fail the node with a clear error.

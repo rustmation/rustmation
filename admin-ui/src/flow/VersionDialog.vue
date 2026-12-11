@@ -8,8 +8,8 @@ import { errorMessage, versionClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import SimpleSelect from '@/components/SimpleSelect.vue'
-import type { Flow } from '@/gen/rustmation/v1/flow_pb'
-import type { CompareVersionsResponse, VersionEntry } from '@/gen/rustmation/v1/version_pb'
+import type { Flow } from '@/gen/wormation/v1/flow_pb'
+import type { CompareVersionsResponse, VersionEntry } from '@/gen/wormation/v1/version_pb'
 import { formatTime } from './runview'
 
 const props = defineProps<{

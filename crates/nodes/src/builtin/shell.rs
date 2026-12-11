@@ -7,10 +7,10 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rustmation_expr::{Scope, render_string};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt};
+use wormation_expr::{Scope, render_string};
 
 use super::descriptor;
 use crate::util::{KeyValue, config, schema};
@@ -123,7 +123,7 @@ impl Node for Shell {
 }
 
 async fn run(cfg: &Config, timeout: Duration, scope: &Scope<'_>) -> Result<Value, NodeError> {
-    let fail = |e: rustmation_expr::ExprError| NodeError::Execution(e.to_string());
+    let fail = |e: wormation_expr::ExprError| NodeError::Execution(e.to_string());
     let command = render_string(&cfg.command, scope).map_err(fail)?;
     let mut cmd = tokio::process::Command::new("sh");
     cmd.arg("-c")
@@ -261,7 +261,7 @@ mod tests {
             registry
                 .unavailable(SHELL_KIND)
                 .unwrap()
-                .contains("RUSTMATION_ENABLE_SHELL_NODE")
+                .contains("WORMATION_ENABLE_SHELL_NODE")
         );
     }
 }

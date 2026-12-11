@@ -12,23 +12,23 @@ publish = false
 
 [workspace.dependencies]
 # internal
-rustmation-db = { path = "crates/db" }
-rustmation-engine = { path = "crates/engine" }
-rustmation-nodes = { path = "crates/nodes" }
-rustmation-expr = { path = "crates/expr" }
-rustmation-auth = { path = "crates/auth" }
-rustmation-observability = { path = "crates/observability" }
-rustmation-api-proto = { path = "crates/api-proto" }
-rustmation-credentials = { path = "crates/credentials" }
-rustmation-triggers = { path = "crates/triggers" }
-rustmation-app = { path = "crates/app" }
-rustmation-mcp = { path = "crates/mcp" }
-rustmation-ai = { path = "crates/ai" }
-rustmation-assistant = { path = "crates/assistant" }
-rustmation-worker = { path = "crates/worker" }
-rustmation-plugin-sdk = { path = "crates/plugin-sdk" }
-rustmation-plugin-host = { path = "crates/plugin-host" }
-rustmation-integrations = { path = "crates/integrations" }
+wormation-db = { path = "crates/db" }
+wormation-engine = { path = "crates/engine" }
+wormation-nodes = { path = "crates/nodes" }
+wormation-expr = { path = "crates/expr" }
+wormation-auth = { path = "crates/auth" }
+wormation-observability = { path = "crates/observability" }
+wormation-api-proto = { path = "crates/api-proto" }
+wormation-credentials = { path = "crates/credentials" }
+wormation-triggers = { path = "crates/triggers" }
+wormation-app = { path = "crates/app" }
+wormation-mcp = { path = "crates/mcp" }
+wormation-ai = { path = "crates/ai" }
+wormation-assistant = { path = "crates/assistant" }
+wormation-worker = { path = "crates/worker" }
+wormation-plugin-sdk = { path = "crates/plugin-sdk" }
+wormation-plugin-host = { path = "crates/plugin-host" }
+wormation-integrations = { path = "crates/integrations" }
 
 # async / runtime
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "time", "process", "io-util", "sync", "net"] }

@@ -3,10 +3,10 @@ use std::io::{self, Write};
 use std::time::Duration;
 
 use reqwest::{Method, Request, Url, header};
-use rustmation_credentials::Resolved;
-use rustmation_expr::Scope;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use wormation_credentials::Resolved;
+use wormation_expr::Scope;
 
 use super::{BodyType, Config as RequestConfig, HttpRequest, MAX_RESPONSE_BYTES, http_auth};
 use crate::{NodeError, util::schema};

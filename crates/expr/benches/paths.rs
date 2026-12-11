@@ -1,7 +1,7 @@
 use std::{hint::black_box, time::Instant};
 
-use rustmation_expr::{Scope, render};
 use serde_json::{Value, json};
+use wormation_expr::{Scope, render};
 
 fn main() {
     const ITERATIONS: u128 = 1_000_000;

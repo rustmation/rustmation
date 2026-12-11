@@ -2,11 +2,11 @@ use lettre::{
     Message,
     message::{MultiPart, SinglePart, header::ContentType},
 };
-use rustmation_credentials::Resolved;
-use rustmation_db::{PgPool, Uuid};
-use rustmation_expr::Scope;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use wormation_credentials::Resolved;
+use wormation_db::{PgPool, Uuid};
+use wormation_expr::Scope;
 
 use super::{
     connect,

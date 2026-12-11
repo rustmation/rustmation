@@ -1,6 +1,0 @@
-apiVersion: v2
-name: rustmation
-description: Rustmation API, workers, and Admin UI using an existing PostgreSQL database
-type: application
-version: 0.5.0
-appVersion: "0.5.0"

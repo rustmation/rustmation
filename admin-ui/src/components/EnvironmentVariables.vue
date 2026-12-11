@@ -8,7 +8,7 @@ import JsonView from '@/components/JsonView.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { EnvironmentVariable } from '@/gen/rustmation/v1/version_pb'
+import type { EnvironmentVariable } from '@/gen/wormation/v1/version_pb'
 
 defineProps<{ editable?: boolean }>()
 const environment = defineModel<string>({ required: true })

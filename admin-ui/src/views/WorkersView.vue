@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { WorkerCredentialKeyStatus, type WorkerRegistration } from '@/gen/rustmation/v1/system_pb'
+import { WorkerCredentialKeyStatus, type WorkerRegistration } from '@/gen/wormation/v1/system_pb'
 
 const controller = new AbortController()
 const workers = ref<WorkerRegistration[]>()

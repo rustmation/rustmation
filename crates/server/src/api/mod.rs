@@ -12,7 +12,7 @@ mod team;
 mod version;
 mod workflow_endpoint;
 
-pub use rustmation_api_proto as pb;
+pub use wormation_api_proto as pb;
 
 pub use assistant::AssistantApi;
 pub use auth::AuthApi;
@@ -35,16 +35,16 @@ pub use team::TeamApi;
 pub use version::VersionApi;
 pub use workflow_endpoint::WorkflowEndpointApi;
 
-use rustmation_db::{DbError, Uuid};
 use tonic::Status;
+use wormation_db::{DbError, Uuid};
 
 pub(crate) async fn audit(
-    pool: &rustmation_db::PgPool,
+    pool: &wormation_db::PgPool,
     actor: &crate::auth::Principal,
     action: &str,
     target: Option<Uuid>,
 ) {
-    if let Err(error) = rustmation_db::team::audit(
+    if let Err(error) = wormation_db::team::audit(
         pool,
         actor.tenant_id,
         actor.user_id,
@@ -66,8 +66,8 @@ fn db_err(err: DbError) -> Status {
     Status::internal("database error")
 }
 
-fn app_err(err: rustmation_app::Error) -> Status {
-    use rustmation_app::Error;
+fn app_err(err: wormation_app::Error) -> Status {
+    use wormation_app::Error;
     match err {
         Error::Invalid(message) => Status::invalid_argument(message),
         Error::NotFound(kind) => Status::not_found(format!("{kind} not found")),
@@ -87,7 +87,7 @@ impl crate::AppState {
         &self,
         tenant: Uuid,
         only: Option<&std::collections::HashSet<&str>>,
-    ) -> Result<rustmation_nodes::Registry, Status> {
+    ) -> Result<wormation_nodes::Registry, Status> {
         self.plugins
             .registry(&self.pool, tenant, &self.registry, only)
             .await

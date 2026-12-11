@@ -25,7 +25,7 @@ onMounted(() => {
         { label: '$json', detail: 'current item in each-item mode', type: 'variable' },
         { label: '$index', detail: 'zero-based index in each-item mode', type: 'variable' },
         { label: 'fetch', detail: '(url) → { status, body }', type: 'function' },
-        { label: 'expr', detail: '(name, ...args) → Rustmation expression function', type: 'function' },
+        { label: 'expr', detail: '(name, ...args) → Wormation expression function', type: 'function' },
       ])] }),
       EditorView.editable.of(!props.readonly),
       EditorView.contentAttributes.of({ id: props.inputId, 'aria-label': 'JavaScript' }),

@@ -5,7 +5,7 @@
 
 [source,shell]
 ----
-cp .env.example .env   # set RUSTMATION_BOOTSTRAP_ADMIN_EMAIL / _PASSWORD
+cp .env.example .env   # set WORMATION_BOOTSTRAP_ADMIN_EMAIL / _PASSWORD
 just setup      # install UI deps, generate API client
 just dev-deps   # start Postgres in Docker
 just server     # terminal 1, applies migrations, creates the first user, listens on :8080
@@ -17,7 +17,7 @@ just dev-urls   # lists the URLs of all local services
 == First login
 
 The Admin UI requires a login.
-On startup the server creates the first user from `RUSTMATION_BOOTSTRAP_ADMIN_EMAIL` and `RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD`, but only while no user exists yet.
+On startup the server creates the first user from `WORMATION_BOOTSTRAP_ADMIN_EMAIL` and `WORMATION_BOOTSTRAP_ADMIN_PASSWORD`, but only while no user exists yet.
 You can also create users on the command line:
 
 [source,shell]
@@ -25,7 +25,7 @@ You can also create users on the command line:
 just server user create --email ada@example.com --name "Ada"   # prompts for the password
 ----
 
-Set `RUSTMATION_USER_PASSWORD` to skip the prompt in scripts.
+Set `WORMATION_USER_PASSWORD` to skip the prompt in scripts.
 
 == Your first flow
 

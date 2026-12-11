@@ -14,7 +14,7 @@ default. See xref:ai-nodes.adoc[AI nodes] for gateway setup.
   assistant on the selected node. In *Debug → Trace*, select a row and click *Explain timing*
   to focus on its measured phases, attempts, or delays. A *Trace* link in the answer opens
   the referenced snapshot node in the waterfall.
-* *Write an expression* suggests a bounded Rustmation expression. In the expression editor,
+* *Write an expression* suggests a bounded Wormation expression. In the expression editor,
   *Ask AI* starts with the current expression. Preview evaluates on the server against the
   selected input, without sharing that preview with the provider.
 * *Configure from API docs* can read a public text or HTML documentation URL and recommend

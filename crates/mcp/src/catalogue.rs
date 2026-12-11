@@ -12,14 +12,14 @@ use rmcp::{
     service::{RequestContext, RoleServer},
     tool_handler,
 };
-use rustmation_app::flows;
-use rustmation_auth::Scope;
+use wormation_app::flows;
+use wormation_auth::Scope;
 
 use crate::{Mcp, app_error, tenant, tools::id};
 
-const EXPRESSIONS: &str = "rustmation://docs/expressions";
-const NODE_TYPE: &str = "rustmation://node-types/";
-const FLOW: &str = "rustmation://flows/";
+const EXPRESSIONS: &str = "wormation://docs/expressions";
+const NODE_TYPE: &str = "wormation://node-types/";
+const FLOW: &str = "wormation://flows/";
 const BUILD: &str = "build-flow";
 const DEBUG: &str = "debug-run";
 
@@ -80,25 +80,26 @@ impl ServerHandler for Mcp {
         context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
         let tenant = tenant(parts(&context)?, Scope::FlowsRead)?;
-        let (mime, text) = if request.uri == EXPRESSIONS {
+        let uri = request.uri.replacen("rustmation://", "wormation://", 1);
+        let (mime, text) = if uri == EXPRESSIONS {
             (
                 "text/plain",
                 format!(
                     "{}\n\nFunctions:\n{}",
                     include_str!("expressions.txt"),
-                    rustmation_expr::FUNCTIONS
+                    wormation_expr::FUNCTIONS
                         .iter()
                         .map(|function| function.signature)
                         .collect::<Vec<_>>()
                         .join(", "),
                 ),
             )
-        } else if let Some(kind) = request.uri.strip_prefix(NODE_TYPE) {
+        } else if let Some(kind) = uri.strip_prefix(NODE_TYPE) {
             (
                 "application/json",
                 self.node_type(tenant, kind).await?.to_string(),
             )
-        } else if let Some(flow) = request.uri.strip_prefix(FLOW) {
+        } else if let Some(flow) = uri.strip_prefix(FLOW) {
             let flow = flows::get(&self.pool, tenant, id(flow)?)
                 .await
                 .map_err(app_error)?;

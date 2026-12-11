@@ -1,6 +1,6 @@
 [package]
-name = "rustmation-ai"
-description = "Bounded, credential-backed model clients for Rustmation"
+name = "wormation-ai"
+description = "Bounded, credential-backed model clients for Wormation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 reqwest.workspace = true
-rustmation-credentials.workspace = true
+wormation-credentials.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

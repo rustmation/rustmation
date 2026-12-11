@@ -1,18 +1,18 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
-use rustmation_app::{
+use sha2::{Digest, Sha256};
+use wormation_app::{
     bundles,
     git::{self, Repository},
 };
-use rustmation_credentials::{CredentialResolver, OpenKey};
-use rustmation_db::{
+use wormation_credentials::{CredentialResolver, OpenKey};
+use wormation_db::{
     PgPool, Uuid, credentials,
     git_sync::{self as jobs, Baseline, Claim, Config, Synced},
     versions,
 };
-use rustmation_nodes::Registry;
-use sha2::{Digest, Sha256};
+use wormation_nodes::Registry;
 
 use crate::credential_resolver::{Resolver, Services};
 
@@ -22,7 +22,7 @@ pub async fn run(
     key: Option<Arc<OpenKey>>,
     services: Arc<Services>,
 ) {
-    let plugins = rustmation_plugin_host::tenant::Catalog::default();
+    let plugins = wormation_plugin_host::tenant::Catalog::default();
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -75,7 +75,7 @@ struct RemoteFlow {
 async fn execute(
     pool: &PgPool,
     registry: &Registry,
-    plugins: &rustmation_plugin_host::tenant::Catalog,
+    plugins: &wormation_plugin_host::tenant::Catalog,
     key: Option<&OpenKey>,
     services: &Services,
     claim: &Claim,

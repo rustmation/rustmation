@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use rustmation_credentials::descriptor;
+use wormation_credentials::descriptor;
 
 use super::*;
 use crate::Tool;

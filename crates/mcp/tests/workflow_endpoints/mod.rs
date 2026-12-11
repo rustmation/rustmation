@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use rustmation_auth::token_hash;
-use rustmation_db::{
+use sqlx::ConnectOptions;
+use tokio_util::sync::CancellationToken;
+use wormation_auth::token_hash;
+use wormation_db::{
     flows,
     mcp_workflows::{self as store, IssueToken},
     versions,
 };
-use sqlx::ConnectOptions;
-use tokio_util::sync::CancellationToken;
 
 use super::*;
 
@@ -82,7 +82,7 @@ fn response(result: rmcp::model::CallToolResult) -> Value {
     result.structured_content.unwrap()
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn workflow_endpoints_use_published_versions_and_only_return_the_selected_result(
     pool: PgPool,
@@ -104,7 +104,7 @@ async fn workflow_endpoints_use_published_versions_and_only_return_the_selected_
     )
     .await
     .unwrap();
-    let router = rustmation_mcp::router(
+    let router = wormation_mcp::router(
         pool.clone(),
         Registry::with_builtins(&BuiltinOptions::default()),
         RunEvents::start(pool.clone()),
@@ -199,7 +199,7 @@ async fn workflow_endpoints_use_published_versions_and_only_return_the_selected_
     assert_eq!(denied.is_error, Some(true));
 
     let shutdown = CancellationToken::new();
-    let worker = tokio::spawn(rustmation_worker::embedded(
+    let worker = tokio::spawn(wormation_worker::embedded(
         pool.connect_options().to_url_lossy().to_string(),
         false,
         false,
@@ -208,7 +208,7 @@ async fn workflow_endpoints_use_published_versions_and_only_return_the_selected_
     let run: Uuid = call_id.as_str().unwrap().parse().unwrap();
     let event = RunEvents::start(pool.clone());
     assert_eq!(
-        rustmation_app::runs::wait(&pool, &event, owner.tenant_id, run, 15)
+        wormation_app::runs::wait(&pool, &event, owner.tenant_id, run, 15)
             .await
             .unwrap()
             .status,

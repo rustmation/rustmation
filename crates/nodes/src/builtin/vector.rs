@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
-use rustmation_ai::{DocumentVectors, VectorInput};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use wormation_ai::{DocumentVectors, VectorInput};
 
 use super::descriptor;
 use super::document_chunks::{

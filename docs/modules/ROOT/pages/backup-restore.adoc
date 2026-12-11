@@ -15,8 +15,8 @@ for moving flows between environments; it cannot recover an installation.
 [source,shell]
 ----
 umask 077
-pg_dump --format=custom --file=rustmation.dump "$SOURCE_DATABASE_URL"
-pg_restore --list rustmation.dump > rustmation.contents
+pg_dump --format=custom --file=wormation.dump "$SOURCE_DATABASE_URL"
+pg_restore --list wormation.dump > wormation.contents
 ----
 +
   Make sure the archive lists all expected tenant schemas. Store the archive
@@ -33,7 +33,7 @@ pg_restore --list rustmation.dump > rustmation.contents
 
 . Prepare an empty database with the compatible PostgreSQL version. Set up a
   private network with no production ingress and no outbound routes to
-  production services. Keep all Rustmation processes stopped. Supply the
+  production services. Keep all Wormation processes stopped. Supply the
   matching deployment configuration with external endpoints disabled or mapped to fixtures.
 . Restore the archive as the application role. Use a URL verified to point at
   the isolated database. Do not restore over an existing installation.
@@ -41,7 +41,7 @@ pg_restore --list rustmation.dump > rustmation.contents
 [source,shell]
 ----
 pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
-  --dbname="$RESTORE_DATABASE_URL" rustmation.dump
+  --dbname="$RESTORE_DATABASE_URL" wormation.dump
 ----
 . Inspect the restored schema and work before starting any process that can
   claim jobs. These read-only queries show pending runs and registered triggers
@@ -88,4 +88,4 @@ keys where supported.
 
 Start the API and workers with the verified configuration, then restore ingress
 and monitor the first runs and event-trigger health. Record the recovered
-backup point, time to verification, and any work reconciled outside Rustmation.
+backup point, time to verification, and any work reconciled outside Wormation.

@@ -11,7 +11,7 @@ pub mod run_trace;
 pub mod runs;
 pub mod version_diff;
 
-use rustmation_db::DbError;
+use wormation_db::DbError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

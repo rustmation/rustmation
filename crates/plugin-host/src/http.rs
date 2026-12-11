@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{Result, ensure};
 use reqwest::{Client, Method, Url, header};
-use rustmation_credentials::Resolved;
-use rustmation_nodes::{HttpOptions, apply_http_credential};
+use wormation_credentials::Resolved;
+use wormation_nodes::{HttpOptions, apply_http_credential};
 
 use super::host::{HttpRequest, HttpResponse};
 
@@ -127,7 +127,7 @@ pub fn parse_allowlist(value: &str) -> Result<BTreeMap<String, HashSet<String>>>
     {
         let (kind, host) = entry
             .split_once('=')
-            .ok_or_else(|| anyhow::anyhow!("expected kind=host in RUSTMATION_PLUGIN_HTTP_ALLOW"))?;
+            .ok_or_else(|| anyhow::anyhow!("expected kind=host in WORMATION_PLUGIN_HTTP_ALLOW"))?;
         let (kind, host) = (kind.trim(), host.trim().to_ascii_lowercase());
         ensure!(
             !kind.is_empty() && !host.is_empty() && !host.contains(['/', '@']),
@@ -141,8 +141,8 @@ pub fn parse_allowlist(value: &str) -> Result<BTreeMap<String, HashSet<String>>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustmation_credentials::SecretFields;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use wormation_credentials::SecretFields;
 
     #[tokio::test]
     async fn applies_credentials_only_at_their_origin_and_redacts_reflections() {

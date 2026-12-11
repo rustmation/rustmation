@@ -1,8 +1,8 @@
 use std::io::Cursor;
 
 use image::{ImageError, ImageFormat, ImageReader, Limits};
-use rustmation_db::appearance::Logo;
 use tonic::Status;
+use wormation_db::appearance::Logo;
 
 use super::pb;
 

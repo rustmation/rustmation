@@ -1,10 +1,10 @@
-use rustmation_db::{
+use serde_json::json;
+use wormation_db::{
     DEFAULT_TENANT_ID as TENANT, PgPool, RunStatus, Uuid, flows, maintenance, queue,
     retention::{self, DataPolicy, FlowSettings},
     runs,
 };
-use rustmation_engine::FlowDefinition;
-use serde_json::json;
+use wormation_engine::FlowDefinition;
 
 async fn flow(pool: &PgPool, tenant: Uuid, policy: Option<DataPolicy>) -> Uuid {
     flows::save(
@@ -68,7 +68,7 @@ async fn save_output(pool: &PgPool, run: Uuid) -> queue::Claim {
     claimed.claim()
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn snapshots_policy_keeps_active_payloads_and_prunes_terminal_payloads(pool: PgPool) {
     for (policy, expected) in [
@@ -159,7 +159,7 @@ async fn snapshots_policy_keeps_active_payloads_and_prunes_terminal_payloads(poo
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn prunes_oldest_in_batches_and_leaves_active_runs(pool: PgPool) {
     let flow = flow(&pool, TENANT, None).await;

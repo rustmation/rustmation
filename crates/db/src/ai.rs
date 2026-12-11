@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
-use rustmation_ai::{DocumentVectors, Message, Step, Usage, VectorInput, VectorMatch};
 use serde_json::Value;
 use sqlx::{PgExecutor, types::Json};
+use wormation_ai::{DocumentVectors, Message, Step, Usage, VectorInput, VectorMatch};
 
 use crate::{PgPool, Result, Uuid, queue::Claim};
 

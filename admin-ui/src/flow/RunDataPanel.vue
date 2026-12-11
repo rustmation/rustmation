@@ -11,7 +11,7 @@ import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { DataSide, type DataSource } from '@/gen/rustmation/v1/run_pb'
+import { DataSide, type DataSource } from '@/gen/wormation/v1/run_pb'
 
 import { MAIN } from './schema'
 import { dataFields, dragDataField } from './dataMapping'

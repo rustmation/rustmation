@@ -15,9 +15,9 @@ mod smtp;
 pub use binary::PostgresBinaryStore;
 pub use database::browse as browse_database;
 
-use rustmation_credentials::Resolved;
-use rustmation_nodes::{NodeContext, NodeError, Registry};
 use std::time::Duration;
+use wormation_credentials::Resolved;
+use wormation_nodes::{NodeContext, NodeError, Registry};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -68,7 +68,7 @@ async fn credential(ctx: &NodeContext<'_>, kind: &str) -> Result<Resolved, NodeE
     Ok(credential)
 }
 
-pub fn register(registry: &mut Registry, pool: rustmation_db::PgPool) {
+pub fn register(registry: &mut Registry, pool: wormation_db::PgPool) {
     http::register(registry);
     database::register(registry);
     brokers::register(registry);

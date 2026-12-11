@@ -514,7 +514,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
-name = "rustmation-expr"
+name = "wormation-expr"
 version = "0.1.0"
 dependencies = [
  "base64",
@@ -532,11 +532,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustmation-fuzz"
+name = "wormation-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
- "rustmation-expr",
+ "wormation-expr",
  "serde_json",
 ]
 

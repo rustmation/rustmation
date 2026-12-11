@@ -153,7 +153,7 @@ The generator dropdown groups the available values:
   or Markdown.
 
 Enter an optional *Seed* to repeat the generated values with the same configuration,
-input order, and Rustmation version. With a blank seed, a new run produces new
+input order, and Wormation version. With a blank seed, a new run produces new
 samples, while re-execution within the same run uses the same seed. Values are
 sampled independently and may repeat. Related fields such as street, city, and
 postal code are not guaranteed to describe one real location.

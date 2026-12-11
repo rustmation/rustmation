@@ -1,8 +1,8 @@
-use rustmation_db::{
+use serde_json::Value;
+use wormation_db::{
     PgPool, Uuid,
     environments::{self, Variable},
 };
-use serde_json::Value;
 
 use crate::{Error, Result};
 
@@ -40,7 +40,7 @@ pub async fn change(
     remove: bool,
 ) -> Result<()> {
     validate_variable(&variable)?;
-    let mut tx = pool.begin().await.map_err(rustmation_db::DbError::from)?;
+    let mut tx = pool.begin().await.map_err(wormation_db::DbError::from)?;
     environments::lock(&mut tx, tenant).await?;
     let changed = environments::change(&mut tx, tenant, &variable, remove).await?;
     if !changed && !remove {
@@ -49,10 +49,10 @@ pub async fn change(
         ));
     }
     if changed {
-        rustmation_db::team::audit(&mut *tx, tenant, actor, "environment.variable_change", None,
+        wormation_db::team::audit(&mut *tx, tenant, actor, "environment.variable_change", None,
             &serde_json::json!({"environment":variable.environment,"name":variable.name,"removed":remove})).await?;
     }
-    tx.commit().await.map_err(rustmation_db::DbError::from)?;
+    tx.commit().await.map_err(wormation_db::DbError::from)?;
     Ok(())
 }
 

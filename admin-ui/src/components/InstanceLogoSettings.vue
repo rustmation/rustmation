@@ -9,7 +9,7 @@ import { errorMessage, systemClient } from '@/api/client'
 import AppLogo from '@/components/AppLogo.vue'
 import InstanceLogoResizeDialog from '@/components/InstanceLogoResizeDialog.vue'
 import { Button } from '@/components/ui/button'
-import type { SetInstanceLogoRequest } from '@/gen/rustmation/v1/system_pb'
+import type { SetInstanceLogoRequest } from '@/gen/wormation/v1/system_pb'
 import { useAppearanceStore } from '@/stores/appearance'
 
 const appearance = useAppearanceStore()

@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rustmation_app::{bundles, environments, flows, git, version_diff};
-use rustmation_auth::Scope;
-use rustmation_credentials::Address;
-use rustmation_db::{credentials, environments as variable_store, git_sync, versions};
 use serde_json::Value;
 use sqlx::types::Json;
 use tonic::{Request, Response, Status};
+use wormation_app::{bundles, environments, flows, git, version_diff};
+use wormation_auth::Scope;
+use wormation_credentials::Address;
+use wormation_db::{credentials, environments as variable_store, git_sync, versions};
 
 use super::{
     app_err,
@@ -26,7 +26,7 @@ fn field(change: version_diff::Field) -> pb::VersionFieldChange {
     }
 }
 
-fn edge(edge: rustmation_engine::Edge) -> pb::FlowEdge {
+fn edge(edge: wormation_engine::Edge) -> pb::FlowEdge {
     pb::FlowEdge {
         from: edge.from,
         from_port: edge.from_port,
@@ -190,7 +190,7 @@ impl VersionService for VersionApi {
         &self,
         req: Request<pb::PublishFlowRequest>,
     ) -> Result<Response<pb::PublishFlowResponse>, Status> {
-        let principal = auth::require_scope(&req, rustmation_auth::publish_scope())?;
+        let principal = auth::require_scope(&req, wormation_auth::publish_scope())?;
         let tenant = principal.tenant_id;
         let input = req.get_ref();
         let pool = &self.0.pool;

@@ -1,5 +1,5 @@
 [package]
-name = "rustmation-expr"
+name = "wormation-expr"
 description = "Template expressions ({{ $json.path }}) and structured conditions used by nodes"
 version.workspace = true
 edition.workspace = true

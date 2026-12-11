@@ -13,9 +13,9 @@ use std::{
 };
 
 use async_trait::async_trait;
-use rustmation_expr::{is_template, render};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
+use wormation_expr::{is_template, render};
 
 use super::descriptor;
 use crate::{
@@ -149,7 +149,7 @@ impl ParserNode {
     async fn parse_item(
         &self,
         template: &str,
-        scope: &rustmation_expr::Scope<'_>,
+        scope: &wormation_expr::Scope<'_>,
     ) -> ParseResult<(Value, usize)> {
         let permit = PARSE_SLOTS
             .acquire()

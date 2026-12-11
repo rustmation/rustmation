@@ -1,7 +1,7 @@
-use rustmation_db::{PgPool, Uuid, runs};
-use rustmation_expr::{FUNCTIONS, Scope, evaluate, is_template, referenced_nodes, render};
 use serde_json::{Value, json};
 use tonic::Status;
+use wormation_db::{PgPool, Uuid, runs};
+use wormation_expr::{FUNCTIONS, Scope, evaluate, is_template, referenced_nodes, render};
 
 use super::{db_err, parse_id, pb};
 
@@ -75,7 +75,7 @@ pub async fn preview(
                 .map_err(db_err)?,
         );
     } else {
-        variables = rustmation_app::environments::values(
+        variables = wormation_app::environments::values(
             pool,
             tenant,
             (!request.environment.is_empty()).then_some(request.environment.as_str()),

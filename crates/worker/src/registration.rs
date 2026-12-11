@@ -1,8 +1,8 @@
 use std::time::Duration;
 
-use rustmation_db::{PgPool, Uuid, workers};
 use tokio::time::{MissedTickBehavior, interval, timeout};
 use tokio_util::sync::CancellationToken;
+use wormation_db::{PgPool, Uuid, workers};
 
 pub async fn report(
     pool: PgPool,
@@ -12,7 +12,7 @@ pub async fn report(
     shutdown: CancellationToken,
 ) {
     let version = env!("CARGO_PKG_VERSION");
-    let build_commit = option_env!("RUSTMATION_COMPILED_COMMIT");
+    let build_commit = option_env!("WORMATION_COMPILED_COMMIT");
     let query_timeout = Duration::from_secs(3);
     let mut tick = interval(Duration::from_secs(10));
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);

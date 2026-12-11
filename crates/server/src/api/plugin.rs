@@ -1,6 +1,6 @@
-use rustmation_auth::Scope;
-use rustmation_db::plugins;
 use tonic::{Request, Response, Status};
+use wormation_auth::Scope;
+use wormation_db::plugins;
 
 use super::{
     db_err,

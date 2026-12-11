@@ -2,7 +2,7 @@
 import type { Connection } from '@xyflow/vue'
 import type { ComputedRef, InjectionKey } from 'vue'
 
-import type { NodeType } from '@/gen/rustmation/v1/flow_pb'
+import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 
 import { port } from './convert'
 import { type Config, MAIN, inputPorts, outputPorts } from './schema'

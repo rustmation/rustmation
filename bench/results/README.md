@@ -1,6 +1,6 @@
 # Benchmark baseline — 2026-12-10
 
-The first baseline measures the pre-retention Rustmation 0.1.0 release build. The results are exploratory measurements from an Apple M4 Pro running OrbStack (14 virtual CPUs and about 15.7 GiB of RAM visible to Docker). The stack used a two-CPU server, two two-CPU workers with four slots each, Postgres 18, and an nginx mock. The build came from the plan 003 worktree based on `100ca80`; the JSON rows identify that worktree as dirty.
+The first baseline measures the pre-retention Wormation 0.1.0 release build. The results are exploratory measurements from an Apple M4 Pro running OrbStack (14 virtual CPUs and about 15.7 GiB of RAM visible to Docker). The stack used a two-CPU server, two two-CPU workers with four slots each, Postgres 18, and an nginx mock. The build came from the plan 003 worktree based on `100ca80`; the JSON rows identify that worktree as dirty.
 
 | Metric | Baseline |
 |---|---:|

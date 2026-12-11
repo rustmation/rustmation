@@ -1,12 +1,12 @@
 use chrono::{Duration, Utc};
-use rustmation_app::{
+use serde_json::{Value, json};
+use wormation_app::{
     Error,
     flow_directory::{self as directory, ActivityFilter, Filters, SubflowRole, VersionView},
 };
-use rustmation_db::{
+use wormation_db::{
     DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, flow_directory::TargetStatus, flows, retention, runs,
 };
-use serde_json::{Value, json};
 
 async fn save(
     pool: &PgPool,
@@ -37,7 +37,7 @@ async fn save(
     .unwrap()
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn folders_and_tags_preserve_flow_versions_and_scope(pool: PgPool) {
     let node = json!([{ "id": "start", "type": "trigger.start" }]);
@@ -186,7 +186,7 @@ async fn folders_and_tags_preserve_flow_versions_and_scope(pool: PgPool) {
     assert_ne!(moved.is_ok(), deleted.is_ok());
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn calls_use_selected_versions_and_hide_foreign_targets(pool: PgPool) {
     let other: Uuid = sqlx::query_scalar(
@@ -245,7 +245,7 @@ async fn calls_use_selected_versions_and_hide_foreign_targets(pool: PgPool) {
     assert_eq!(published[1].name, None);
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn activity_survives_run_deletion_and_respects_coverage(pool: PgPool) {
     let never = save(&pool, TENANT, None, "Never", json!([]), "").await;

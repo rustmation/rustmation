@@ -1,16 +1,16 @@
 use chrono::{TimeDelta, Timelike, Utc};
-use rustmation_app::{
+use serde_json::json;
+use wormation_app::{
     Error,
     runs::{ListExecutions, list_executions},
 };
-use rustmation_db::{DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, flows, retention, runs};
-use serde_json::json;
+use wormation_db::{DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, flows, retention, runs};
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn detailed_capture_requires_an_enabled_draft_run(pool: PgPool) {
-    use rustmation_app::runs::{Start, start};
-    use rustmation_nodes::{BuiltinOptions, Registry};
+    use wormation_app::runs::{Start, start};
+    use wormation_nodes::{BuiltinOptions, Registry};
 
     let draft = serde_json::from_value(json!({
         "nodes": [{"id":"start","type":"trigger.start","name":"Start"}]
@@ -61,11 +61,11 @@ async fn detailed_capture_requires_an_enabled_draft_run(pool: PgPool) {
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn run_trace_enforces_ownership_retention_and_budget(pool: PgPool) {
-    use rustmation_app::run_trace::list;
-    use rustmation_db::{RunStatus, queue, trace};
+    use wormation_app::run_trace::list;
+    use wormation_db::{RunStatus, queue, trace};
 
     let flow = save_flow(&pool, TENANT, "Trace fixture").await;
     let definition = serde_json::from_value(json!({
@@ -200,7 +200,7 @@ async fn save_flow(pool: &PgPool, tenant: Uuid, name: &str) -> Uuid {
     .id
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn execution_overview_filters_pages_and_summarizes_retained_runs(pool: PgPool) {
     let other_tenant = sqlx::query_scalar(

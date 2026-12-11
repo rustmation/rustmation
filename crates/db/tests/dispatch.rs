@@ -1,9 +1,9 @@
-use rustmation_db::{
+use serde_json::json;
+use wormation_db::{
     DEFAULT_TENANT_ID, PgPool, RunStatus, Uuid, flows, queue, retention::FlowSettings,
 };
-use rustmation_engine::FlowDefinition;
-use rustmation_triggers::ResponseMode;
-use serde_json::json;
+use wormation_engine::FlowDefinition;
+use wormation_triggers::ResponseMode;
 
 async fn flow(pool: &PgPool, tenant: Uuid, name: &str, limit: Option<u32>) -> Uuid {
     let settings = FlowSettings {
@@ -36,7 +36,7 @@ async fn enqueue(pool: &PgPool, tenant: Uuid, flow: Uuid, start: queue::Start<'_
         .unwrap()
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn dispatch_rotates_tenants_and_prioritizes_interactive_runs(pool: PgPool) {
     let a = DEFAULT_TENANT_ID;
@@ -85,7 +85,7 @@ async fn dispatch_rotates_tenants_and_prioritizes_interactive_runs(pool: PgPool)
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn dispatch_enforces_flow_and_tenant_limits_for_concurrent_workers(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;

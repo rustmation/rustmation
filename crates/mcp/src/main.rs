@@ -1,4 +1,4 @@
-//! Stdio bridge for the Rustmation Streamable HTTP endpoint.
+//! Stdio bridge for the Wormation Streamable HTTP endpoint.
 use std::{env, time::Duration};
 
 use anyhow::{Context, Result, bail};
@@ -11,10 +11,10 @@ const PROTOCOL_VERSION: &str = "MCP-Protocol-Version";
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let url = env::var("RUSTMATION_MCP_URL")
-        .context("set RUSTMATION_MCP_URL to the Rustmation /mcp URL")?
+    let url = env::var("WORMATION_MCP_URL")
+        .context("set WORMATION_MCP_URL to the Wormation /mcp URL")?
         .parse::<Url>()
-        .map_err(|_| anyhow::anyhow!("invalid RUSTMATION_MCP_URL"))?;
+        .map_err(|_| anyhow::anyhow!("invalid WORMATION_MCP_URL"))?;
     let loopback = match url.host_str() {
         Some("localhost" | "[::1]") => true,
         Some(host) => host
@@ -29,7 +29,7 @@ async fn main() -> Result<()> {
     {
         bail!("use an HTTPS MCP URL or loopback HTTP; omit URL credentials and fragments");
     }
-    let token = env::var("RUSTMATION_API_TOKEN").context("set RUSTMATION_API_TOKEN")?;
+    let token = env::var("WORMATION_API_TOKEN").context("set WORMATION_API_TOKEN")?;
     let client = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())

@@ -1,12 +1,12 @@
-use rustmation_ai::ModelPurpose;
-use rustmation_credentials::{Address, OpenKey, Reference, SecretFields};
-use rustmation_db::{
+use std::collections::BTreeMap;
+use wormation_ai::ModelPurpose;
+use wormation_credentials::{Address, OpenKey, Reference, SecretFields};
+use wormation_db::{
     DEFAULT_TENANT_ID, PgPool, Uuid, assistant, credential_jobs, credentials, flows, users,
 };
-use rustmation_engine::FlowDefinition;
-use std::collections::BTreeMap;
+use wormation_engine::FlowDefinition;
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn external_alias_replaces_a_sealed_field_and_can_switch_back(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;
@@ -78,7 +78,7 @@ async fn external_alias_replaces_a_sealed_field_and_can_switch_back(pool: PgPool
     assert_eq!(updated.id, row.id);
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn database_catalog_results_are_scoped_to_the_current_credential(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;
@@ -182,7 +182,7 @@ async fn database_catalog_results_are_scoped_to_the_current_credential(pool: PgP
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn credential_links_and_mutations_are_tenant_scoped(pool: PgPool) {
     let first = DEFAULT_TENANT_ID;
@@ -263,7 +263,7 @@ async fn credential_links_and_mutations_are_tenant_scoped(pool: PgPool) {
     };
     assert!(matches!(
         flows::save(&pool, other, save()).await,
-        Err(rustmation_db::DbError::InvalidCredentialReference)
+        Err(wormation_db::DbError::InvalidCredentialReference)
     ));
     let _flow = flows::save(&pool, first, save()).await.unwrap().unwrap();
     assert!(matches!(
@@ -309,7 +309,7 @@ async fn credential_links_and_mutations_are_tenant_scoped(pool: PgPool) {
     ));
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn ai_model_jobs_preserve_purpose_and_tenant_scope(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;
@@ -402,7 +402,7 @@ async fn ai_model_jobs_preserve_purpose_and_tenant_scope(pool: PgPool) {
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn sftp_approval_requires_a_matching_recent_test_and_pins_only_once(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;

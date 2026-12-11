@@ -8,14 +8,14 @@ use rskafka::{
     },
     record::Record,
 };
-use rustmation_credentials::Resolved;
-use rustmation_db::event_triggers;
-use rustmation_expr::{Scope, render_string};
-use rustmation_nodes::{
-    CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
-};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use wormation_credentials::Resolved;
+use wormation_db::event_triggers;
+use wormation_expr::{Scope, render_string};
+use wormation_nodes::{
+    CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
+};
 
 use super::mqtt;
 
@@ -210,7 +210,7 @@ impl Node for Broker {
                 if let Some(publisher) = &mut mqtt {
                     publisher.publish(&topic, payload).await
                 } else if let Some(client) = &kafka_client {
-                    if !rustmation_triggers::event::topic_valid(&topic) {
+                    if !wormation_triggers::event::topic_valid(&topic) {
                         return Err("invalid Kafka topic".into());
                     }
                     let client = client

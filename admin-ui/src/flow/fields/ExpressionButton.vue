@@ -3,7 +3,7 @@ import { Braces } from '@lucide/vue'
 import { defineAsyncComponent, inject, ref } from 'vue'
 
 import { Button } from '@/components/ui/button'
-import { AssistantPurpose } from '@/gen/rustmation/v1/assistant_pb'
+import { AssistantPurpose } from '@/gen/wormation/v1/assistant_pb'
 import { editorAssistant } from '../assistant'
 
 const ExpressionDialog = defineAsyncComponent(() => import('./ExpressionDialog.vue'))
@@ -17,7 +17,7 @@ function ask(expression: string) {
   assistant?.({
     purpose: AssistantPurpose.EXPRESSION,
     nodeId: props.nodeId,
-    prompt: `Help me write a Rustmation expression for this field. Current expression: ${expression}`,
+    prompt: `Help me write a Wormation expression for this field. Current expression: ${expression}`,
     useExpression: (value) => emit('apply', value.includes('{{') ? value : `{{ ${value} }}`),
   })
 }

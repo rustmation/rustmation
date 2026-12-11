@@ -22,55 +22,55 @@ const VARIABLES: &[(&str, &[(&str, Exposure)])] = &[
         &[
             ("DATABASE_URL", Secret),
             ("RUST_LOG", Plain),
-            ("RUSTMATION_CODE_COMPONENT", Plain),
-            ("RUSTMATION_ENABLE_SHELL_NODE", Plain),
-            ("RUSTMATION_ENABLE_VECTOR_STORE", Plain),
-            ("RUSTMATION_PLUGIN_CACHE_CONFIG", Plain),
-            ("RUSTMATION_PLUGIN_DIR", Plain),
-            ("RUSTMATION_PLUGIN_HTTP_ALLOW", Plain),
-            ("RUSTMATION_PLUGIN_MAX_MEMORY_MB", Plain),
-            ("RUSTMATION_PLUGIN_MAX_OUTPUT_MB", Plain),
-            ("RUSTMATION_PLUGIN_TIMEOUT_MS", Plain),
+            ("WORMATION_CODE_COMPONENT", Plain),
+            ("WORMATION_ENABLE_SHELL_NODE", Plain),
+            ("WORMATION_ENABLE_VECTOR_STORE", Plain),
+            ("WORMATION_PLUGIN_CACHE_CONFIG", Plain),
+            ("WORMATION_PLUGIN_DIR", Plain),
+            ("WORMATION_PLUGIN_HTTP_ALLOW", Plain),
+            ("WORMATION_PLUGIN_MAX_MEMORY_MB", Plain),
+            ("WORMATION_PLUGIN_MAX_OUTPUT_MB", Plain),
+            ("WORMATION_PLUGIN_TIMEOUT_MS", Plain),
         ],
     ),
     (
         "Server",
         &[
-            ("RUSTMATION_BOOTSTRAP_ADMIN_EMAIL", Plain),
-            ("RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD", Secret),
-            ("RUSTMATION_CREDENTIALS_PUBLIC_KEY", Plain),
-            ("RUSTMATION_DB_MAX_CONNECTIONS", Plain),
-            ("RUSTMATION_LISTEN", Plain),
-            ("RUSTMATION_MCP_ALLOWED_HOSTS", Plain),
-            ("RUSTMATION_OIDC_CLIENT_ID", Plain),
-            ("RUSTMATION_OIDC_CLIENT_SECRET", Secret),
-            ("RUSTMATION_OIDC_GROUP_CLAIM", Plain),
-            ("RUSTMATION_OIDC_GROUP_ROLES", Plain),
-            ("RUSTMATION_OIDC_ISSUER", Endpoint),
-            ("RUSTMATION_OIDC_LABEL", Plain),
-            ("RUSTMATION_OIDC_SCOPES", Plain),
-            ("RUSTMATION_OIDC_TENANT", Plain),
-            ("RUSTMATION_PLUGIN_SIGNING_KEY", Plain), // Trusted Ed25519 public key.
-            ("RUSTMATION_PUBLIC_BASE_URL", Endpoint),
-            ("RUSTMATION_PUBLISH_ADMIN_ONLY", Plain),
-            ("RUSTMATION_WEBHOOK_MAX_BODY_BYTES", Plain),
+            ("WORMATION_BOOTSTRAP_ADMIN_EMAIL", Plain),
+            ("WORMATION_BOOTSTRAP_ADMIN_PASSWORD", Secret),
+            ("WORMATION_CREDENTIALS_PUBLIC_KEY", Plain),
+            ("WORMATION_DB_MAX_CONNECTIONS", Plain),
+            ("WORMATION_LISTEN", Plain),
+            ("WORMATION_MCP_ALLOWED_HOSTS", Plain),
+            ("WORMATION_OIDC_CLIENT_ID", Plain),
+            ("WORMATION_OIDC_CLIENT_SECRET", Secret),
+            ("WORMATION_OIDC_GROUP_CLAIM", Plain),
+            ("WORMATION_OIDC_GROUP_ROLES", Plain),
+            ("WORMATION_OIDC_ISSUER", Endpoint),
+            ("WORMATION_OIDC_LABEL", Plain),
+            ("WORMATION_OIDC_SCOPES", Plain),
+            ("WORMATION_OIDC_TENANT", Plain),
+            ("WORMATION_PLUGIN_SIGNING_KEY", Plain), // Trusted Ed25519 public key.
+            ("WORMATION_PUBLIC_BASE_URL", Endpoint),
+            ("WORMATION_PUBLISH_ADMIN_ONLY", Plain),
+            ("WORMATION_WEBHOOK_MAX_BODY_BYTES", Plain),
         ],
     ),
     (
         "Worker",
         &[
-            ("RUSTMATION_CREDENTIALS_PRIVATE_KEY", Secret),
-            ("RUSTMATION_CREDENTIALS_PRIVATE_KEY_FILE", Plain),
-            ("RUSTMATION_EVENT_FILE_ROOT", Plain),
-            ("RUSTMATION_GIT_CA_FILE", Plain),
-            ("RUSTMATION_HTTP_DENY_PRIVATE_NETWORKS", Plain),
-            ("RUSTMATION_MAX_NODE_OUTPUT_BYTES", Plain),
-            ("RUSTMATION_MAX_RUN_ATTEMPTS", Plain),
-            ("RUSTMATION_WORKER_CONCURRENCY", Plain),
-            ("RUSTMATION_WORKER_PARALLEL_NODE_SLOTS", Plain),
-            ("RUSTMATION_WORKER_ID", Plain),
-            ("RUSTMATION_WORKER_METRICS_LISTEN", Plain),
-            ("RUSTMATION_WORKER_POLL_SECS", Plain),
+            ("WORMATION_CREDENTIALS_PRIVATE_KEY", Secret),
+            ("WORMATION_CREDENTIALS_PRIVATE_KEY_FILE", Plain),
+            ("WORMATION_EVENT_FILE_ROOT", Plain),
+            ("WORMATION_GIT_CA_FILE", Plain),
+            ("WORMATION_HTTP_DENY_PRIVATE_NETWORKS", Plain),
+            ("WORMATION_MAX_NODE_OUTPUT_BYTES", Plain),
+            ("WORMATION_MAX_RUN_ATTEMPTS", Plain),
+            ("WORMATION_WORKER_CONCURRENCY", Plain),
+            ("WORMATION_WORKER_PARALLEL_NODE_SLOTS", Plain),
+            ("WORMATION_WORKER_ID", Plain),
+            ("WORMATION_WORKER_METRICS_LISTEN", Plain),
+            ("WORMATION_WORKER_POLL_SECS", Plain),
         ],
     ),
     (
@@ -120,25 +120,25 @@ const VARIABLES: &[(&str, &[(&str, Exposure)])] = &[
     (
         "MCP bridge",
         &[
-            ("RUSTMATION_API_TOKEN", Secret),
-            ("RUSTMATION_MCP_URL", Endpoint),
+            ("WORMATION_API_TOKEN", Secret),
+            ("WORMATION_MCP_URL", Endpoint),
         ],
     ),
     (
         "User management CLI",
-        &[("RUSTMATION_USER_PASSWORD", Secret)],
+        &[("WORMATION_USER_PASSWORD", Secret)],
     ),
     (
         "Admin UI",
         &[
-            ("RUSTMATION_API", Endpoint),
-            ("RUSTMATION_API_UPSTREAM", HostPort),
+            ("WORMATION_API", Endpoint),
+            ("WORMATION_API_UPSTREAM", HostPort),
             ("VITE_API_BASE_URL", Endpoint),
         ],
     ),
     (
         "Docker Compose",
-        &[("RUSTMATION_PLUGIN_HOST_DIRECTORY", Plain)],
+        &[("WORMATION_PLUGIN_HOST_DIRECTORY", Plain)],
     ),
 ];
 
@@ -199,18 +199,18 @@ mod tests {
     fn lists_known_settings_and_masks_secrets_before_serialization() {
         let variables = list(|name| {
             let value = match name {
-                "DATABASE_URL" => "postgres://user:password@db/rustmation",
-                "RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD" => "bootstrap-password",
-                "RUSTMATION_OIDC_CLIENT_SECRET" => "oauth-secret",
-                "RUSTMATION_CREDENTIALS_PRIVATE_KEY" => "private-key",
-                "RUSTMATION_API_TOKEN" => "api-token",
+                "DATABASE_URL" => "postgres://user:password@db/wormation",
+                "WORMATION_BOOTSTRAP_ADMIN_PASSWORD" => "bootstrap-password",
+                "WORMATION_OIDC_CLIENT_SECRET" => "oauth-secret",
+                "WORMATION_CREDENTIALS_PRIVATE_KEY" => "private-key",
+                "WORMATION_API_TOKEN" => "api-token",
                 "OTEL_EXPORTER_OTLP_HEADERS" => "authorization=trace-token",
-                "RUSTMATION_OIDC_ISSUER" => "https://id.example.test/realms/main",
-                "RUSTMATION_PUBLIC_BASE_URL" => "https://user:password@example.test",
+                "WORMATION_OIDC_ISSUER" => "https://id.example.test/realms/main",
+                "WORMATION_PUBLIC_BASE_URL" => "https://user:password@example.test",
                 "OTEL_EXPORTER_OTLP_ENDPOINT" => "https://collector.example.test?key=trace-token",
-                "RUSTMATION_API_UPSTREAM" => "user:password@server:8080",
-                "RUSTMATION_WORKER_CONCURRENCY" => "8",
-                "RUSTMATION_PLUGIN_DIR" => "",
+                "WORMATION_API_UPSTREAM" => "user:password@server:8080",
+                "WORMATION_WORKER_CONCURRENCY" => "8",
+                "WORMATION_PLUGIN_DIR" => "",
                 "UNRELATED_TOKEN" => panic!("read an unrelated environment variable"),
                 _ => return None,
             };
@@ -226,32 +226,32 @@ mod tests {
 
         for name in [
             "DATABASE_URL",
-            "RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD",
-            "RUSTMATION_OIDC_CLIENT_SECRET",
-            "RUSTMATION_CREDENTIALS_PRIVATE_KEY",
-            "RUSTMATION_API_TOKEN",
+            "WORMATION_BOOTSTRAP_ADMIN_PASSWORD",
+            "WORMATION_OIDC_CLIENT_SECRET",
+            "WORMATION_CREDENTIALS_PRIVATE_KEY",
+            "WORMATION_API_TOKEN",
             "OTEL_EXPORTER_OTLP_HEADERS",
-            "RUSTMATION_PUBLIC_BASE_URL",
+            "WORMATION_PUBLIC_BASE_URL",
             "OTEL_EXPORTER_OTLP_ENDPOINT",
-            "RUSTMATION_API_UPSTREAM",
+            "WORMATION_API_UPSTREAM",
         ] {
             assert_eq!(configured(name), &Some(Configured::Masked(())), "{name}");
         }
         assert_eq!(
-            configured("RUSTMATION_OIDC_ISSUER"),
+            configured("WORMATION_OIDC_ISSUER"),
             &Some(Configured::Value(
                 "https://id.example.test/realms/main".into()
             ))
         );
         assert_eq!(
-            configured("RUSTMATION_WORKER_CONCURRENCY"),
+            configured("WORMATION_WORKER_CONCURRENCY"),
             &Some(Configured::Value("8".into()))
         );
         assert_eq!(
-            configured("RUSTMATION_PLUGIN_DIR"),
+            configured("WORMATION_PLUGIN_DIR"),
             &Some(Configured::Value(String::new()))
         );
-        assert_eq!(configured("RUSTMATION_WORKER_ID"), &None);
+        assert_eq!(configured("WORMATION_WORKER_ID"), &None);
         assert!(variables.windows(2).all(|pair| pair[0].name < pair[1].name));
     }
 }

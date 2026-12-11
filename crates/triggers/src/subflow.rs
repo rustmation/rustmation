@@ -13,7 +13,7 @@ pub const MAX_BATCH_SIZE: usize = 1_000;
 pub const MAX_BATCH_ITEMS: usize = 100_000;
 pub const DEFAULT_BATCH_SIZE: usize = 100;
 
-pub fn is_batched(node: &rustmation_engine::Node) -> bool {
+pub fn is_batched(node: &wormation_engine::Node) -> bool {
     node.kind == EXECUTE_KIND && node.config["mode"] == BATCH_MODE
 }
 

@@ -1,27 +1,27 @@
 # Dev:          docker compose -f docker/compose.yml up -d postgres
 # Self-hosting: docker compose -f docker/compose.yml --profile stack up -d --build
-name: rustmation
+name: wormation
 
 x-rust-env: &rust-env
-  DATABASE_URL: postgres://rustmation:rustmation@postgres:5432/rustmation
+  DATABASE_URL: postgres://${POSTGRES_USER:-wormation}:${POSTGRES_PASSWORD:-wormation}@postgres:5432/${POSTGRES_DB:-wormation}
   RUST_LOG: info
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-  RUSTMATION_PLUGIN_DIR: /plugins
-  RUSTMATION_PLUGIN_HTTP_ALLOW: ${RUSTMATION_PLUGIN_HTTP_ALLOW:-}
+  WORMATION_PLUGIN_DIR: /plugins
+  WORMATION_PLUGIN_HTTP_ALLOW: ${WORMATION_PLUGIN_HTTP_ALLOW:-}
 
 services:
   postgres:
     image: postgres:18
     environment:
-      POSTGRES_USER: rustmation
-      POSTGRES_PASSWORD: rustmation
-      POSTGRES_DB: rustmation
+      POSTGRES_USER: ${POSTGRES_USER:-wormation}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wormation}
+      POSTGRES_DB: ${POSTGRES_DB:-wormation}
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rustmation"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 2s
       retries: 30
 
@@ -31,19 +31,19 @@ services:
     environment:
       <<: *rust-env
       # First login; only used while no user exists. Set both in .env.
-      RUSTMATION_BOOTSTRAP_ADMIN_EMAIL: ${RUSTMATION_BOOTSTRAP_ADMIN_EMAIL:-}
-      RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD: ${RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD:-}
-      RUSTMATION_ENABLE_SHELL_NODE: ${RUSTMATION_ENABLE_SHELL_NODE:-false}
-      RUSTMATION_ENABLE_VECTOR_STORE: ${RUSTMATION_ENABLE_VECTOR_STORE:-false}
-      RUSTMATION_CREDENTIALS_PUBLIC_KEY: ${RUSTMATION_CREDENTIALS_PUBLIC_KEY:-}
-      RUSTMATION_PUBLIC_BASE_URL: ${RUSTMATION_PUBLIC_BASE_URL:-}
-      RUSTMATION_WEBHOOK_MAX_BODY_BYTES: ${RUSTMATION_WEBHOOK_MAX_BODY_BYTES:-10485760}
-      RUSTMATION_EDITOR_TRACE_DETAIL: ${RUSTMATION_EDITOR_TRACE_DETAIL:-false}
-      RUSTMATION_MCP_ALLOWED_HOSTS: ${RUSTMATION_MCP_ALLOWED_HOSTS:-}
+      WORMATION_BOOTSTRAP_ADMIN_EMAIL: ${WORMATION_BOOTSTRAP_ADMIN_EMAIL:-}
+      WORMATION_BOOTSTRAP_ADMIN_PASSWORD: ${WORMATION_BOOTSTRAP_ADMIN_PASSWORD:-}
+      WORMATION_ENABLE_SHELL_NODE: ${WORMATION_ENABLE_SHELL_NODE:-false}
+      WORMATION_ENABLE_VECTOR_STORE: ${WORMATION_ENABLE_VECTOR_STORE:-false}
+      WORMATION_CREDENTIALS_PUBLIC_KEY: ${WORMATION_CREDENTIALS_PUBLIC_KEY:-}
+      WORMATION_PUBLIC_BASE_URL: ${WORMATION_PUBLIC_BASE_URL:-}
+      WORMATION_WEBHOOK_MAX_BODY_BYTES: ${WORMATION_WEBHOOK_MAX_BODY_BYTES:-10485760}
+      WORMATION_EDITOR_TRACE_DETAIL: ${WORMATION_EDITOR_TRACE_DETAIL:-false}
+      WORMATION_MCP_ALLOWED_HOSTS: ${WORMATION_MCP_ALLOWED_HOSTS:-}
     ports:
       - "8080:8080"
     volumes:
-      - ${RUSTMATION_PLUGIN_HOST_DIRECTORY:-../target/plugins}:/plugins:ro
+      - ${WORMATION_PLUGIN_HOST_DIRECTORY:-../target/plugins}:/plugins:ro
     depends_on:
       postgres: { condition: service_healthy }
 
@@ -52,16 +52,16 @@ services:
     build: { context: .., dockerfile: docker/Dockerfile, target: worker }
     environment:
       <<: *rust-env
-      RUSTMATION_ENABLE_SHELL_NODE: ${RUSTMATION_ENABLE_SHELL_NODE:-false}
-      RUSTMATION_ENABLE_VECTOR_STORE: ${RUSTMATION_ENABLE_VECTOR_STORE:-false}
+      WORMATION_ENABLE_SHELL_NODE: ${WORMATION_ENABLE_SHELL_NODE:-false}
+      WORMATION_ENABLE_VECTOR_STORE: ${WORMATION_ENABLE_VECTOR_STORE:-false}
       # HTTP Request nodes may not reach the compose network or the host.
-      RUSTMATION_HTTP_DENY_PRIVATE_NETWORKS: "true"
-      RUSTMATION_WORKER_METRICS_LISTEN: "0.0.0.0:9091"
-      RUSTMATION_WORKER_PARALLEL_NODE_SLOTS: "${RUSTMATION_WORKER_PARALLEL_NODE_SLOTS:-0}"
+      WORMATION_HTTP_DENY_PRIVATE_NETWORKS: "true"
+      WORMATION_WORKER_METRICS_LISTEN: "0.0.0.0:9091"
+      WORMATION_WORKER_PARALLEL_NODE_SLOTS: "${WORMATION_WORKER_PARALLEL_NODE_SLOTS:-0}"
     deploy:
       replicas: 2
     volumes:
-      - ${RUSTMATION_PLUGIN_HOST_DIRECTORY:-../target/plugins}:/plugins:ro
+      - ${WORMATION_PLUGIN_HOST_DIRECTORY:-../target/plugins}:/plugins:ro
     depends_on:
       server: { condition: service_started } # server applies migrations
 

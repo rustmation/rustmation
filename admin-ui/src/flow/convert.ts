@@ -2,7 +2,7 @@
 import { create } from '@bufbuild/protobuf'
 import type { Edge, Node } from '@xyflow/vue'
 
-import { type Flow, FlowEdgeSchema, FlowNodeSchema, type NodeSettings } from '@/gen/rustmation/v1/flow_pb'
+import { type Flow, FlowEdgeSchema, FlowNodeSchema, type NodeSettings } from '@/gen/wormation/v1/flow_pb'
 
 import { type Config, ERROR, MAIN } from './schema'
 
@@ -23,7 +23,7 @@ export type EdgeData = {
   items?: number
 }
 
-export const NODE_COMPONENT = 'rustmation'
+export const NODE_COMPONENT = 'wormation'
 
 export function parseConfig(json: string): Config {
   if (!json.trim()) return {}

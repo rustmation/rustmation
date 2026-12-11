@@ -19,7 +19,7 @@
 * AI features
 ** xref:flow-assistant.adoc[Flow assistant]
 ** xref:ai-nodes.adoc[AI nodes]
-** xref:ai-agents.adoc[Use Rustmation from AI agents]
+** xref:ai-agents.adoc[Use Wormation from AI agents]
 * Administration
 ** xref:team-access.adoc[Teams and sign-in]
 ** xref:security.adoc[Security]

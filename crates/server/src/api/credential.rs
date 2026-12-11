@@ -2,13 +2,13 @@ use std::{collections::BTreeMap, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::DateTime;
-use rustmation_app::database_catalog;
-use rustmation_credentials::{Address, Error, SealKey, SecretFields, descriptor, oauth};
-use rustmation_db::{Uuid, credential_jobs, credentials};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
+use wormation_app::database_catalog;
+use wormation_credentials::{Address, Error, SealKey, SecretFields, descriptor, oauth};
+use wormation_db::{Uuid, credential_jobs, credentials};
 
 use super::{
     app_err, db_err, parse_id,
@@ -391,7 +391,7 @@ impl CredentialService for CredentialApi {
         }
         self.check_key(&metadata)?;
         let redirect = self.state.oauth_redirect.as_ref().ok_or_else(|| {
-            Status::failed_precondition("RUSTMATION_PUBLIC_BASE_URL is not configured")
+            Status::failed_precondition("WORMATION_PUBLIC_BASE_URL is not configured")
         })?;
         let key = self.key()?;
         let public = &metadata.public_meta.0;
@@ -498,8 +498,8 @@ impl CredentialService for CredentialApi {
     ) -> Result<Response<pb::BeginModelListResponse>, Status> {
         let purpose = match pb::ModelListPurpose::try_from(req.get_ref().purpose) {
             Ok(pb::ModelListPurpose::Unspecified) => None,
-            Ok(pb::ModelListPurpose::Chat) => Some(rustmation_ai::ModelPurpose::Chat),
-            Ok(pb::ModelListPurpose::Embedding) => Some(rustmation_ai::ModelPurpose::Embedding),
+            Ok(pb::ModelListPurpose::Chat) => Some(wormation_ai::ModelPurpose::Chat),
+            Ok(pb::ModelListPurpose::Embedding) => Some(wormation_ai::ModelPurpose::Embedding),
             Err(_) => return Err(Status::invalid_argument("invalid model list purpose")),
         };
         let address = Address {
@@ -510,14 +510,14 @@ impl CredentialService for CredentialApi {
             .await
             .map_err(db_err)?
             .ok_or_else(|| Status::not_found("credential not found"))?;
-        let (allowed, message) = if purpose == Some(rustmation_ai::ModelPurpose::Embedding) {
+        let (allowed, message) = if purpose == Some(wormation_ai::ModelPurpose::Embedding) {
             (
-                rustmation_ai::EMBEDDING_CREDENTIALS,
+                wormation_ai::EMBEDDING_CREDENTIALS,
                 "select a credential that supports embeddings",
             )
         } else {
             (
-                rustmation_ai::CHAT_CREDENTIALS,
+                wormation_ai::CHAT_CREDENTIALS,
                 "select an AI provider credential",
             )
         };
@@ -613,7 +613,7 @@ async fn inbound_verifier(
         ));
     }
     let value = zeroize::Zeroizing::new(value.to_owned());
-    let hash = tokio::task::spawn_blocking(move || rustmation_auth::hash_password(&value))
+    let hash = tokio::task::spawn_blocking(move || wormation_auth::hash_password(&value))
         .await
         .map_err(|_| Status::internal("hashing the webhook secret failed"))?
         .map_err(|_| Status::internal("hashing the webhook secret failed"))?;
@@ -652,12 +652,12 @@ fn to_pb(row: credentials::Metadata, key_id: Option<&str>) -> pb::Credential {
 mod tests {
     use std::{collections::HashMap, sync::Arc};
 
-    use rustmation_credentials::OpenKey;
-    use rustmation_db::{DEFAULT_TENANT_ID, PgPool, users};
+    use wormation_credentials::OpenKey;
+    use wormation_db::{DEFAULT_TENANT_ID, PgPool, users};
 
     use super::*;
 
-    #[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
     #[ignore = "needs Postgres (just test-db)"]
     async fn recover_credential_saved_under_another_key(pool: PgPool) {
         let tenant_id = DEFAULT_TENANT_ID;
@@ -670,7 +670,7 @@ mod tests {
             email: "admin@example.invalid".into(),
             display_name: "Admin".into(),
             api_token: None,
-            role: rustmation_auth::Role::Admin,
+            role: wormation_auth::Role::Admin,
             super_admin: false,
         };
         fn request<T>(message: T, principal: &auth::Principal) -> Request<T> {
@@ -711,10 +711,10 @@ mod tests {
         .unwrap();
         let api = CredentialApi::new(AppState {
             pool: pool.clone(),
-            registry: rustmation_nodes::Registry::with_builtins(&Default::default()),
+            registry: wormation_nodes::Registry::with_builtins(&Default::default()),
             plugins: Default::default(),
-            events: rustmation_app::events::RunEvents::start(pool.clone()),
-            login_limiter: Arc::new(rustmation_auth::RateLimiter::new(
+            events: wormation_app::events::RunEvents::start(pool.clone()),
+            login_limiter: Arc::new(wormation_auth::RateLimiter::new(
                 10,
                 Duration::from_secs(60),
             )),

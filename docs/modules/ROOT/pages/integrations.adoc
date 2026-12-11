@@ -33,7 +33,7 @@ the upstream body and headers. Pass the next cursor or token using *Query parame
 For Telegram and GitLab inbound events, configure the provider to call an active
 *Webhook* trigger. Use a *Webhook Header* credential with `X-Telegram-Bot-Api-Secret-Token`
 or `X-Gitlab-Token`. For Slack, GitHub and Forgejo, put a signature-verifying ingress
-in front of the webhook and require a shared ingress header in Rustmation. The
+in front of the webhook and require a shared ingress header in Wormation. The
 ingress must remove any caller-supplied copy of that header before setting it.
 For Slack's URL verification, return the authenticated request's `challenge`
 from the ingress or from a *Respond to Webhook* node.
@@ -51,7 +51,7 @@ from the ingress or from a *Respond to Webhook* node.
   For SFTP, enter the destination's SHA256 SSH host-key fingerprint when creating
   the credential, or leave it blank and select *Test* in *Credentials*. Compare
   the displayed fingerprint with the one from your server administrator, then
-  select *Trust host key and retest*. Rustmation saves the approved fingerprint
+  select *Trust host key and retest*. Wormation saves the approved fingerprint
   and authenticates only when the server presents a matching key. If the server
   key changes, create a new credential with the verified fingerprint.
 * *Send Email*: sends plain-text messages via SMTP using verified STARTTLS or
@@ -151,7 +151,7 @@ with feed order breaking ties or selecting the first entry if dates are absent.
 Pinned output and supplied sample items take precedence. Testing does not mark
 entries as delivered.
 |File |Starts when a regular file appears or changes size or modification time.
-Set `RUSTMATION_EVENT_FILE_ROOT` on the workers and mount each tenant's files
+Set `WORMATION_EVENT_FILE_ROOT` on the workers and mount each tenant's files
 below `<root>/<tenant UUID>/<directory>`. The trigger emits metadata rather than
 the file contents. Write files into the directory by atomic rename if consumers
 should see only completed writes.
@@ -176,7 +176,7 @@ Choose or edit *Protocol version* on the MQTT credential. *MQTT Publish*, *MQTT 
 and the credential's *Test* action all use that version. Choose *3.1* for legacy
 brokers, *3.1.1* for the previous behavior, or *5.0* for MQTT 5 brokers.
 Existing credentials continue to use 3.1.1. If your broker rejects the selected
-version, Rustmation reports a connection error without trying another version.
+version, Wormation reports a connection error without trying another version.
 The credential test checks connection and login; topic permissions are checked
 when the workflow publishes or subscribes. MQTT 3.x acknowledgements cannot
 always report a broker authorization failure for a publish.

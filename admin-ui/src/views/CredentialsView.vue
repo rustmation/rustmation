@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirm } from '@/composables/useConfirm'
 import { formatTime } from '@/flow/runview'
-import type { Credential, CredentialType, SftpHostKeyApproval } from '@/gen/rustmation/v1/credential_pb'
+import type { Credential, CredentialType, SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
 import { statusStyle } from '@/lib/status'
 import { useAuthStore } from '@/stores/auth'
 

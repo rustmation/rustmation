@@ -1,4 +1,4 @@
-//! Local user accounts. Password hashing lives in `rustmation-auth`.
+//! Local user accounts. Password hashing lives in `wormation-auth`.
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;

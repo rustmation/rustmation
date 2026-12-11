@@ -3,13 +3,13 @@ use rmcp::{
     ErrorData, handler::server::tool::Extension, handler::server::wrapper::Parameters,
     model::CallToolResult, tool, tool_router,
 };
-use rustmation_app::{database_catalog, flow_directory, flows, mcp_workflows, run_trace, runs};
-use rustmation_auth::Scope;
-use rustmation_db::{Uuid, credentials, mcp_workflows as workflow_store, runs::RunSummary};
-use rustmation_engine::FlowDefinition;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use wormation_app::{database_catalog, flow_directory, flows, mcp_workflows, run_trace, runs};
+use wormation_auth::Scope;
+use wormation_db::{Uuid, credentials, mcp_workflows as workflow_store, runs::RunSummary};
+use wormation_engine::FlowDefinition;
 
 use crate::{Mcp, app_error, tenant};
 
@@ -51,16 +51,16 @@ fn run_info(run: &RunSummary) -> Value {
     })
 }
 
-fn flow_info(flow: &rustmation_db::flows::FlowRow) -> Value {
+fn flow_info(flow: &wormation_db::flows::FlowRow) -> Value {
     json!({"id": flow.id, "name": flow.name, "active": flow.enabled, "updated_at": flow.updated_at,
            "draft_version": flow.draft_version, "published_version": flow.published_version,
            "node_count": flow.definition.0.nodes.len(), "edge_count": flow.definition.0.edges.len()})
 }
 
-fn actor(parts: &Parts) -> Option<rustmation_db::Uuid> {
+fn actor(parts: &Parts) -> Option<wormation_db::Uuid> {
     parts
         .extensions
-        .get::<rustmation_auth::Principal>()
+        .get::<wormation_auth::Principal>()
         .and_then(|principal| principal.user_id)
 }
 
@@ -502,10 +502,10 @@ impl Mcp {
     ) -> Tool {
         let tenant_id = tenant(&parts, Scope::FlowsRead)?;
         tenant(&parts, Scope::RunsRead)?;
-        let page = rustmation_app::published_fleet::list(
+        let page = wormation_app::published_fleet::list(
             &self.pool,
             tenant_id,
-            rustmation_app::published_fleet::Query {
+            wormation_app::published_fleet::Query {
                 after: input.after_flow_id.as_deref().map(id).transpose()?,
                 flow: input.flow_id.as_deref().map(id).transpose()?,
                 limit: Some(input.limit.unwrap_or(4).min(6)),
@@ -653,7 +653,7 @@ impl Mcp {
             .map_err(app_error)?;
         if !parts
             .extensions
-            .get::<rustmation_auth::Principal>()
+            .get::<wormation_auth::Principal>()
             .is_some_and(|principal| principal.allows(Scope::RunsRead))
         {
             for node in &mut flow.definition.0.nodes {
@@ -721,7 +721,7 @@ impl Mcp {
                 settings: None,
                 expected_updated_at: None,
             },
-            rustmation_db::versions::Edit {
+            wormation_db::versions::Edit {
                 folder: input.folder_id.as_deref().map(id).transpose()?.map(Some),
                 actor: actor(&parts),
                 message: "Create flow from MCP",
@@ -777,14 +777,14 @@ impl Mcp {
         Extension(parts): Extension<Parts>,
         Parameters(input): Parameters<Publish>,
     ) -> Tool {
-        let tenant = tenant(&parts, rustmation_auth::publish_scope())?;
+        let tenant = tenant(&parts, wormation_auth::publish_scope())?;
         let row = flows::get(&self.pool, tenant, id(&input.id)?)
             .await
             .map_err(app_error)?;
         if row.draft_version != input.draft_version
             || row.published_version != input.published_version
         {
-            return Err(app_error(rustmation_app::Error::Conflict(
+            return Err(app_error(wormation_app::Error::Conflict(
                 "the draft or published version changed; review it before publishing",
             )));
         }
@@ -811,13 +811,13 @@ impl Mcp {
         registry
             .credential_references(&definition)
             .map_err(|error| ErrorData::invalid_params(error, None))?;
-        rustmation_triggers::registrations(&definition)
+        wormation_triggers::registrations(&definition)
             .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
         let warnings: Vec<_> = definition
             .nodes
             .iter()
             .filter(|node| {
-                !rustmation_engine::NodeCatalog::is_trigger(&registry, &node.kind)
+                !wormation_engine::NodeCatalog::is_trigger(&registry, &node.kind)
                     && definition.incoming(&node.id).next().is_none()
             })
             .map(|node| {
@@ -1170,15 +1170,15 @@ impl Mcp {
 
 impl Mcp {
     pub(crate) fn new(
-        pool: rustmation_db::PgPool,
-        registry: rustmation_nodes::Registry,
-        events: rustmation_app::events::RunEvents,
+        pool: wormation_db::PgPool,
+        registry: wormation_nodes::Registry,
+        events: wormation_app::events::RunEvents,
         editor_trace_detail: bool,
     ) -> Self {
         Self {
             pool,
             registry,
-            plugins: rustmation_plugin_host::tenant::Catalog::default(),
+            plugins: wormation_plugin_host::tenant::Catalog::default(),
             events,
             editor_trace_detail,
             tool_router: Self::tool_router(),
@@ -1192,7 +1192,7 @@ impl Mcp {
             .await
             .map_err(app_error)?;
         if active && flow.published_version.is_none() {
-            super::tenant(parts, rustmation_auth::publish_scope())?;
+            super::tenant(parts, wormation_auth::publish_scope())?;
             flow = flows::publish(&self.pool, &registry, &flow, actor(parts))
                 .await
                 .map_err(app_error)?;
@@ -1205,8 +1205,8 @@ impl Mcp {
 
     pub(crate) async fn tenant_nodes(
         &self,
-        tenant: rustmation_db::Uuid,
-    ) -> Result<rustmation_nodes::Registry, ErrorData> {
+        tenant: wormation_db::Uuid,
+    ) -> Result<wormation_nodes::Registry, ErrorData> {
         self.plugins
             .registry(&self.pool, tenant, &self.registry, None)
             .await
@@ -1218,7 +1218,7 @@ impl Mcp {
 
     pub(crate) async fn node_type(
         &self,
-        tenant: rustmation_db::Uuid,
+        tenant: wormation_db::Uuid,
         kind: &str,
     ) -> Result<Value, ErrorData> {
         let only = [kind].into_iter().collect();
@@ -1238,7 +1238,7 @@ impl Mcp {
     }
 
     pub(crate) fn flow_page(
-        flow: &rustmation_db::flows::FlowRow,
+        flow: &wormation_db::flows::FlowRow,
         nodes: usize,
         edges: usize,
         limit: usize,

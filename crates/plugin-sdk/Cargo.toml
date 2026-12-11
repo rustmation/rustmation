@@ -1,5 +1,5 @@
 [package]
-name = "rustmation-plugin-sdk"
+name = "wormation-plugin-sdk"
 description = "SDK and WIT interface for custom WASM nodes"
 version.workspace = true
 edition.workspace = true

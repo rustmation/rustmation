@@ -1,7 +1,7 @@
 import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
-import { FlowSchema } from '@/gen/rustmation/v1/flow_pb'
+import { FlowSchema } from '@/gen/wormation/v1/flow_pb'
 
 import { dataFields } from './dataMapping'
 import { copyGraph, duplicateGraph, EditorHistory, layoutGraph, preservesTrigger } from './editorCommands'

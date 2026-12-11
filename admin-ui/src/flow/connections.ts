@@ -1,6 +1,6 @@
 import type { Connection, Edge } from '@xyflow/vue'
 
-import type { NodeType } from '@/gen/rustmation/v1/flow_pb'
+import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 
 import { type EdgeData, graphEdge, port } from './convert'
 import { type Config, ERROR, MAIN, inputPorts, outputPorts } from './schema'

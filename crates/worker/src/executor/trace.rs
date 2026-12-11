@@ -1,9 +1,9 @@
 use chrono::{DateTime, TimeDelta, Utc};
-use rustmation_db::{
+use std::time::Instant;
+use wormation_db::{
     queue::NodeState,
     trace::{Checkpoint, Phase},
 };
-use std::time::Instant;
 
 use super::Execution;
 
@@ -96,7 +96,7 @@ impl<'a> Capture<'a> {
         if self.phases.is_empty() {
             return;
         }
-        let result = rustmation_db::trace::append(
+        let result = wormation_db::trace::append(
             run.pool,
             run.tenant,
             run.claim,

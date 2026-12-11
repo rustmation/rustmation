@@ -1,7 +1,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use rustmation_expr::{Scope, evaluate, render};
+use wormation_expr::{Scope, evaluate, render};
 use serde_json::Value;
 
 fuzz_target!(|text: &str| {

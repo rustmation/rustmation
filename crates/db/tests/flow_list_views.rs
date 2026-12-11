@@ -1,6 +1,6 @@
-use rustmation_db::{DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, flow_list_views as views, users};
+use wormation_db::{DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, flow_list_views as views, users};
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn last_selection_and_named_views_belong_to_one_membership(pool: PgPool) {
     let first = users::create(&pool, TENANT, "first@example.test", "First", "unused")

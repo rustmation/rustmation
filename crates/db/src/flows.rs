@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
-use rustmation_credentials::Reference;
-use rustmation_engine::FlowDefinition;
 use sqlx::{Postgres, Transaction, types::Json};
 use uuid::Uuid;
+use wormation_credentials::Reference;
+use wormation_engine::FlowDefinition;
 
 use crate::retention::FlowSettings;
 use crate::{PgPool, Result, versions};
@@ -76,7 +76,7 @@ pub struct Save<'a> {
     pub enabled: bool,
     pub settings: Option<&'a FlowSettings>,
     pub credentials: &'a [Reference],
-    pub registrations: &'a [rustmation_triggers::Registration],
+    pub registrations: &'a [wormation_triggers::Registration],
 }
 
 pub async fn save(pool: &PgPool, tenant_id: Uuid, flow: Save<'_>) -> Result<Option<FlowRow>> {

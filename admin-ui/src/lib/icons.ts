@@ -1,6 +1,6 @@
 // Node icons sent by the server (NodeType.icon). Two namespaces:
 // - a Lucide icon name in kebab-case, e.g. `globe` (only the names registered below), and
-// - `brand:<name>`, a Rustmation brand glyph from ./brand-icons (svg/<name>.svg).
+// - `brand:<name>`, a Wormation brand glyph from ./brand-icons (svg/<name>.svg).
 // Unknown names fall back to `box`. `node-icons.json` lists the icons of all built-in
 // nodes; `icons.test.ts` checks that each of them resolves.
 import {

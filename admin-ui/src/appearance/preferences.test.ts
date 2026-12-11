@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { DarkColorScheme, LightColorScheme } from '@/gen/rustmation/v1/system_pb'
+import { DarkColorScheme, LightColorScheme } from '@/gen/wormation/v1/system_pb'
 
 import { parsePreferences, resolveAppearance } from './preferences'
 import { platformSchemes } from './schemes'

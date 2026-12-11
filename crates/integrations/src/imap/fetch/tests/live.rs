@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use rustmation_credentials::{CredentialResolver, ResolveError, SecretFields};
-use rustmation_nodes::{BuiltinOptions, RunInfo};
+use wormation_credentials::{CredentialResolver, ResolveError, SecretFields};
+use wormation_nodes::{BuiltinOptions, RunInfo};
 
 use super::*;
 
@@ -22,16 +22,16 @@ impl CredentialResolver for LiveCredential {
             ]),
             secrets: SecretFields::from_strings(BTreeMap::from([(
                 "password".into(),
-                "rustmation-fixture-password".into(),
+                "wormation-fixture-password".into(),
             )])),
         })
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
-#[ignore = "needs Postgres (just test-db); RUSTMATION_TEST_IMAPS_PORT enables the live mailbox"]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db); WORMATION_TEST_IMAPS_PORT enables the live mailbox"]
 async fn live_mailbox_pilot_classifies_moves_and_saves_exactly_one_draft(pool: PgPool) {
-    let Ok(port) = std::env::var("RUSTMATION_TEST_IMAPS_PORT") else {
+    let Ok(port) = std::env::var("WORMATION_TEST_IMAPS_PORT") else {
         return;
     };
     let credentials = LiveCredential(port, format!("pilot-{}@example.test", Uuid::new_v4()));

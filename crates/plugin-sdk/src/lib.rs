@@ -1,8 +1,8 @@
-//! SDK for custom Rustmation nodes compiled to WASM components.
+//! SDK for custom Wormation nodes compiled to WASM components.
 //!
 //! The contract is `wit/node.wit` (world `plugin`). Plugin authors generate
 //! guest bindings from it (e.g. with `wit-bindgen`); the worker hosts the
-//! component with wasmtime and adapts it to `rustmation_nodes::Node`.
+//! component with wasmtime and adapts it to `wormation_nodes::Node`.
 
 /// Path of the WIT package, relative to this crate.
 pub const WIT_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/wit");

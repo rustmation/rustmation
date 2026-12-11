@@ -1,6 +1,6 @@
-use rustmation_auth::{Role, new_token, token_hash};
-use rustmation_db::team::{self, Invitee};
 use tonic::{Request, Response, Status};
+use wormation_auth::{Role, new_token, token_hash};
+use wormation_db::team::{self, Invitee};
 
 use super::{
     auth::{attach_cookies, user_pb},
@@ -80,7 +80,7 @@ impl TeamService for TeamApi {
         let token = auth::session_token(&headers)
             .ok_or_else(|| Status::unauthenticated("login required"))?;
         let target = parse_id(&req.get_ref().tenant_id)?;
-        if !rustmation_db::sessions::switch(&self.0.pool, &token_hash(token), user, target)
+        if !wormation_db::sessions::switch(&self.0.pool, &token_hash(token), user, target)
             .await
             .map_err(db_err)?
         {
@@ -230,7 +230,7 @@ impl TeamService for TeamApi {
         let req = req.into_inner();
         let hash = invite_hash(&req.token)?;
         let display = req.display_name.trim();
-        if req.password.chars().count() < rustmation_auth::MIN_PASSWORD_LEN
+        if req.password.chars().count() < wormation_auth::MIN_PASSWORD_LEN
             || req.password.len() > 1024
             || display.len() > 120
         {
@@ -252,7 +252,7 @@ impl TeamService for TeamApi {
             ));
         }
         let password =
-            tokio::task::spawn_blocking(move || rustmation_auth::hash_password(&req.password))
+            tokio::task::spawn_blocking(move || wormation_auth::hash_password(&req.password))
                 .await
                 .map_err(|_| Status::internal("password worker stopped"))?
                 .map_err(|_| Status::internal("password could not be stored"))?;
@@ -271,7 +271,7 @@ impl TeamService for TeamApi {
                 "sign in if you already have an account; this tenant may require SSO",
             )
         })?;
-        let session = rustmation_auth::open_session(&self.0.pool, user, tenant, true, true)
+        let session = wormation_auth::open_session(&self.0.pool, user, tenant, true, true)
             .await
             .map_err(|_| Status::internal("could not create session"))?
             .ok_or_else(|| Status::unauthenticated("login unavailable"))?;

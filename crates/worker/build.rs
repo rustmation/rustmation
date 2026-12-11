@@ -18,9 +18,9 @@ fn watch_git_path(name: &str) {
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-env-changed=RUSTMATION_BUILD_COMMIT");
+    println!("cargo:rerun-if-env-changed=WORMATION_BUILD_COMMIT");
 
-    let commit = env::var("RUSTMATION_BUILD_COMMIT")
+    let commit = env::var("WORMATION_BUILD_COMMIT")
         .ok()
         .filter(|value| !value.is_empty())
         .or_else(|| {
@@ -35,6 +35,6 @@ fn main() {
         && matches!(commit.len(), 40 | 64)
         && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
-        println!("cargo:rustc-env=RUSTMATION_COMPILED_COMMIT={commit}");
+        println!("cargo:rustc-env=WORMATION_COMPILED_COMMIT={commit}");
     }
 }

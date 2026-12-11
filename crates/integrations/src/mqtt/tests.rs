@@ -233,9 +233,9 @@ async fn mqtt5_respects_the_brokers_packet_size_limit() {
 }
 
 #[tokio::test]
-#[ignore = "needs a TLS broker on RUSTMATION_TEST_MQTT_TLS_PORT with the test account and an IP-only certificate"]
+#[ignore = "needs a TLS broker on WORMATION_TEST_MQTT_TLS_PORT with the test account and an IP-only certificate"]
 async fn mqtt_versions_verify_tls_and_authentication() {
-    let Ok(port) = std::env::var("RUSTMATION_TEST_MQTT_TLS_PORT") else {
+    let Ok(port) = std::env::var("WORMATION_TEST_MQTT_TLS_PORT") else {
         return;
     };
     for version in VERSIONS {
@@ -243,8 +243,8 @@ async fn mqtt_versions_verify_tls_and_authentication() {
         credential.public.insert("tls".into(), "verify-full".into());
         credential
             .public
-            .insert("username".into(), "rustmation-test".into());
-        credential.secrets = rustmation_credentials::SecretFields::from_strings(
+            .insert("username".into(), "wormation-test".into());
+        credential.secrets = wormation_credentials::SecretFields::from_strings(
             [("password".into(), "mqtt-fixture-password".into())].into(),
         );
         test(&credential).await.unwrap();
@@ -254,7 +254,7 @@ async fn mqtt_versions_verify_tls_and_authentication() {
         assert!(error.to_lowercase().contains("certificate"), "{error}");
 
         credential.public.insert("host".into(), "127.0.0.1".into());
-        credential.secrets = rustmation_credentials::SecretFields::from_strings(
+        credential.secrets = wormation_credentials::SecretFields::from_strings(
             [("password".into(), "incorrect-test-password".into())].into(),
         );
         let error = test(&credential).await.unwrap_err();

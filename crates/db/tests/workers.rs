@@ -1,6 +1,6 @@
-use rustmation_db::{PgPool, Uuid, workers};
+use wormation_db::{PgPool, Uuid, workers};
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn worker_directory_tracks_processes_until_their_heartbeats_expire(pool: PgPool) {
     let first = Uuid::new_v4();

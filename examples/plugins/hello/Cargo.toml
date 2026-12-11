@@ -1,5 +1,5 @@
 [package]
-name = "rustmation-hello-plugin"
+name = "wormation-hello-plugin"
 description = "Example component: add a greeting to every incoming item"
 version.workspace = true
 edition.workspace = true
@@ -13,5 +13,5 @@ crate-type = ["cdylib"]
 contract-fixture = []
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-rustmation-plugin-sdk = { workspace = true, features = ["guest"] }
+wormation-plugin-sdk = { workspace = true, features = ["guest"] }
 serde_json.workspace = true

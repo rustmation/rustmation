@@ -1,0 +1,32 @@
+# Existing Secret containing DATABASE_URL. Optionally add the bootstrap and
+# encryption values using the names shown below.
+databaseSecret: wormation
+server:
+  image: wormation-server:latest
+  replicas: 2
+  # Optional Secret with WORMATION_BOOTSTRAP_ADMIN_EMAIL,
+  # WORMATION_BOOTSTRAP_ADMIN_PASSWORD and WORMATION_CREDENTIALS_PUBLIC_KEY.
+  secret: ""
+  env: {}
+  resources: {}
+worker:
+  image: wormation-worker:latest
+  replicas: 2
+  concurrency: 4
+  terminationGracePeriodSeconds: 90
+  # Optional Secret with WORMATION_CREDENTIALS_PRIVATE_KEY.
+  secret: ""
+  env: {}
+  resources: {}
+adminUi:
+  image: wormation-admin-ui:latest
+  replicas: 1
+  resources: {}
+keda:
+  enabled: false
+  prometheusAddress: http://prometheus.monitoring.svc:9090
+  # Set a Prometheus release label if the monitoring stack requires one.
+  query: max(wormation_queue_depth)
+  threshold: "10"
+  minReplicas: 1
+  maxReplicas: 20

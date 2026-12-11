@@ -4,7 +4,7 @@ import { expect, test, vi } from 'vitest'
 
 import { credentialClient } from '@/api/client'
 import SimpleSelect from '@/components/SimpleSelect.vue'
-import { ModelListPurpose, WatchCredentialJobResponseSchema } from '@/gen/rustmation/v1/credential_pb'
+import { ModelListPurpose, WatchCredentialJobResponseSchema } from '@/gen/wormation/v1/credential_pb'
 
 import AiModelField from './AiModelField.vue'
 
@@ -15,8 +15,8 @@ vi.mock('@/api/client', () => ({
 
 test('model discovery follows the editor purpose and keeps manual entry available', async () => {
   const begin = vi.mocked(credentialClient.beginModelList)
-  begin.mockResolvedValueOnce({ $typeName: 'rustmation.v1.BeginModelListResponse', jobId: 'chat' })
-  begin.mockResolvedValueOnce({ $typeName: 'rustmation.v1.BeginModelListResponse', jobId: 'embed' })
+  begin.mockResolvedValueOnce({ $typeName: 'wormation.v1.BeginModelListResponse', jobId: 'chat' })
+  begin.mockResolvedValueOnce({ $typeName: 'wormation.v1.BeginModelListResponse', jobId: 'embed' })
   vi.mocked(credentialClient.watchCredentialJob).mockImplementation(async function* ({ jobId }) {
     const job = jobId === 'chat'
       ? { status: 'succeeded', models: ['dynamic/support'] }

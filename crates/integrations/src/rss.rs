@@ -4,13 +4,13 @@ use async_trait::async_trait;
 use feed_rs::{model::Entry, parser::Builder};
 use quick_xml::{Reader, events::Event as XmlEvent};
 use reqwest::{StatusCode, Url, header::LOCATION};
-use rustmation_expr::{Scope, render};
-use rustmation_nodes::{
+use serde_json::{Value, json};
+use wormation_expr::{Scope, render};
+use wormation_nodes::{
     HttpOptions, MAIN, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems,
     Registry,
 };
-use rustmation_triggers::event::parse_rss_url;
-use serde_json::{Value, json};
+use wormation_triggers::event::parse_rss_url;
 
 #[cfg(test)]
 mod tests;

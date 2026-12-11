@@ -212,7 +212,7 @@ test('inspect and export the published fleet', async ({ page }) => {
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export published fleet' }).click()
   const file = await download
-  expect(file.suggestedFilename()).toBe('rustmation-published-fleet.json')
+  expect(file.suggestedFilename()).toBe('wormation-published-fleet.json')
   const path = await file.path()
   if (!path) throw new Error('The published fleet bundle is missing')
   const bundle: unknown = JSON.parse(await readFile(path, 'utf8'))

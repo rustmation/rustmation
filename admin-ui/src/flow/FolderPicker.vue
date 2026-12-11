@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import SimpleSelect from '@/components/SimpleSelect.vue'
-import type { FlowFolder } from '@/gen/rustmation/v1/flow_pb'
+import type { FlowFolder } from '@/gen/wormation/v1/flow_pb'
 import { folderPath } from './directory'
 
 const props = defineProps<{

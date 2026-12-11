@@ -14,7 +14,7 @@ version updates those registrations; switching *Active* off removes them.
 
 The request produces one item with `headers`, `query`, `body`, `method`, and `path`.
 JSON is parsed, UTF-8 text stays text, and empty bodies become `null`. Repeated header and query values become arrays.
-Authentication headers and cookies are omitted. `RUSTMATION_WEBHOOK_MAX_BODY_BYTES` sets the body limit (10 MiB by default).
+Authentication headers and cookies are omitted. `WORMATION_WEBHOOK_MAX_BODY_BYTES` sets the body limit (10 MiB by default).
 
 Choose a response mode:
 

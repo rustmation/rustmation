@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
-use rustmation_ai::{FlowToolResult, Message, Runtime, Step, Tool, VectorInput, VectorMatch};
-use rustmation_db::{DbError, PgPool, ai, flows, subflows};
-use rustmation_triggers::subflow;
 use serde_json::Value;
+use wormation_ai::{FlowToolResult, Message, Runtime, Step, Tool, VectorInput, VectorMatch};
+use wormation_db::{DbError, PgPool, ai, flows, subflows};
+use wormation_triggers::subflow;
 
 pub struct Host<'a> {
     pub pool: &'a PgPool,
@@ -27,7 +27,7 @@ impl Runtime for Host<'_> {
             .await
             .map_err(database)?;
         if let Some(usage) = step.usage.as_ref().filter(|_| recorded) {
-            rustmation_observability::metrics::ai_usage(usage.input_tokens, usage.output_tokens);
+            wormation_observability::metrics::ai_usage(usage.input_tokens, usage.output_tokens);
         }
         Ok(())
     }
@@ -136,7 +136,7 @@ impl Runtime for Host<'_> {
     async fn replace_documents(
         &self,
         collection: &str,
-        documents: Vec<rustmation_ai::DocumentVectors>,
+        documents: Vec<wormation_ai::DocumentVectors>,
     ) -> Result<(), String> {
         ai::replace_documents(self.pool, self.scope, collection, &documents)
             .await

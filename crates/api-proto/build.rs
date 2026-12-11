@@ -4,16 +4,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed={proto_root}");
     let fds = protox::compile(
         [
-            "rustmation/v1/assistant.proto",
-            "rustmation/v1/auth.proto",
-            "rustmation/v1/credential.proto",
-            "rustmation/v1/flow.proto",
-            "rustmation/v1/plugin.proto",
-            "rustmation/v1/run.proto",
-            "rustmation/v1/system.proto",
-            "rustmation/v1/team.proto",
-            "rustmation/v1/version.proto",
-            "rustmation/v1/workflow_endpoint.proto",
+            "wormation/v1/assistant.proto",
+            "wormation/v1/auth.proto",
+            "wormation/v1/credential.proto",
+            "wormation/v1/flow.proto",
+            "wormation/v1/plugin.proto",
+            "wormation/v1/run.proto",
+            "wormation/v1/system.proto",
+            "wormation/v1/team.proto",
+            "wormation/v1/version.proto",
+            "wormation/v1/workflow_endpoint.proto",
         ],
         [proto_root],
     )?;

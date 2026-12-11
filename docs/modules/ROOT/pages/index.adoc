@@ -1,6 +1,6 @@
-= Rustmation
+= Wormation
 
-Rustmation is a low-code automation platform.
+Wormation is a low-code automation platform.
 You model *flows* as graphs of nodes in the Admin UI; workers execute them when a trigger fires.
 
 * xref:quick-start.adoc[] -- run the stack locally.

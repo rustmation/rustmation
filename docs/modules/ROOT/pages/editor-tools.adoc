@@ -18,7 +18,7 @@ sub-flow role, and execution activity. *Edit tags* updates the saved draft; the 
 shows the new tags immediately without publishing. Click an existing tag on a flow to
 filter by it. Selecting more than one tag requires a match on all selected tags.
 
-Rustmation remembers your last selection for each tenant. A link with filters opens
+Wormation remembers your last selection for each tenant. A link with filters opens
 with the selection in the link. To reuse a combination, choose *Save view*, give it
 a name, and reopen it from *Saved views*. To update a view, change your selection,
 then use *Save view* with the same name and confirm *Overwrite view*. Your views are
@@ -32,7 +32,7 @@ If you can read executions, use *Never run* or *No runs in the last…* to find 
 unused flows. Choose *Production only* to exclude manual runs and editor tests. A run
 counts when a worker first starts it, including executions that fail. The most recent
 start date survives run-history cleanup. For flows whose older history is incomplete,
-Rustmation only reports inactivity when it can verify the entire selected period.
+Wormation only reports inactivity when it can verify the entire selected period.
 
 == Add nodes
 
@@ -134,7 +134,7 @@ Select a row to see its attempts and phases and center its node on the canvas if
 it is still present. Click *Inspect data* to load the node's retained items.
 
 Runs show basic timing where reliable timestamps are available. Set
-`RUSTMATION_EDITOR_TRACE_DETAIL=true` on each server replica to also record phases
+`WORMATION_EDITOR_TRACE_DETAIL=true` on each server replica to also record phases
 for draft executions and one-use webhook tests: reading inputs, executing nodes,
 storing outputs, and waiting. Waits can include additional time after a run
 becomes eligible to resume. The output phase measures serialization and database

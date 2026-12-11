@@ -1,5 +1,5 @@
-use rustmation_auth::{Principal, Scope, api_tokens};
 use tonic::{Request, Response, Status};
+use wormation_auth::{Principal, Scope, api_tokens};
 
 use super::pb::{self, auth_service_server::AuthService};
 use crate::{AppState, auth};
@@ -25,7 +25,7 @@ pub fn user_pb(p: &Principal) -> pb::User {
     }
 }
 
-pub fn attach_cookies<T>(response: &mut Response<T>, session: &rustmation_auth::LoginSession) {
+pub fn attach_cookies<T>(response: &mut Response<T>, session: &wormation_auth::LoginSession) {
     for cookie in auth::browser_cookies(session) {
         response.metadata_mut().append(
             "set-cookie",
@@ -38,7 +38,7 @@ pub fn attach_cookies<T>(response: &mut Response<T>, session: &rustmation_auth::
     }
 }
 
-fn token_pb(token: rustmation_db::api_tokens::Metadata) -> pb::ApiToken {
+fn token_pb(token: wormation_db::api_tokens::Metadata) -> pb::ApiToken {
     pb::ApiToken {
         id: token.id.to_string(),
         name: token.name,
@@ -50,8 +50,8 @@ fn token_pb(token: rustmation_db::api_tokens::Metadata) -> pb::ApiToken {
     }
 }
 
-fn auth_err(err: rustmation_auth::AuthError) -> Status {
-    use rustmation_auth::AuthError;
+fn auth_err(err: wormation_auth::AuthError) -> Status {
+    use wormation_auth::AuthError;
     match err {
         AuthError::InvalidApiToken | AuthError::InvalidScope(_) => {
             return Status::invalid_argument(err.to_string());
@@ -76,7 +76,7 @@ impl AuthService for AuthApi {
                 "too many login attempts, try again in a few minutes",
             ));
         }
-        match rustmation_auth::local_login(
+        match wormation_auth::local_login(
             &self.state.pool,
             &req.email,
             &req.password,
@@ -111,7 +111,7 @@ impl AuthService for AuthApi {
         auth::principal(&req)?;
         let headers = req.metadata().clone().into_headers();
         if let Some(token) = auth::session_token(&headers) {
-            rustmation_auth::logout(&self.state.pool, token)
+            wormation_auth::logout(&self.state.pool, token)
                 .await
                 .map_err(auth_err)?;
         }
@@ -147,7 +147,7 @@ impl AuthService for AuthApi {
         let user = auth::session_user(&req)?;
         let service = caller.allows(Scope::Admin);
         let tokens =
-            rustmation_db::api_tokens::list(&self.state.pool, caller.tenant_id, user, service)
+            wormation_db::api_tokens::list(&self.state.pool, caller.tenant_id, user, service)
                 .await
                 .map_err(super::db_err)?;
         Ok(Response::new(pb::ListApiTokensResponse {
@@ -206,7 +206,7 @@ impl AuthService for AuthApi {
         let caller = auth::principal(&req)?;
         let user = auth::session_user(&req)?;
         let id = super::parse_id(&req.get_ref().id)?;
-        if !rustmation_db::api_tokens::revoke(
+        if !wormation_db::api_tokens::revoke(
             &self.state.pool,
             caller.tenant_id,
             user,

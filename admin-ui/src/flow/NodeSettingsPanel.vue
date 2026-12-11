@@ -5,7 +5,7 @@ import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { Backoff, type NodeSettings, NodeSettingsSchema, OnError, type RetrySettings, RetrySettingsSchema } from '@/gen/rustmation/v1/flow_pb'
+import { Backoff, type NodeSettings, NodeSettingsSchema, OnError, type RetrySettings, RetrySettingsSchema } from '@/gen/wormation/v1/flow_pb'
 
 const props = defineProps<{ settings?: NodeSettings; canEmitEmptySuccess: boolean; readonly?: boolean }>()
 const emit = defineEmits<{ update: [settings: NodeSettings] }>()

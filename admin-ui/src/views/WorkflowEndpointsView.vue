@@ -12,14 +12,14 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useConfirm } from '@/composables/useConfirm'
 import { formatTime } from '@/flow/runview'
-import type { Flow } from '@/gen/rustmation/v1/flow_pb'
+import type { Flow } from '@/gen/wormation/v1/flow_pb'
 import {
   type InspectWorkflowEndpointTargetResponse,
   type WorkflowEndpoint,
   type WorkflowEndpointToken,
   type WorkflowEndpointTool,
   WorkflowEndpointToolSchema,
-} from '@/gen/rustmation/v1/workflow_endpoint_pb'
+} from '@/gen/wormation/v1/workflow_endpoint_pb'
 
 const emptySchema = '{\n  "type": "object",\n  "additionalProperties": false\n}'
 const rows = ref<WorkflowEndpoint[]>([])

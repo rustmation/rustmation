@@ -8,9 +8,9 @@ use openidconnect::{
     RedirectUrl, Scope, TokenResponse,
     core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata},
 };
-use rustmation_db::Uuid;
 use serde_json::Value;
 use url::Url;
+use wormation_db::Uuid;
 
 use crate::Role;
 

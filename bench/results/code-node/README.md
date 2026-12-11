@@ -2,7 +2,7 @@
 
 The `native-set` and `wasm-code` scenarios both set `bench` to `"yes"` on one
 item. Each ran 200 measured executions, serially, through the same debug
-Rustmation server with its embedded worker on an Apple M4 Pro, with isolated
+Wormation server with its embedded worker on an Apple M4 Pro, with isolated
 PostgreSQL 18 in Docker. Both recorded 200 successful runs and zero errors.
 
 | Metric | Native Set | WASM Code |

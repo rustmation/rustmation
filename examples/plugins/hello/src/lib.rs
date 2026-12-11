@@ -1,7 +1,7 @@
 #[cfg(target_arch = "wasm32")]
 mod component {
-    use rustmation_plugin_sdk::guest::{self, Context, Descriptor, NodeError, NodeResult};
     use serde_json::{Value, json};
+    use wormation_plugin_sdk::guest::{self, Context, Descriptor, NodeError, NodeResult};
 
     struct Hello;
 

@@ -1,7 +1,7 @@
-use rustmation_app::flows::{Patch, default_definition};
-use rustmation_assistant::{Purpose, Request, fetch_documentation, prompt, proposal};
-use rustmation_nodes::{BuiltinOptions, Registry};
 use serde_json::json;
+use wormation_app::flows::{Patch, default_definition};
+use wormation_assistant::{Purpose, Request, fetch_documentation, prompt, proposal};
+use wormation_nodes::{BuiltinOptions, Registry};
 
 #[test]
 fn preview_validates_atomic_edit_without_changing_original() {

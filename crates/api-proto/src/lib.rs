@@ -1,1 +1,1 @@
-tonic::include_proto!("rustmation.v1");
+tonic::include_proto!("wormation.v1");

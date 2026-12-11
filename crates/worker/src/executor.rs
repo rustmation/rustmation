@@ -6,18 +6,18 @@ use std::time::{Duration, Instant};
 
 use anyhow::anyhow;
 use chrono::{DateTime, Utc};
-use rustmation_credentials::CredentialResolver;
-use rustmation_db::{PgPool, RunStatus, Uuid, approvals, queue, subflows};
-use rustmation_engine::{ERROR_PORT, Edge, Node, NodeCatalog, OnError};
-use rustmation_nodes::{
-    ItemError, LineageContext, MAIN, NodeContext, NodeError, NodeResult, PortItems, PortParents,
-    Registry, RunInfo,
-};
-use rustmation_observability::metrics;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, Span, field};
+use wormation_credentials::CredentialResolver;
+use wormation_db::{PgPool, RunStatus, Uuid, approvals, queue, subflows};
+use wormation_engine::{ERROR_PORT, Edge, Node, NodeCatalog, OnError};
+use wormation_nodes::{
+    ItemError, LineageContext, MAIN, NodeContext, NodeError, NodeResult, PortItems, PortParents,
+    Registry, RunInfo,
+};
+use wormation_observability::metrics;
 
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(10);
 const CANCEL_CHECK: Duration = Duration::from_millis(500);
@@ -83,7 +83,7 @@ pub async fn run(
         .0
         .nodes
         .iter()
-        .flat_map(|node| rustmation_expr::node_references(&node.config).linked)
+        .flat_map(|node| wormation_expr::node_references(&node.config).linked)
     {
         linked_sources.insert(source);
         if linked_sources.len() > MAX_LINEAGE_SOURCES {
@@ -227,7 +227,7 @@ impl Execution<'_> {
             if queue::cancel_requested(self.pool, self.claim).await? {
                 return Ok(Outcome::Cancelled);
             }
-            if expired(self.deadline) && !rustmation_triggers::subflow::is_batched(node) {
+            if expired(self.deadline) && !wormation_triggers::subflow::is_batched(node) {
                 return Ok(Outcome::Failed(RUN_TIMEOUT.into()));
             }
 
@@ -271,7 +271,7 @@ impl Execution<'_> {
         previous: Option<&queue::NodeState>,
         ready_at: Option<Instant>,
     ) -> anyhow::Result<Step> {
-        let span = tracing::info_span!(target: "rustmation", "node",
+        let span = tracing::info_span!(target: "wormation", "node",
             node.id = %node.id, node.ty = %node.kind,
             input.items = field::Empty, output.items = field::Empty, output.bytes = field::Empty);
         async {
@@ -353,7 +353,7 @@ impl Execution<'_> {
     ) -> anyhow::Result<Step> {
         let _timer = metrics::node_timer(&node.kind);
         let pinned = self.info.manual && !node.pin_data.is_empty();
-        if !pinned && rustmation_triggers::subflow::is_batched(node) {
+        if !pinned && wormation_triggers::subflow::is_batched(node) {
             return self.execute_batches(node, edges, previous, trace).await;
         }
         let implementation = self
@@ -363,13 +363,13 @@ impl Execution<'_> {
         let references = if pinned {
             Default::default()
         } else {
-            rustmation_expr::node_references(&node.config)
+            wormation_expr::node_references(&node.config)
         };
         let referenced_outputs = if references.positional.is_empty() {
             None
         } else {
             let read_start = trace.begin();
-            let outputs = rustmation_db::runs::expression_outputs(
+            let outputs = wormation_db::runs::expression_outputs(
                 self.pool,
                 self.tenant,
                 self.claim.id,
@@ -384,7 +384,7 @@ impl Execution<'_> {
         let mut retry_at = previous.and_then(|state| state.retry_at);
         let mut retry_already_parked = retry_at.is_some();
         if previous.is_some_and(|state| {
-            node.kind != rustmation_triggers::subflow::EXECUTE_KIND
+            node.kind != wormation_triggers::subflow::EXECUTE_KIND
                 && node.kind != "ai.agent"
                 && state.status == RunStatus::Running
                 && node
@@ -429,7 +429,7 @@ impl Execution<'_> {
                 let input_start = trace.begin();
                 let inputs = self
                     .load_inputs(edges)
-                    .instrument(tracing::info_span!(target: "rustmation", "load_inputs"))
+                    .instrument(tracing::info_span!(target: "wormation", "load_inputs"))
                     .await?;
                 trace.end("read_inputs", input_start);
                 inputs
@@ -443,7 +443,7 @@ impl Execution<'_> {
                 .get(MAIN)
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            let linked_outputs = rustmation_db::lineage::outputs(
+            let linked_outputs = wormation_db::lineage::outputs(
                 self.pool,
                 self.tenant,
                 self.claim.id,
@@ -466,7 +466,7 @@ impl Execution<'_> {
             let deadline = self.earlier_deadline(node_deadline);
             let host = crate::ai::Host {
                 pool: self.pool,
-                scope: rustmation_db::ai::Agent {
+                scope: wormation_db::ai::Agent {
                     tenant: self.tenant,
                     flow: self.flow,
                     claim: self.claim,
@@ -487,7 +487,7 @@ impl Execution<'_> {
                 cancellation: cancellation.clone(),
                 node_outputs: referenced_outputs.as_ref(),
                 lineage: (!pinned && !self.linked_sources.is_empty()).then_some(LineageContext {
-                    linked: rustmation_expr::LinkedItems {
+                    linked: wormation_expr::LinkedItems {
                         lineage: main_lineage,
                         outputs: &linked_outputs,
                     },
@@ -501,7 +501,7 @@ impl Execution<'_> {
                     node.kind.as_str(),
                     "ai.chat" | "ai.extract" | "ai.classify" | "ai.embed"
                 )
-                || rustmation_db::ai::within_budget(self.pool, self.tenant).await?;
+                || wormation_db::ai::within_budget(self.pool, self.tenant).await?;
             let execute_start = if pinned { None } else { trace.begin() };
             let (result, timed_out) = tokio::select! {
                 biased;
@@ -523,7 +523,7 @@ impl Execution<'_> {
                         return Err(NodeError::Execution("tenant reached its monthly AI token budget".into()));
                     }
                     implementation.execute(context).await
-                }.instrument(tracing::info_span!(target: "rustmation", "execute")) => (result, false),
+                }.instrument(tracing::info_span!(target: "wormation", "execute")) => (result, false),
             };
             let phase = if node.kind == "core.wait"
                 && !resumed
@@ -605,7 +605,7 @@ impl Execution<'_> {
                     errors,
                     usage,
                 }) => {
-                    if rustmation_db::ai::record_usage(
+                    if wormation_db::ai::record_usage(
                         self.pool,
                         self.tenant,
                         self.claim,
@@ -823,21 +823,21 @@ impl Execution<'_> {
             };
             if let Some(mut tx) = transaction {
                 queue::node_succeeded_in(&mut tx, self.claim, &node.id, completion).await?;
-                tx.commit().await.map_err(rustmation_db::DbError::from)
+                tx.commit().await.map_err(wormation_db::DbError::from)
             } else if node.disabled {
                 queue::node_bypassed(self.pool, self.claim, &node.id, completion).await
             } else {
                 queue::node_succeeded(self.pool, self.claim, &node.id, completion).await
             }
         }
-        .instrument(tracing::info_span!(target: "rustmation", "store_output"))
+        .instrument(tracing::info_span!(target: "wormation", "store_output"))
         .await;
         if let Err(error) = saved {
             trace.end("store_output", output_start);
             return Err(error.into());
         }
         trace.clear();
-        if !node.disabled && node.kind == rustmation_triggers::subflow::EXECUTE_KIND {
+        if !node.disabled && node.kind == wormation_triggers::subflow::EXECUTE_KIND {
             subflows::release(self.pool, self.tenant, self.claim.id, &node.id).await?;
         }
         let bytes = outputs
@@ -868,17 +868,17 @@ impl Execution<'_> {
         until: DateTime<Utc>,
         error: Option<&str>,
         release: bool,
-    ) -> rustmation_db::Result<DateTime<Utc>> {
+    ) -> wormation_db::Result<DateTime<Utc>> {
         let until = self.deadline.map_or(until, |deadline| deadline.min(until));
         queue::node_delayed(self.pool, self.claim, &node.id, until, error, release).await?;
         Ok(until)
     }
 
-    async fn load_inputs(&self, edges: &[&Edge]) -> rustmation_db::Result<PortItems> {
+    async fn load_inputs(&self, edges: &[&Edge]) -> wormation_db::Result<PortItems> {
         queue::input_items(self.pool, self.tenant, self.claim.id, edges).await
     }
 
-    async fn wait_for_cancel(&self) -> rustmation_db::Result<()> {
+    async fn wait_for_cancel(&self) -> wormation_db::Result<()> {
         if let Some(cancel) = &self.parallel_cancel {
             cancel.cancelled().await;
             return Ok(());
@@ -886,7 +886,7 @@ impl Execution<'_> {
         self.wait_for_claim_cancel().await
     }
 
-    async fn wait_for_claim_cancel(&self) -> rustmation_db::Result<()> {
+    async fn wait_for_claim_cancel(&self) -> wormation_db::Result<()> {
         loop {
             tokio::time::sleep(CANCEL_CHECK).await;
             if queue::cancel_requested(self.pool, self.claim).await? {
@@ -923,7 +923,7 @@ fn serialize(
         total += json.len();
         if total > max_output_bytes {
             return Err(format!(
-                "output is larger than the limit of {} bytes (RUSTMATION_MAX_NODE_OUTPUT_BYTES)",
+                "output is larger than the limit of {} bytes (WORMATION_MAX_NODE_OUTPUT_BYTES)",
                 max_output_bytes
             ));
         }

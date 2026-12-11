@@ -12,18 +12,18 @@ use std::{net::SocketAddr, path::PathBuf, time::Duration};
 use anyhow::Context;
 use axum::{Router, extract::State, http::StatusCode, routing::get};
 use clap::{Parser, Subcommand};
-use rustmation_credentials::OpenKey;
-use rustmation_db::{PgPool, RUNS_QUEUED_CHANNEL, RunStatus, queue};
-use rustmation_nodes::{BuiltinOptions, HttpOptions, Registry};
-use rustmation_observability as observability;
 use sqlx::postgres::PgListener;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
+use wormation_credentials::OpenKey;
+use wormation_db::{PgPool, RUNS_QUEUED_CHANNEL, RunStatus, queue};
+use wormation_nodes::{BuiltinOptions, HttpOptions, Registry};
+use wormation_observability as observability;
 
 use executor::{Limits, Outcome};
 
 #[derive(Parser)]
-#[command(version, about = "Rustmation flow worker")]
+#[command(version, about = "Wormation flow worker")]
 struct Config {
     #[arg(long, env = "DATABASE_URL", global = true, hide_env_values = true)]
     database_url: Option<String>,
@@ -31,52 +31,52 @@ struct Config {
     command: Option<Command>,
     #[arg(
         long,
-        env = "RUSTMATION_CREDENTIALS_PRIVATE_KEY",
+        env = "WORMATION_CREDENTIALS_PRIVATE_KEY",
         global = true,
         hide_env_values = true
     )]
     credentials_private_key: Option<String>,
-    #[arg(long, env = "RUSTMATION_CREDENTIALS_PRIVATE_KEY_FILE", global = true)]
+    #[arg(long, env = "WORMATION_CREDENTIALS_PRIVATE_KEY_FILE", global = true)]
     credentials_private_key_file: Option<PathBuf>,
     /// Tenant-scoped allowlist of external credential aliases and provider connections.
-    #[arg(long, env = "RUSTMATION_EXTERNAL_SECRETS_FILE")]
+    #[arg(long, env = "WORMATION_EXTERNAL_SECRETS_FILE")]
     external_secrets_file: Option<PathBuf>,
     /// Unique worker id; defaults to a random UUID.
-    #[arg(long, env = "RUSTMATION_WORKER_ID")]
+    #[arg(long, env = "WORMATION_WORKER_ID")]
     worker_id: Option<String>,
     /// Runs executed in parallel by this process.
-    #[arg(long, env = "RUSTMATION_WORKER_CONCURRENCY", default_value_t = 4)]
+    #[arg(long, env = "WORMATION_WORKER_CONCURRENCY", default_value_t = 4)]
     concurrency: usize,
     /// Extra in-run node slots shared by this worker. Zero disables new parallel runs.
     #[arg(
         long,
-        env = "RUSTMATION_WORKER_PARALLEL_NODE_SLOTS",
+        env = "WORMATION_WORKER_PARALLEL_NODE_SLOTS",
         default_value_t = 0
     )]
     parallel_node_slots: usize,
     /// Fallback poll interval when no NOTIFY arrives.
-    #[arg(long, env = "RUSTMATION_WORKER_POLL_SECS", default_value_t = 5)]
+    #[arg(long, env = "WORMATION_WORKER_POLL_SECS", default_value_t = 5)]
     poll_secs: u64,
     /// Allow the Shell Execute node (runs commands on this host, unsandboxed).
-    #[arg(long, env = "RUSTMATION_ENABLE_SHELL_NODE", default_value_t = false)]
+    #[arg(long, env = "WORMATION_ENABLE_SHELL_NODE", default_value_t = false)]
     enable_shell_node: bool,
-    #[arg(long, env = "RUSTMATION_ENABLE_VECTOR_STORE", default_value_t = false)]
+    #[arg(long, env = "WORMATION_ENABLE_VECTOR_STORE", default_value_t = false)]
     enable_vector_store: bool,
     /// Block HTTP Request nodes from reaching private/loopback addresses.
     #[arg(
         long,
-        env = "RUSTMATION_HTTP_DENY_PRIVATE_NETWORKS",
+        env = "WORMATION_HTTP_DENY_PRIVATE_NETWORKS",
         default_value_t = false
     )]
     http_deny_private_networks: bool,
     /// Largest serialized output a single node may produce.
-    #[arg(long, env = "RUSTMATION_MAX_NODE_OUTPUT_BYTES", default_value_t = 16 * 1024 * 1024)]
+    #[arg(long, env = "WORMATION_MAX_NODE_OUTPUT_BYTES", default_value_t = 16 * 1024 * 1024)]
     max_node_output_bytes: usize,
     /// Attempts before a run whose worker keeps disappearing is failed.
-    #[arg(long, env = "RUSTMATION_MAX_RUN_ATTEMPTS", default_value_t = 5)]
+    #[arg(long, env = "WORMATION_MAX_RUN_ATTEMPTS", default_value_t = 5)]
     max_run_attempts: i32,
     /// Optional Prometheus listener (e.g. 127.0.0.1:9091).
-    #[arg(long, env = "RUSTMATION_WORKER_METRICS_LISTEN")]
+    #[arg(long, env = "WORMATION_WORKER_METRICS_LISTEN")]
     metrics_listen: Option<SocketAddr>,
 }
 
@@ -106,7 +106,7 @@ enum CredentialKeys {
 pub async fn cli() -> anyhow::Result<()> {
     dotenvy::dotenv().ok(); // local .env for development
     let config = Config::parse();
-    let provider = observability::init("rustmation-worker")?;
+    let provider = observability::init("wormation-worker")?;
     let result = match &config.command {
         None => {
             let shutdown = CancellationToken::new();
@@ -140,7 +140,7 @@ pub async fn embedded(
     enable_vector_store: bool,
     shutdown: CancellationToken,
 ) -> anyhow::Result<()> {
-    let mut config = Config::try_parse_from(["rustmation-worker"])?;
+    let mut config = Config::try_parse_from(["wormation-worker"])?;
     config.database_url = Some(database_url);
     config.enable_shell_node = enable_shell_node;
     config.enable_vector_store = enable_vector_store;
@@ -163,7 +163,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
         .database_url
         .as_deref()
         .context("DATABASE_URL (or --database-url) is required")?;
-    let pool = rustmation_db::connect(database_url, config.concurrency as u32 + 2)
+    let pool = wormation_db::connect(database_url, config.concurrency as u32 + 2)
         .await
         .context("connecting to Postgres")?;
     let mut listener = PgListener::connect_with(&pool).await?;
@@ -218,15 +218,15 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
         enable_vector_store: config.enable_vector_store,
         http: network.clone(),
         binary_store: Some(std::sync::Arc::new(
-            rustmation_integrations::PostgresBinaryStore(pool.clone()),
+            wormation_integrations::PostgresBinaryStore(pool.clone()),
         )),
     });
-    rustmation_integrations::register(&mut registry, pool.clone());
-    rustmation_plugin_host::load_directory(&mut registry, network.clone())
+    wormation_integrations::register(&mut registry, pool.clone());
+    wormation_plugin_host::load_directory(&mut registry, network.clone())
         .context("loading worker plugin directory")?;
-    let plugins = rustmation_plugin_host::tenant::Catalog::default();
+    let plugins = wormation_plugin_host::tenant::Catalog::default();
     let external =
-        rustmation_credentials::external::Store::from_file(config.external_secrets_file.as_deref())
+        wormation_credentials::external::Store::from_file(config.external_secrets_file.as_deref())
             .await
             .context("loading external credential providers")?;
     let services = std::sync::Arc::new(credential_resolver::Services::new(
@@ -234,7 +234,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
         external,
     ));
     let event_poller = {
-        use rustmation_credentials::CredentialResolver;
+        use wormation_credentials::CredentialResolver;
         let resolver_pool = pool.clone();
         let resolver_key = credential_key.clone();
         let resolver_services = services.clone();
@@ -254,7 +254,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
                 .map_err(|error| error.to_string())
             }
         };
-        tokio::spawn(rustmation_integrations::events::run(pool.clone(), resolve))
+        tokio::spawn(wormation_integrations::events::run(pool.clone(), resolve))
     };
     let credential_jobs = credential_key.as_ref().map(|key| {
         tokio::spawn(credential_jobs::run(
@@ -287,7 +287,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
         tracing::warn!("Shell Execute node enabled: flows can run commands on this host");
     }
 
-    tracing::info!(%worker_id, version = env!("CARGO_PKG_VERSION"), build_commit = option_env!("RUSTMATION_COMPILED_COMMIT"), concurrency = config.concurrency, "worker started");
+    tracing::info!(%worker_id, version = env!("CARGO_PKG_VERSION"), build_commit = option_env!("WORMATION_COMPILED_COMMIT"), concurrency = config.concurrency, "worker started");
     let registration_shutdown = CancellationToken::new();
     let registration = tokio::spawn(registration::report(
         pool.clone(),
@@ -338,7 +338,7 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
             let services = services.clone();
             let slot_finished = slot_finished.clone();
             let limits = limits.clone();
-            let span = tracing::info_span!(target: "rustmation", "run",
+            let span = tracing::info_span!(target: "wormation", "run",
                 run.id = %run.id, flow.id = %run.flow_id, tenant.id = %run.tenant_id,
                 attempt = run.attempts);
             if let Some(parent) = &run.trace_parent {
@@ -403,7 +403,7 @@ async fn execute(
     run: queue::ClaimedRun,
     key: Option<&OpenKey>,
     services: &credential_resolver::Services,
-    plugins: &rustmation_plugin_host::tenant::Catalog,
+    plugins: &wormation_plugin_host::tenant::Catalog,
 ) {
     let run_id = run.id;
     let claim = run.claim();
@@ -420,7 +420,7 @@ async fn execute(
             .0
             .nodes
             .iter()
-            .any(|node| rustmation_plugin_host::tenant::is_qualified(&node.kind))
+            .any(|node| wormation_plugin_host::tenant::is_qualified(&node.kind))
         {
             return executor::run(pool, registry, limits, run, &credentials).await;
         }

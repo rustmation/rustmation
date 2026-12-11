@@ -20,16 +20,16 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use clap::{Parser, Subcommand};
-use rustmation_auth::RateLimiter;
-use rustmation_credentials::SealKey;
-use rustmation_db::PgPool;
-use rustmation_db::retention::{self, DataPolicy};
-use rustmation_nodes::{BuiltinOptions, Registry};
-use rustmation_observability as observability;
 use tokio_util::sync::CancellationToken;
+use wormation_auth::RateLimiter;
+use wormation_credentials::SealKey;
+use wormation_db::PgPool;
+use wormation_db::retention::{self, DataPolicy};
+use wormation_nodes::{BuiltinOptions, Registry};
+use wormation_observability as observability;
 
 #[derive(Debug, Parser)]
-#[command(version, about = "Rustmation control-plane server")]
+#[command(version, about = "Wormation control-plane server")]
 struct Cli {
     #[arg(long, env = "DATABASE_URL", global = true, hide_env_values = true)]
     database_url: Option<String>,
@@ -48,7 +48,7 @@ enum Command {
     /// Package or test a WASM node locally without a database.
     Plugin {
         #[command(subcommand)]
-        action: rustmation_plugin_host::cli::Command,
+        action: wormation_plugin_host::cli::Command,
     },
     /// Manage local users.
     User {
@@ -94,7 +94,7 @@ impl From<PolicyArg> for DataPolicy {
 
 #[derive(Debug, Subcommand)]
 enum UserCommand {
-    /// Create a user. The password is read from RUSTMATION_USER_PASSWORD or
+    /// Create a user. The password is read from WORMATION_USER_PASSWORD or
     /// prompted for.
     Create {
         #[arg(long)]
@@ -109,36 +109,36 @@ enum UserCommand {
 
 #[derive(Debug, clap::Args)]
 struct ServeArgs {
-    #[arg(long, env = "RUSTMATION_LISTEN", default_value = "0.0.0.0:8080")]
+    #[arg(long, env = "WORMATION_LISTEN", default_value = "0.0.0.0:8080")]
     listen: SocketAddr,
-    #[arg(long, env = "RUSTMATION_DB_MAX_CONNECTIONS", default_value_t = 10)]
+    #[arg(long, env = "WORMATION_DB_MAX_CONNECTIONS", default_value_t = 10)]
     db_max_connections: u32,
     /// Offer the Shell Execute node (workers need the same flag).
-    #[arg(long, env = "RUSTMATION_ENABLE_SHELL_NODE", default_value_t = false)]
+    #[arg(long, env = "WORMATION_ENABLE_SHELL_NODE", default_value_t = false)]
     enable_shell_node: bool,
-    #[arg(long, env = "RUSTMATION_ENABLE_VECTOR_STORE", default_value_t = false)]
+    #[arg(long, env = "WORMATION_ENABLE_VECTOR_STORE", default_value_t = false)]
     enable_vector_store: bool,
     /// Creates this user on startup when no user exists yet.
-    #[arg(long, env = "RUSTMATION_BOOTSTRAP_ADMIN_EMAIL")]
+    #[arg(long, env = "WORMATION_BOOTSTRAP_ADMIN_EMAIL")]
     bootstrap_admin_email: Option<String>,
     #[arg(
         long,
-        env = "RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD",
+        env = "WORMATION_BOOTSTRAP_ADMIN_PASSWORD",
         hide_env_values = true
     )]
     bootstrap_admin_password: Option<String>,
-    #[arg(long, env = "RUSTMATION_CREDENTIALS_PUBLIC_KEY")]
+    #[arg(long, env = "WORMATION_CREDENTIALS_PUBLIC_KEY")]
     credential_public_key: Option<String>,
     /// External server base URL used for OAuth authorization callbacks.
-    #[arg(long, env = "RUSTMATION_PUBLIC_BASE_URL")]
+    #[arg(long, env = "WORMATION_PUBLIC_BASE_URL")]
     public_base_url: Option<String>,
-    #[arg(long, env = "RUSTMATION_WEBHOOK_MAX_BODY_BYTES", default_value_t = 10 * 1024 * 1024)]
+    #[arg(long, env = "WORMATION_WEBHOOK_MAX_BODY_BYTES", default_value_t = 10 * 1024 * 1024)]
     webhook_max_body_bytes: usize,
     /// Record detailed timing for draft and one-use webhook test runs.
-    #[arg(long, env = "RUSTMATION_EDITOR_TRACE_DETAIL", default_value_t = false)]
+    #[arg(long, env = "WORMATION_EDITOR_TRACE_DETAIL", default_value_t = false)]
     editor_trace_detail: bool,
     /// External hostnames or host:port authorities allowed to reach /mcp.
-    #[arg(long, env = "RUSTMATION_MCP_ALLOWED_HOSTS", value_delimiter = ',')]
+    #[arg(long, env = "WORMATION_MCP_ALLOWED_HOSTS", value_delimiter = ',')]
     mcp_allowed_hosts: Vec<String>,
 }
 
@@ -146,12 +146,12 @@ struct ServeArgs {
 pub struct AppState {
     pub pool: PgPool,
     pub registry: Registry,
-    pub plugins: rustmation_plugin_host::tenant::Catalog,
-    pub events: rustmation_app::events::RunEvents,
+    pub plugins: wormation_plugin_host::tenant::Catalog,
+    pub events: wormation_app::events::RunEvents,
     pub login_limiter: Arc<RateLimiter>,
     pub credential_key: Option<Arc<SealKey>>,
     pub oauth_redirect: Option<url::Url>,
-    pub oidc: Option<Arc<rustmation_auth::oidc::Provider>>,
+    pub oidc: Option<Arc<wormation_auth::oidc::Provider>>,
     pub public_url: Option<url::Url>,
     pub webhook_max_body_bytes: usize,
     pub editor_trace_detail: bool,
@@ -163,7 +163,7 @@ pub struct AppState {
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok(); // local .env for development
     let cli = Cli::parse();
-    let provider = observability::init("rustmation-server")?;
+    let provider = observability::init("wormation-server")?;
     let result = run(cli).await;
     observability::flush(provider).await;
     result
@@ -171,15 +171,15 @@ async fn main() -> anyhow::Result<()> {
 
 async fn run(cli: Cli) -> anyhow::Result<()> {
     if let Some(Command::Plugin { action }) = &cli.command {
-        return rustmation_plugin_host::cli::run(action).await;
+        return wormation_plugin_host::cli::run(action).await;
     }
     let database_url = cli
         .database_url
         .context("DATABASE_URL (or --database-url) is required")?;
-    let pool = rustmation_db::connect(&database_url, cli.serve.db_max_connections)
+    let pool = wormation_db::connect(&database_url, cli.serve.db_max_connections)
         .await
         .context("connecting to Postgres")?;
-    rustmation_db::migrate(&pool)
+    wormation_db::migrate(&pool)
         .await
         .context("running migrations")?;
 
@@ -197,7 +197,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 observability::shutdown_signal().await;
                 signal.cancel();
             });
-            let worker = rustmation_worker::embedded(
+            let worker = wormation_worker::embedded(
                 database_url,
                 cli.serve.enable_shell_node,
                 cli.serve.enable_vector_store,
@@ -223,10 +223,10 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             tenant,
             max_running,
         }) => {
-            let id = rustmation_db::users::tenant_by_slug(&pool, &tenant)
+            let id = wormation_db::users::tenant_by_slug(&pool, &tenant)
                 .await?
                 .with_context(|| format!("tenant `{tenant}` does not exist"))?;
-            rustmation_db::queue::set_tenant_concurrency(
+            wormation_db::queue::set_tenant_concurrency(
                 &pool,
                 id,
                 (max_running > 0).then_some(max_running),
@@ -241,7 +241,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             retention_days,
             max_runs_per_flow,
         }) => {
-            let id = rustmation_db::users::tenant_by_slug(&pool, &tenant)
+            let id = wormation_db::users::tenant_by_slug(&pool, &tenant)
                 .await?
                 .with_context(|| format!("tenant `{tenant}` does not exist"))?;
             let settings =
@@ -277,7 +277,7 @@ async fn user_command(pool: &PgPool, action: UserCommand) -> anyhow::Result<()> 
             name,
             tenant,
         } => {
-            let password = match std::env::var("RUSTMATION_USER_PASSWORD") {
+            let password = match std::env::var("WORMATION_USER_PASSWORD") {
                 Ok(p) if !p.is_empty() => p,
                 _ => {
                     let first = rpassword::prompt_password("Password: ")?;
@@ -287,8 +287,7 @@ async fn user_command(pool: &PgPool, action: UserCommand) -> anyhow::Result<()> 
                     first
                 }
             };
-            let user =
-                rustmation_auth::create_user(pool, &tenant, &email, &name, &password).await?;
+            let user = wormation_auth::create_user(pool, &tenant, &email, &name, &password).await?;
             println!("created user {} ({})", user.email, user.id);
             Ok(())
         }
@@ -304,31 +303,31 @@ async fn serve(
     if let (Some(email), Some(password)) = (
         non_empty(&config.bootstrap_admin_email),
         non_empty(&config.bootstrap_admin_password),
-    ) && rustmation_auth::bootstrap_admin(&pool, email, password)
+    ) && wormation_auth::bootstrap_admin(&pool, email, password)
         .await
         .context("creating bootstrap admin")?
     {
         tracing::info!(%email, "created bootstrap admin user");
     }
-    if rustmation_db::users::count(&pool).await? == 0 {
+    if wormation_db::users::count(&pool).await? == 0 {
         tracing::warn!(
-            "no users exist; create one with `rustmation-server user create --email …` \
-             or set RUSTMATION_BOOTSTRAP_ADMIN_EMAIL/_PASSWORD"
+            "no users exist; create one with `wormation-server user create --email …` \
+             or set WORMATION_BOOTSTRAP_ADMIN_EMAIL/_PASSWORD"
         );
     }
 
     let mut registry = Registry::with_builtins(&BuiltinOptions {
         enable_shell: config.enable_shell_node,
         enable_vector_store: config.enable_vector_store,
-        binary_store: Some(Arc::new(rustmation_integrations::PostgresBinaryStore(
+        binary_store: Some(Arc::new(wormation_integrations::PostgresBinaryStore(
             pool.clone(),
         ))),
         ..Default::default()
     });
-    rustmation_integrations::register(&mut registry, pool.clone());
-    rustmation_plugin_host::load_directory(
+    wormation_integrations::register(&mut registry, pool.clone());
+    wormation_plugin_host::load_directory(
         &mut registry,
-        rustmation_nodes::HttpOptions {
+        wormation_nodes::HttpOptions {
             deny_private_networks: true,
         },
     )
@@ -339,8 +338,8 @@ async fn serve(
     let oidc = oidc_login::configured(&pool, public_url.as_ref()).await?;
     let state = AppState {
         registry,
-        plugins: rustmation_plugin_host::tenant::Catalog::default(),
-        events: rustmation_app::events::RunEvents::start(pool.clone()),
+        plugins: wormation_plugin_host::tenant::Catalog::default(),
+        events: wormation_app::events::RunEvents::start(pool.clone()),
         login_limiter: Arc::new(RateLimiter::new(10, Duration::from_secs(300))),
         credential_key: non_empty(&config.credential_public_key)
             .map(SealKey::from_hex)
@@ -365,22 +364,22 @@ async fn serve(
             let mut tick = tokio::time::interval(Duration::from_secs(3600));
             loop {
                 tick.tick().await;
-                if let Err(err) = rustmation_db::sessions::delete_expired(&pool).await {
+                if let Err(err) = wormation_db::sessions::delete_expired(&pool).await {
                     tracing::warn!(%err, "pruning sessions failed");
                 }
-                if let Err(err) = rustmation_db::credential_jobs::prune(&pool).await {
+                if let Err(err) = wormation_db::credential_jobs::prune(&pool).await {
                     tracing::warn!(%err, "pruning credential jobs failed");
                 }
-                if let Err(err) = rustmation_db::mcp_oauth::prune(&pool).await {
+                if let Err(err) = wormation_db::mcp_oauth::prune(&pool).await {
                     tracing::warn!(%err, "pruning expired MCP authorizations failed");
                 }
-                if let Err(err) = rustmation_db::mcp_workflows::prune_results(&pool, 1000).await {
+                if let Err(err) = wormation_db::mcp_workflows::prune_results(&pool, 1000).await {
                     tracing::warn!(%err, "pruning expired MCP workflow results failed");
                 }
-                if let Err(err) = rustmation_db::git_sync::prune(&pool).await {
+                if let Err(err) = wormation_db::git_sync::prune(&pool).await {
                     tracing::warn!(%err, "pruning Git sync jobs failed");
                 }
-                if let Err(err) = rustmation_db::workers::prune(&pool).await {
+                if let Err(err) = wormation_db::workers::prune(&pool).await {
                     tracing::warn!(%err, "pruning worker registrations failed");
                 }
             }
@@ -432,7 +431,7 @@ async fn serve(
         ))
         .layer(tonic_web::GrpcWebLayer::new());
 
-    let mcp = rustmation_mcp::router_with_resource(
+    let mcp = wormation_mcp::router_with_resource(
         state.pool.clone(),
         state.registry.clone(),
         state.events.clone(),
@@ -489,7 +488,7 @@ async fn schedule_triggers(pool: PgPool) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
-        if let Err(err) = rustmation_db::triggers::fire_due(&pool).await {
+        if let Err(err) = wormation_db::triggers::fire_due(&pool).await {
             tracing::warn!(%err, "could not schedule due triggers");
         }
     }
@@ -505,7 +504,7 @@ async fn prune_execution_history(pool: PgPool) {
     loop {
         tick.tick().await;
         if let Err(err) =
-            rustmation_db::workflow_state::prune_expired(&pool, retention::BATCH_SIZE).await
+            wormation_db::workflow_state::prune_expired(&pool, retention::BATCH_SIZE).await
         {
             tracing::warn!(%err, "pruning expired workflow state failed");
         }
@@ -525,7 +524,7 @@ async fn prune_execution_history(pool: PgPool) {
 }
 
 async fn metrics(State(state): State<AppState>) -> Response {
-    match rustmation_db::queue::depth(&state.pool).await {
+    match wormation_db::queue::depth(&state.pool).await {
         Ok(depth) => observability::metrics::render(&state.pool, Some(depth), false),
         Err(err) => {
             tracing::warn!(%err, "reading queue depth failed");

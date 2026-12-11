@@ -1,12 +1,12 @@
 use prost::Message;
-use rustmation_app::{flow_directory as directory, flows as application};
-use rustmation_auth::Scope;
-use rustmation_db::triggers;
-use rustmation_db::{
-    Uuid, event_triggers::Outcome, flow_directory::TargetStatus, flow_list_views, flows,
-};
 use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status};
+use wormation_app::{flow_directory as directory, flows as application};
+use wormation_auth::Scope;
+use wormation_db::triggers;
+use wormation_db::{
+    Uuid, event_triggers::Outcome, flow_directory::TargetStatus, flow_list_views, flows,
+};
 
 use super::convert::{
     definition_from_pb, flow_list_to_pb, flow_to_pb, folder_to_pb, node_type_to_pb,
@@ -99,10 +99,10 @@ impl FlowService for FlowApi {
     ) -> Result<Response<pb::ListPublishedFleetResponse>, Status> {
         let tenant = auth::tenant(&req)?;
         let input = req.into_inner();
-        let page = rustmation_app::published_fleet::list(
+        let page = wormation_app::published_fleet::list(
             &self.state.pool,
             tenant,
-            rustmation_app::published_fleet::Query {
+            wormation_app::published_fleet::Query {
                 after: optional_id(&input.after_flow_id)?,
                 flow: optional_id(&input.flow_id)?,
                 limit: (input.limit > 0).then_some(input.limit),
@@ -389,19 +389,16 @@ impl FlowService for FlowApi {
         let mut row = application::get(&self.state.pool, principal.tenant_id, id)
             .await
             .map_err(app_err)?;
-        if !principal.allows(rustmation_auth::Scope::RunsRead) {
+        if !principal.allows(wormation_auth::Scope::RunsRead) {
             for node in &mut row.definition.0.nodes {
                 node.pin_data = Default::default();
             }
         }
         let mut flow = flow_to_pb(row);
-        if let Some(folder) = rustmation_db::flow_directory::folder_for_flow(
-            &self.state.pool,
-            principal.tenant_id,
-            id,
-        )
-        .await
-        .map_err(db_err)?
+        if let Some(folder) =
+            wormation_db::flow_directory::folder_for_flow(&self.state.pool, principal.tenant_id, id)
+                .await
+                .map_err(db_err)?
         {
             flow.folder_id = folder.id.to_string();
             flow.folder_path = folder.path;
@@ -433,7 +430,7 @@ impl FlowService for FlowApi {
                 settings: None,
                 expected_updated_at: None,
             },
-            rustmation_db::versions::Edit {
+            wormation_db::versions::Edit {
                 actor: principal.user_id,
                 message: "Create flow",
                 folder: Some(optional_id(&req.get_ref().folder_id)?),
@@ -482,7 +479,7 @@ impl FlowService for FlowApi {
                 "use MoveFlow to change an existing flow's folder",
             ));
         }
-        if id.is_none() && flow.enabled && !principal.allows(rustmation_auth::publish_scope()) {
+        if id.is_none() && flow.enabled && !principal.allows(wormation_auth::publish_scope()) {
             return Err(Status::permission_denied(
                 "publishing requires a tenant administrator",
             ));
@@ -499,7 +496,7 @@ impl FlowService for FlowApi {
                 settings: settings.as_ref(),
                 expected_updated_at: None,
             },
-            rustmation_db::versions::Edit {
+            wormation_db::versions::Edit {
                 actor: principal.user_id,
                 message: &input.message,
                 expected_version: (input.expected_draft_version != 0)
@@ -673,10 +670,10 @@ impl FlowService for FlowApi {
         let node = definition
             .select_trigger(&registry, Some(&req.node_id))
             .map_err(|error| Status::invalid_argument(error.to_string()))?;
-        if node.kind != rustmation_triggers::WEBHOOK {
+        if node.kind != wormation_triggers::WEBHOOK {
             return Err(Status::invalid_argument("select a Webhook trigger"));
         }
-        let config = rustmation_triggers::Webhook::parse(&node.config)
+        let config = wormation_triggers::Webhook::parse(&node.config)
             .map_err(|error| Status::invalid_argument(error.to_string()))?;
         let pool = &self.state.pool;
         flows::validate_error_flow(pool, tenant, Some(flow), settings.as_ref())
@@ -760,7 +757,7 @@ impl FlowService for FlowApi {
         req: Request<pb::PreviewExpressionRequest>,
     ) -> Result<Response<pb::PreviewExpressionResponse>, Status> {
         if !req.get_ref().run_id.is_empty() {
-            auth::require_scope(&req, rustmation_auth::Scope::RunsRead)?;
+            auth::require_scope(&req, wormation_auth::Scope::RunsRead)?;
         }
         let tenant = auth::tenant(&req)?;
         super::expressions::preview(&self.state.pool, tenant, req.into_inner())

@@ -78,7 +78,7 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
         registry.disable(
             SHELL_KIND,
             "the Shell Execute node is disabled on this installation \
-             (set RUSTMATION_ENABLE_SHELL_NODE=true on the server and workers)",
+             (set WORMATION_ENABLE_SHELL_NODE=true on the server and workers)",
         );
     }
 }
@@ -132,7 +132,7 @@ pub(crate) mod test_support {
                 variables: &RUN_INPUT,
             },
             resumed: false,
-            credentials: &rustmation_credentials::NoCredentials,
+            credentials: &wormation_credentials::NoCredentials,
             collect_item_errors: false,
             cancellation: Default::default(),
             node_outputs: None,

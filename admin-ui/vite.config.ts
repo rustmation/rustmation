@@ -6,7 +6,7 @@ import { configDefaults, defineConfig } from 'vitest/config'
 
 // gRPC-Web calls go to /<package>.<Service>/<Method>; in dev they are
 // proxied to the Rust server so no CORS setup is needed.
-const apiTarget = process.env.RUSTMATION_API ?? 'http://localhost:8080'
+const apiTarget = process.env.WORMATION_API ?? 'http://localhost:8080'
 
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
@@ -16,7 +16,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '^/(rustmation\\.v1|grpc\\.health\\.v1)\\.': { target: apiTarget, changeOrigin: true },
+      '^/(wormation\\.v1|grpc\\.health\\.v1)\\.': { target: apiTarget, changeOrigin: true },
       '^/(webhook|webhook-test|hooks)/': { target: apiTarget, changeOrigin: true },
       '^/mcp($|/workflows/)': { target: apiTarget, changeOrigin: false },
       '^/(auth/oidc|oauth/|\\.well-known/)': { target: apiTarget, changeOrigin: true },

@@ -1,10 +1,10 @@
 //! Executor integration tests. They need Postgres: `just test-db`.
 
-use rustmation_db::{DEFAULT_TENANT_ID, RunStatus, Uuid, flows, queue};
-use rustmation_engine::{Edge, FlowDefinition, Node, OnError, Retry};
-use rustmation_nodes::BuiltinOptions;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use wormation_db::{DEFAULT_TENANT_ID, RunStatus, Uuid, flows, queue};
+use wormation_engine::{Edge, FlowDefinition, Node, OnError, Retry};
+use wormation_nodes::BuiltinOptions;
 
 use super::*;
 
@@ -21,7 +21,7 @@ impl CredentialResolver for UnexpectedCredential {
     async fn resolve(
         &self,
         _: Uuid,
-    ) -> Result<rustmation_credentials::Resolved, rustmation_credentials::ResolveError> {
+    ) -> Result<wormation_credentials::Resolved, wormation_credentials::ResolveError> {
         panic!("disabled HTTP Request resolved a credential");
     }
 }
@@ -33,15 +33,15 @@ impl CredentialResolver for TestAiCredential {
     async fn resolve(
         &self,
         _: Uuid,
-    ) -> Result<rustmation_credentials::Resolved, rustmation_credentials::ResolveError> {
-        let (_, secrets) = rustmation_credentials::descriptor::by_id("openAiApi")
+    ) -> Result<wormation_credentials::Resolved, wormation_credentials::ResolveError> {
+        let (_, secrets) = wormation_credentials::descriptor::by_id("openAiApi")
             .unwrap()
             .split(
                 [("apiKey".to_owned(), "test-ai-credential-key".to_owned())].into(),
                 true,
             )
             .unwrap();
-        Ok(rustmation_credentials::Resolved {
+        Ok(wormation_credentials::Resolved {
             kind: "openAiApi".into(),
             public: [("baseUrl".into(), self.0.clone())].into(),
             secrets,
@@ -49,7 +49,7 @@ impl CredentialResolver for TestAiCredential {
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn agent_recovers_after_a_subflow_tool_and_persists_usage_once(pool: PgPool) {
     use axum::{Json, Router, routing::post};
@@ -148,7 +148,7 @@ async fn agent_recovers_after_a_subflow_tool_and_persists_usage_once(pool: PgPoo
     );
     assert_eq!(requests.load(Ordering::Relaxed), 2);
     let (_, children) =
-        rustmation_db::runs::children(&pool, DEFAULT_TENANT_ID, parent, "agent", 10, 0)
+        wormation_db::runs::children(&pool, DEFAULT_TENANT_ID, parent, "agent", 10, 0)
             .await
             .unwrap();
     assert_eq!(children, 1);
@@ -158,7 +158,7 @@ async fn agent_recovers_after_a_subflow_tool_and_persists_usage_once(pool: PgPoo
     assert_eq!(result[0]["text"], "Order 8 found");
     let state = states(&pool, parent).await.remove("agent").unwrap();
     assert_eq!(state.usage.unwrap().0["input_tokens"], 8);
-    let (_, steps) = rustmation_db::ai::trace(&pool, DEFAULT_TENANT_ID, parent, "agent", 10, 0)
+    let (_, steps) = wormation_db::ai::trace(&pool, DEFAULT_TENANT_ID, parent, "agent", 10, 0)
         .await
         .unwrap();
     assert_eq!(steps, 4);
@@ -204,7 +204,7 @@ fn call_definition(child: Uuid, wait: bool) -> FlowDefinition {
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn waits_for_children_and_collects_retained_results_in_input_order(pool: PgPool) {
     let mut bypass = node("bypass", "core.merge", json!({"mode": "combine"}));
@@ -237,7 +237,7 @@ async fn waits_for_children_and_collects_retained_results_in_input_order(pool: P
     assert_eq!(run.id, parent);
     assert_eq!(execute(&pool, run).await, Outcome::Suspended);
     let (children, total) =
-        rustmation_db::runs::children(&pool, DEFAULT_TENANT_ID, parent, "call", 10, 0)
+        wormation_db::runs::children(&pool, DEFAULT_TENANT_ID, parent, "call", 10, 0)
             .await
             .unwrap();
     assert_eq!(total, 3);
@@ -305,7 +305,7 @@ async fn waits_for_children_and_collects_retained_results_in_input_order(pool: P
     assert_eq!(states(&pool, parent).await["call"].attempts, 1);
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn cancels_waited_children_and_bounds_recursive_calls(pool: PgPool) {
     let child_flow = save_subflow_test(
@@ -325,13 +325,13 @@ async fn cancels_waited_children_and_bounds_recursive_calls(pool: PgPool) {
     let parent = run.id;
     assert_eq!(execute(&pool, run).await, Outcome::Suspended);
     assert_eq!(
-        rustmation_db::runs::request_cancel(&pool, DEFAULT_TENANT_ID, parent)
+        wormation_db::runs::request_cancel(&pool, DEFAULT_TENANT_ID, parent)
             .await
             .unwrap(),
         Some(RunStatus::Cancelled)
     );
     let (children, count) =
-        rustmation_db::runs::children(&pool, DEFAULT_TENANT_ID, parent, "call", 10, 0)
+        wormation_db::runs::children(&pool, DEFAULT_TENANT_ID, parent, "call", 10, 0)
             .await
             .unwrap();
     assert_eq!(count, 2);
@@ -375,17 +375,17 @@ async fn cancels_waited_children_and_bounds_recursive_calls(pool: PgPool) {
 
     let input = Value::Array(vec![
         json!({"number": 1});
-        rustmation_triggers::subflow::MAX_CALLS + 1
+        wormation_triggers::subflow::MAX_CALLS + 1
     ]);
     let run = start(&pool, call_definition(child_flow, false), input).await;
     assert!(matches!(execute(&pool, run).await, Outcome::Failed(error) if error.contains("1000")));
     assert!(queue::claim_next(&pool, "worker").await.unwrap().is_none());
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn webhook_response_survives_terminal_payload_cleanup(pool: PgPool) {
-    use rustmation_db::{runs, triggers};
+    use wormation_db::{runs, triggers};
 
     for (response_mode, status, expected) in [
         ("whenFinished", 200, json!({"body": {"order": 7}})),
@@ -436,7 +436,7 @@ async fn webhook_response_survives_terminal_payload_cleanup(pool: PgPool) {
                 enabled: true,
                 settings: None,
                 credentials: &[],
-                registrations: &rustmation_triggers::registrations(&definition).unwrap(),
+                registrations: &wormation_triggers::registrations(&definition).unwrap(),
             },
         )
         .await
@@ -511,7 +511,7 @@ async fn start_with_settings(
     pool: &PgPool,
     definition: FlowDefinition,
     input: Value,
-    settings: Option<&rustmation_db::retention::FlowSettings>,
+    settings: Option<&wormation_db::retention::FlowSettings>,
 ) -> queue::ClaimedRun {
     let flow = flows::save(
         pool,
@@ -550,7 +550,7 @@ async fn start_with_settings(
 }
 
 async fn start_parallel(pool: &PgPool, definition: FlowDefinition) -> queue::ClaimedRun {
-    let settings = rustmation_db::retention::FlowSettings {
+    let settings = wormation_db::retention::FlowSettings {
         parallel_nodes: true,
         ..Default::default()
     };
@@ -571,7 +571,7 @@ async fn execute_parallel(pool: &PgPool, run: queue::ClaimedRun) -> Outcome {
     .expect("independent branches should make progress")
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn empty_success_emits_one_main_item_only_when_enabled_in_both_schedulers(pool: PgPool) {
     let mut switch = node("switch", "core.switch", json!({"rules": [is_adult()]}));
@@ -603,7 +603,7 @@ async fn empty_success_emits_one_main_item_only_when_enabled_in_both_schedulers(
     let registry = Registry::with_builtins(&BuiltinOptions::default());
     definition.validate(&registry).unwrap();
     for parallel_nodes in [false, true] {
-        let settings = rustmation_db::retention::FlowSettings {
+        let settings = wormation_db::retention::FlowSettings {
             parallel_nodes,
             ..Default::default()
         };
@@ -658,7 +658,7 @@ async fn empty_success_emits_one_main_item_only_when_enabled_in_both_schedulers(
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn item_selectors_use_port_order_without_changing_positional_references(pool: PgPool) {
     let definition = FlowDefinition {
@@ -705,7 +705,7 @@ async fn item_selectors_use_port_order_without_changing_positional_references(po
         })
         .collect();
     for parallel_nodes in [false, true] {
-        let settings = rustmation_db::retention::FlowSettings {
+        let settings = wormation_db::retention::FlowSettings {
             parallel_nodes,
             ..Default::default()
         };
@@ -732,7 +732,7 @@ async fn item_selectors_use_port_order_without_changing_positional_references(po
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn linked_item_ancestry_survives_fanout_and_reordering_in_both_schedulers(pool: PgPool) {
     let mut inspect_join = node(
@@ -801,7 +801,7 @@ async fn linked_item_ancestry_survives_fanout_and_reordering_in_both_schedulers(
         .map(|id| json!({"origin": id}))
         .collect();
     for parallel_nodes in [false, true] {
-        let settings = rustmation_db::retention::FlowSettings {
+        let settings = wormation_db::retention::FlowSettings {
             parallel_nodes,
             ..Default::default()
         };
@@ -847,7 +847,7 @@ async fn linked_item_ancestry_survives_fanout_and_reordering_in_both_schedulers(
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn dataset_comparison_routes_identical_rows_in_ordered_and_parallel_runs(pool: PgPool) {
     let definition = FlowDefinition {
@@ -897,7 +897,7 @@ async fn dataset_comparison_routes_identical_rows_in_ordered_and_parallel_runs(p
     let registry = Registry::with_builtins(&BuiltinOptions::default());
     definition.validate(&registry).unwrap();
     for parallel_nodes in [false, true] {
-        let settings = rustmation_db::retention::FlowSettings {
+        let settings = wormation_db::retention::FlowSettings {
             parallel_nodes,
             ..Default::default()
         };
@@ -923,7 +923,7 @@ async fn dataset_comparison_routes_identical_rows_in_ordered_and_parallel_runs(p
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn merge_keeps_legacy_and_configured_branch_results_in_both_schedulers(pool: PgPool) {
     let registry = Registry::with_builtins(&BuiltinOptions::default());
@@ -970,7 +970,7 @@ async fn merge_keeps_legacy_and_configured_branch_results_in_both_schedulers(poo
         if legacy {
             assert!(matches!(
                 definition.validate(&registry),
-                Err(rustmation_engine::ValidationError::UnknownPort { port, .. }) if port == "input3"
+                Err(wormation_engine::ValidationError::UnknownPort { port, .. }) if port == "input3"
             ));
             definition.edges.retain(|edge| edge.to_port != "input3");
         }
@@ -981,7 +981,7 @@ async fn merge_keeps_legacy_and_configured_branch_results_in_both_schedulers(poo
             .map(|value| json!({"value": value}))
             .collect();
         for parallel_nodes in [false, true] {
-            let settings = rustmation_db::retention::FlowSettings {
+            let settings = wormation_db::retention::FlowSettings {
                 parallel_nodes,
                 ..Default::default()
             };
@@ -1040,7 +1040,7 @@ fn fork_flow(address: std::net::SocketAddr) -> FlowDefinition {
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn parallel_successor_starts_before_sibling_finishes(pool: PgPool) {
     use axum::{Router, routing::get};
@@ -1079,7 +1079,7 @@ async fn parallel_successor_starts_before_sibling_finishes(pool: PgPool) {
     let state = states(&pool, id).await;
     assert!(state["after-fast"].started_at < state["slow"].finished_at.unwrap());
     assert!(state["merge"].started_at >= state["slow"].finished_at.unwrap());
-    let (trace, _) = rustmation_db::trace::read(&pool, DEFAULT_TENANT_ID, id)
+    let (trace, _) = wormation_db::trace::read(&pool, DEFAULT_TENANT_ID, id)
         .await
         .unwrap();
     let phase = |node: &str, phase: &str| {
@@ -1103,7 +1103,7 @@ async fn parallel_successor_starts_before_sibling_finishes(pool: PgPool) {
     assert_eq!(items[1]["body"], "slow");
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn parallel_failure_fences_siblings(pool: PgPool) {
     use axum::{Router, http::StatusCode, routing::get};
@@ -1147,7 +1147,7 @@ async fn parallel_failure_fences_siblings(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn parallel_reclaim_reuses_completed_sibling(pool: PgPool) {
     use axum::{Router, routing::get};
@@ -1207,7 +1207,7 @@ async fn parallel_reclaim_reuses_completed_sibling(pool: PgPool) {
     assert_eq!(state["merge"].count(MAIN), 2);
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn parallel_opt_in_preserves_implicit_cross_branch_order(pool: PgPool) {
     let definition = FlowDefinition {
@@ -1243,7 +1243,7 @@ async fn execute(pool: &PgPool, run: queue::ClaimedRun) -> Outcome {
     run_once(pool, &registry, LIMITS, run).await
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn parser_routes_http_text_and_failed_items(pool: PgPool) {
     use axum::{Router, routing::get};
@@ -1324,7 +1324,7 @@ async fn parser_routes_http_text_and_failed_items(pool: PgPool) {
     server.abort();
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn pinned_data_changes_only_manual_execution(pool: PgPool) {
     let mut definition = branching_flow();
@@ -1370,7 +1370,7 @@ async fn pinned_data_changes_only_manual_execution(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn worker_records_the_selected_trigger_only_for_its_current_claim(pool: PgPool) {
     let run = start(&pool, branching_flow(), json!({"age": 20})).await;
@@ -1386,7 +1386,7 @@ async fn worker_records_the_selected_trigger_only_for_its_current_claim(pool: Pg
     );
     let id = run.id;
     assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
-    let recorded = rustmation_db::runs::status(&pool, DEFAULT_TENANT_ID, id)
+    let recorded = wormation_db::runs::status(&pool, DEFAULT_TENANT_ID, id)
         .await
         .unwrap()
         .unwrap();
@@ -1404,7 +1404,7 @@ async fn run_once(
         registry,
         limits,
         run,
-        &rustmation_credentials::NoCredentials,
+        &wormation_credentials::NoCredentials,
     )
     .await
     .unwrap()
@@ -1446,10 +1446,10 @@ fn branching_flow() -> FlowDefinition {
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn disabled_http_forwards_items_and_can_be_reused(pool: PgPool) {
-    use rustmation_app::runs::{self, Start};
+    use wormation_app::runs::{self, Start};
 
     let tenant = DEFAULT_TENANT_ID;
     let registry = Registry::with_builtins(&BuiltinOptions::default());
@@ -1513,7 +1513,7 @@ async fn disabled_http_forwards_items_and_can_be_reused(pool: PgPool) {
     };
     assert!(matches!(
         runs::start(&pool, &registry, tenant, Start { ..partial }).await,
-        Err(rustmation_app::Error::Conflict(_))
+        Err(wormation_app::Error::Conflict(_))
     ));
     let id = runs::start(
         &pool,
@@ -1545,7 +1545,7 @@ async fn disabled_http_forwards_items_and_can_be_reused(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn disabled_branches_choose_one_route_and_merge_in_input_order(pool: PgPool) {
     let mut definition = branching_flow();
@@ -1603,7 +1603,7 @@ async fn disabled_branches_choose_one_route_and_merge_in_input_order(pool: PgPoo
     assert!(state["after"].item_counts.0.is_empty());
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn routes_items_and_skips_empty_branches(pool: PgPool) {
     let run = start(
@@ -1632,7 +1632,7 @@ async fn routes_items_and_skips_empty_branches(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn merges_both_branches(pool: PgPool) {
     let run = start(
@@ -1650,13 +1650,13 @@ async fn merges_both_branches(pool: PgPool) {
     assert_eq!(merged[1]["kind"], "minor");
 
     // Paged reads for the editor.
-    let (total, page) = rustmation_db::runs::output_page(
+    let (total, page) = wormation_db::runs::output_page(
         &pool,
         DEFAULT_TENANT_ID,
         run_id,
         "merge",
         "main",
-        rustmation_db::runs::OutputPage {
+        wormation_db::runs::OutputPage {
             offset: 1,
             limit: 10,
             max_item_bytes: None,
@@ -1669,7 +1669,7 @@ async fn merges_both_branches(pool: PgPool) {
     assert_eq!(page, json!([{ "age": 9, "kind": "minor" }]));
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn resumes_without_rerunning_finished_nodes(pool: PgPool) {
     let run = start(&pool, branching_flow(), json!({ "age": 30 })).await;
@@ -1709,7 +1709,7 @@ async fn resumes_without_rerunning_finished_nodes(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn wait_suspends_and_resumes(pool: PgPool) {
     let mut bypass = node("bypass", "core.noop", Value::Null);
@@ -1751,7 +1751,7 @@ async fn wait_suspends_and_resumes(pool: PgPool) {
     let again = queue::claim_next(&pool, "w").await.unwrap().unwrap();
     assert_eq!(again.id, run_id);
     assert_eq!(execute(&pool, again).await, Outcome::Succeeded);
-    let (trace, _) = rustmation_db::trace::read(&pool, DEFAULT_TENANT_ID, run_id)
+    let (trace, _) = wormation_db::trace::read(&pool, DEFAULT_TENANT_ID, run_id)
         .await
         .unwrap();
     let timed_wait: Vec<_> = trace
@@ -1783,19 +1783,19 @@ async fn wait_suspends_and_resumes(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn stops_when_cancelled(pool: PgPool) {
     let run = start(&pool, branching_flow(), json!({ "age": 1 })).await;
     let run_id = run.id;
-    rustmation_db::runs::request_cancel(&pool, DEFAULT_TENANT_ID, run_id)
+    wormation_db::runs::request_cancel(&pool, DEFAULT_TENANT_ID, run_id)
         .await
         .unwrap();
     assert_eq!(execute(&pool, run).await, Outcome::Cancelled);
     assert!(states(&pool, run_id).await.is_empty());
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn fails_oversized_outputs(pool: PgPool) {
     let run = start(
@@ -1830,7 +1830,7 @@ fn number_flow() -> FlowDefinition {
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn routes_only_failing_items_and_counts_inline_retries(pool: PgPool) {
     let mut definition = number_flow();
@@ -1872,7 +1872,7 @@ async fn routes_only_failing_items_and_counts_inline_retries(pool: PgPool) {
     assert!(errors[0]["error"].as_str().unwrap().contains("item 1"));
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn parks_long_retry_and_fences_old_claim(pool: PgPool) {
     let mut definition = number_flow();
@@ -1910,7 +1910,7 @@ async fn parks_long_retry_and_fences_old_claim(pool: PgPool) {
     assert_eq!(state["set"].status, RunStatus::Failed);
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn enforces_node_timeout_in_flight_and_run_timeout_across_waits(pool: PgPool) {
     let wait = |amount| FlowDefinition {
@@ -1946,10 +1946,10 @@ async fn enforces_node_timeout_in_flight_and_run_timeout_across_waits(pool: PgPo
     );
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn dispatches_error_flow_once_and_copies_outputs_for_retry(pool: PgPool) {
-    use rustmation_db::retention::FlowSettings;
+    use wormation_db::retention::FlowSettings;
 
     let tenant = DEFAULT_TENANT_ID;
     let error = FlowDefinition {

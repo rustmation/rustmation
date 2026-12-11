@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, types::Json};
 use uuid::Uuid;
 
-use crate::{rustmation::Rustmation, scenarios::Scenario};
-use rustmation_bench::record_percentiles;
+use crate::{scenarios::Scenario, wormation::Wormation};
+use wormation_bench::record_percentiles;
 
 pub const DEFAULT_ROWS_PER_BUCKET: usize = 3_000;
 
@@ -47,7 +47,7 @@ fn expected(rows: usize) -> Value {
 
 pub async fn verify(
     db: &PgPool,
-    api: &Rustmation,
+    api: &Wormation,
     scenario: Scenario,
     runs: &[Uuid],
     rows: usize,

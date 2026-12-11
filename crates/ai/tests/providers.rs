@@ -10,9 +10,9 @@ use axum::{
     response::IntoResponse,
     routing::{get, post},
 };
-use rustmation_ai::{Chat, ChatModel, Client, EmbeddingModel, Message, Tool};
-use rustmation_credentials::{Resolved, descriptor};
 use serde_json::{Value, json};
+use wormation_ai::{Chat, ChatModel, Client, EmbeddingModel, Message, Tool};
+use wormation_credentials::{Resolved, descriptor};
 
 const KEY: &str = "mock-provider-key-only-for-tests";
 

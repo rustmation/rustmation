@@ -1,4 +1,4 @@
-Rustmation expressions
+Wormation expressions
 
 Use {{ $json.name }} in fields that accept expressions. A field containing only
 an expression returns its JSON value; interpolation into surrounding text

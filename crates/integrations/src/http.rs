@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rustmation_nodes::{
+use serde_json::json;
+use wormation_nodes::{
     CredentialField, HTTP_CREDENTIALS, Node, NodeContext, NodeDescriptor, NodeError, NodeResult,
 };
-use serde_json::json;
 
 const AUTH: &[CredentialField] = &[CredentialField {
     field: "credential",
@@ -74,7 +74,7 @@ fn brand_icon(kind: &str) -> &'static str {
     }
 }
 
-pub fn register(registry: &mut rustmation_nodes::Registry) {
+pub fn register(registry: &mut wormation_nodes::Registry) {
     let transport = registry
         .get("core.http")
         .expect("built-in HTTP Request must be registered");

@@ -44,7 +44,7 @@ Choose *Platform default* for either mode to use the installation's preset for t
 *Reset to defaults* restores System mode and follows both platform defaults again.
 
 Installation administrators can change the presets under *Admin settings* → *Platform appearance*.
-The installation starts with Rustmation's original Default schemes. Changes apply across
+The installation starts with Wormation's original Default schemes. Changes apply across
 all tenants and are picked up when users next load the app, including the sign-in and
 invitation pages. Explicit browser choices still take precedence for their mode.
 
@@ -53,28 +53,28 @@ Under *Instance logo* on the same page, choose a PNG, JPEG, or WebP file up to
 Adjust the longest side if needed, select *Use this size*, then select *Save logo*.
 The saved image is limited to 512 KiB.
 The logo appears in the header, on sign-in, and on invitation pages across all tenants.
-Select *Reset to default logo* to restore the built-in Rustmation artwork.
+Select *Reset to default logo* to restore the built-in Wormation artwork.
 Other open tabs pick up the change the next time they load the app.
 
 == OpenID Connect
 
-Register `/auth/oidc/callback` on `RUSTMATION_PUBLIC_BASE_URL` as a redirect URI.
+Register `/auth/oidc/callback` on `WORMATION_PUBLIC_BASE_URL` as a redirect URI.
 Set the following environment variables on each server replica:
 
 [cols="2,3",options="header"]
 |===
 | Variable | Value
-| `RUSTMATION_OIDC_ISSUER` | Provider issuer URL.
-| `RUSTMATION_OIDC_CLIENT_ID` | Registered OIDC client.
-| `RUSTMATION_OIDC_CLIENT_SECRET` | Client secret for a confidential client. Inject through your deployment's secret store.
-| `RUSTMATION_OIDC_TENANT` | Tenant slug. Defaults to `default`.
-| `RUSTMATION_OIDC_LABEL` | Text for the login button.
-| `RUSTMATION_OIDC_SCOPES` | Space-separated extra scopes. Defaults to `profile email`.
-| `RUSTMATION_OIDC_GROUP_CLAIM` | Array claim to read from the ID token. Defaults to `groups`.
-| `RUSTMATION_OIDC_GROUP_ROLES` | JSON mapping, for example `{"workflow-editors":"editor"}`.
+| `WORMATION_OIDC_ISSUER` | Provider issuer URL.
+| `WORMATION_OIDC_CLIENT_ID` | Registered OIDC client.
+| `WORMATION_OIDC_CLIENT_SECRET` | Client secret for a confidential client. Inject through your deployment's secret store.
+| `WORMATION_OIDC_TENANT` | Tenant slug. Defaults to `default`.
+| `WORMATION_OIDC_LABEL` | Text for the login button.
+| `WORMATION_OIDC_SCOPES` | Space-separated extra scopes. Defaults to `profile email`.
+| `WORMATION_OIDC_GROUP_CLAIM` | Array claim to read from the ID token. Defaults to `groups`.
+| `WORMATION_OIDC_GROUP_ROLES` | JSON mapping, for example `{"workflow-editors":"editor"}`.
 |===
 
-Rustmation provisions users by issuer and subject, with a verified email. An
+Wormation provisions users by issuer and subject, with a verified email. An
 existing password account with the same email is not linked automatically. With
 no configured group rules, new users start as viewers. With group rules, at
 least one group must match; the highest matching role is used at sign-in.
@@ -83,7 +83,7 @@ disable password sign-in under *Admin settings* → *Team*.
 
 == MCP authorization
 
-With `RUSTMATION_PUBLIC_BASE_URL` configured, OAuth-capable MCP clients can use
+With `WORMATION_PUBLIC_BASE_URL` configured, OAuth-capable MCP clients can use
 the `/mcp` endpoint URL to discover the authorization server. The flow supports
 dynamic registration for public clients, exact HTTPS or loopback redirect URIs,
 and S256 PKCE. The consent screen shows the active tenant and scopes requested by

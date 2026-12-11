@@ -5,7 +5,7 @@ import { RouterLink } from 'vue-router'
 
 import { errorMessage, systemClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import type { GetSystemStatusResponse } from '@/gen/rustmation/v1/system_pb'
+import type { GetSystemStatusResponse } from '@/gen/wormation/v1/system_pb'
 
 const refreshIntervalMs = 15_000
 const controller = new AbortController()
@@ -187,7 +187,7 @@ onUnmounted(() => {
                 No workers are reporting online
               </p>
               <p class="mt-1 text-muted-foreground">
-                Check that a worker is running and uses the same Rustmation database. Older worker builds may not report.
+                Check that a worker is running and uses the same Wormation database. Older worker builds may not report.
               </p>
             </li>
             <li
@@ -198,7 +198,7 @@ onUnmounted(() => {
                 Server credential public key is missing
               </p>
               <p class="mt-1 text-muted-foreground">
-                To save credentials, set <code class="break-all">RUSTMATION_CREDENTIALS_PUBLIC_KEY</code>
+                To save credentials, set <code class="break-all">WORMATION_CREDENTIALS_PUBLIC_KEY</code>
                 on the server and restart it. For an installation with saved credentials, use the existing key pair.
               </p>
             </li>
@@ -212,8 +212,8 @@ onUnmounted(() => {
               </p>
               <p class="mt-1 text-muted-foreground">
                 Runs using saved credentials can fail on these workers. Set
-                <code class="break-all">RUSTMATION_CREDENTIALS_PRIVATE_KEY_FILE</code> (or
-                <code class="break-all">RUSTMATION_CREDENTIALS_PRIVATE_KEY</code>) to use the matching
+                <code class="break-all">WORMATION_CREDENTIALS_PRIVATE_KEY_FILE</code> (or
+                <code class="break-all">WORMATION_CREDENTIALS_PRIVATE_KEY</code>) to use the matching
                 private key, then restart the affected workers.
               </p>
             </li>
@@ -260,7 +260,7 @@ onUnmounted(() => {
               /> Server process
             </h2>
             <p class="mt-1 text-sm text-muted-foreground">
-              Measurements from the Rustmation server replica handling this request.
+              Measurements from the Wormation server replica handling this request.
             </p>
           </div>
           <dl
@@ -313,7 +313,7 @@ onUnmounted(() => {
               /> PostgreSQL
             </h2>
             <p class="mt-1 text-sm text-muted-foreground">
-              Statistics for the shared Rustmation database.
+              Statistics for the shared Wormation database.
             </p>
           </div>
           <dl

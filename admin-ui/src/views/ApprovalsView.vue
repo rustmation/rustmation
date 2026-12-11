@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/composables/useConfirm'
 import { formatTime } from '@/flow/runview'
-import { ApprovalDecision, ApprovalStatus, type ListApprovalsResponse, type RunApproval } from '@/gen/rustmation/v1/run_pb'
+import { ApprovalDecision, ApprovalStatus, type ListApprovalsResponse, type RunApproval } from '@/gen/wormation/v1/run_pb'
 import { useAuthStore } from '@/stores/auth'
 
 type Inbox = { kind: 'loading' }

@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 
 import { systemClient } from '@/api/client'
-import { GetSystemStatusResponseSchema } from '@/gen/rustmation/v1/system_pb'
+import { GetSystemStatusResponseSchema } from '@/gen/wormation/v1/system_pb'
 
 import SystemView from './SystemView.vue'
 
@@ -25,7 +25,7 @@ it('explains which worker credential checks need attention', async () => {
   const view = mount(SystemView, { global: { stubs: { RouterLink: true } } })
   await flushPromises()
   expect(view.text()).toContain('1 online worker has no credential private key')
-  expect(view.text()).toContain('RUSTMATION_CREDENTIALS_PRIVATE_KEY_FILE')
+  expect(view.text()).toContain('WORMATION_CREDENTIALS_PRIVATE_KEY_FILE')
   expect(view.text()).toContain('2 online workers have a mismatched credential key')
   expect(view.text()).toContain('1 online worker hasn’t reported credential key status')
   expect(view.text()).not.toContain('All online workers report a credential key')

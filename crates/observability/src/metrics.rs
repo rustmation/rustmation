@@ -12,7 +12,7 @@ use sqlx::PgPool;
 
 static RUNS: LazyLock<IntCounterVec> = LazyLock::new(|| {
     register_int_counter_vec!(
-        "rustmation_runs_total",
+        "wormation_runs_total",
         "Terminal run transitions",
         &["status"]
     )
@@ -20,7 +20,7 @@ static RUNS: LazyLock<IntCounterVec> = LazyLock::new(|| {
 });
 static RUN_DURATION: LazyLock<Histogram> = LazyLock::new(|| {
     register_histogram!(
-        "rustmation_run_duration_seconds",
+        "wormation_run_duration_seconds",
         "Run creation to terminal state, including waits",
         exponential_buckets(0.001, 2.0, 20).unwrap()
     )
@@ -28,7 +28,7 @@ static RUN_DURATION: LazyLock<Histogram> = LazyLock::new(|| {
 });
 static QUEUE_WAIT: LazyLock<Histogram> = LazyLock::new(|| {
     register_histogram!(
-        "rustmation_queue_wait_seconds",
+        "wormation_queue_wait_seconds",
         "Time between becoming eligible and being claimed, per attempt",
         exponential_buckets(0.001, 2.0, 20).unwrap()
     )
@@ -36,7 +36,7 @@ static QUEUE_WAIT: LazyLock<Histogram> = LazyLock::new(|| {
 });
 static NODE_DURATION: LazyLock<HistogramVec> = LazyLock::new(|| {
     register_histogram_vec!(
-        "rustmation_node_duration_seconds",
+        "wormation_node_duration_seconds",
         "Node execution attempt including input and output IO",
         &["type"],
         exponential_buckets(0.001, 2.0, 17).unwrap()
@@ -45,7 +45,7 @@ static NODE_DURATION: LazyLock<HistogramVec> = LazyLock::new(|| {
 });
 static NODE_BYTES: LazyLock<Histogram> = LazyLock::new(|| {
     register_histogram!(
-        "rustmation_node_output_bytes",
+        "wormation_node_output_bytes",
         "Serialized bytes persisted per successful node attempt",
         exponential_buckets(16.0, 4.0, 12).unwrap()
     )
@@ -53,14 +53,14 @@ static NODE_BYTES: LazyLock<Histogram> = LazyLock::new(|| {
 });
 static ACTIVE: LazyLock<IntGauge> = LazyLock::new(|| {
     register_int_gauge!(
-        "rustmation_worker_active_runs",
+        "wormation_worker_active_runs",
         "Run attempts occupying worker slots"
     )
     .unwrap()
 });
 static AI_TOKENS: LazyLock<IntCounterVec> = LazyLock::new(|| {
     register_int_counter_vec!(
-        "rustmation_ai_tokens_total",
+        "wormation_ai_tokens_total",
         "Model token usage reported by providers",
         &["direction"]
     )
@@ -128,13 +128,13 @@ pub fn render(pool: &PgPool, queue_depth: Option<i64>, worker: bool) -> Response
     ] {
         let _ = writeln!(
             body,
-            "# TYPE rustmation_db_pool_{name} gauge\nrustmation_db_pool_{name} {value}"
+            "# TYPE wormation_db_pool_{name} gauge\nwormation_db_pool_{name} {value}"
         );
     }
     if let Some(depth) = queue_depth {
         let _ = writeln!(
             body,
-            "# TYPE rustmation_queue_depth gauge\nrustmation_queue_depth {depth}"
+            "# TYPE wormation_queue_depth gauge\nwormation_queue_depth {depth}"
         );
     }
     (

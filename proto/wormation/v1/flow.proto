@@ -1,0 +1,595 @@
+syntax = "proto3";
+
+package wormation.v1;
+
+// Flow management for the Admin UI. Tenant is taken from the caller's
+// identity, never from the request body.
+service FlowService {
+  rpc ListFlows(ListFlowsRequest) returns (ListFlowsResponse);
+  rpc ListPublishedFleet(ListPublishedFleetRequest) returns (ListPublishedFleetResponse);
+  rpc GetFlowListViews(GetFlowListViewsRequest) returns (GetFlowListViewsResponse);
+  rpc RememberFlowListView(RememberFlowListViewRequest) returns (RememberFlowListViewResponse);
+  rpc CreateFlowListView(CreateFlowListViewRequest) returns (CreateFlowListViewResponse);
+  rpc UpdateFlowListView(UpdateFlowListViewRequest) returns (UpdateFlowListViewResponse);
+  rpc DeleteFlowListView(DeleteFlowListViewRequest) returns (DeleteFlowListViewResponse);
+  rpc ListFlowFolders(ListFlowFoldersRequest) returns (ListFlowFoldersResponse);
+  rpc SaveFlowFolder(SaveFlowFolderRequest) returns (SaveFlowFolderResponse);
+  rpc DeleteFlowFolder(DeleteFlowFolderRequest) returns (DeleteFlowFolderResponse);
+  rpc MoveFlow(MoveFlowRequest) returns (MoveFlowResponse);
+  rpc UpdateFlowTags(UpdateFlowTagsRequest) returns (UpdateFlowTagsResponse);
+  rpc ListFlowSubflows(ListFlowSubflowsRequest) returns (ListFlowSubflowsResponse);
+  rpc GetFlow(GetFlowRequest) returns (GetFlowResponse);
+  // Creates an empty flow that already contains a Start node.
+  rpc CreateFlow(CreateFlowRequest) returns (CreateFlowResponse);
+  rpc SaveFlow(SaveFlowRequest) returns (SaveFlowResponse);
+  rpc DeleteFlow(DeleteFlowRequest) returns (DeleteFlowResponse);
+  rpc ListNodeTypes(ListNodeTypesRequest) returns (ListNodeTypesResponse);
+  rpc InspectNodePorts(InspectNodePortsRequest) returns (InspectNodePortsResponse);
+  rpc RotateLegacyWebhookSecret(RotateLegacyWebhookSecretRequest) returns (RotateLegacyWebhookSecretResponse);
+  rpc GetFlowTriggers(GetFlowTriggersRequest) returns (GetFlowTriggersResponse);
+  rpc ListenForWebhook(ListenForWebhookRequest) returns (ListenForWebhookResponse);
+  rpc GetWebhookListener(GetWebhookListenerRequest) returns (GetWebhookListenerResponse);
+  rpc CancelWebhookListener(CancelWebhookListenerRequest) returns (CancelWebhookListenerResponse);
+  rpc ListExpressionFunctions(ListExpressionFunctionsRequest) returns (ListExpressionFunctionsResponse);
+  rpc PreviewExpression(PreviewExpressionRequest) returns (PreviewExpressionResponse);
+}
+
+message ListPublishedFleetRequest {
+  string after_flow_id = 1;
+  uint32 limit = 2;
+  // Select a single published flow to page its inventory facts.
+  string flow_id = 3;
+  uint32 detail_offset = 4;
+}
+
+message ListPublishedFleetResponse {
+  repeated PublishedFleetEntry flows = 1;
+  string next_after_flow_id = 2;
+}
+
+message PublishedFleetEntry {
+  string id = 1;
+  string name = 2;
+  bool active = 3;
+  int64 version = 4;
+  PublishedFleetRun last_run = 5;
+  string last_retained_activity = 6;
+  bool recent_activity = 7;
+  uint32 trigger_issues = 8;
+  uint32 dependency_issues = 9;
+  repeated PublishedFleetFact facts = 10;
+  optional uint32 next_detail_offset = 11;
+}
+
+message PublishedFleetRun {
+  string id = 1;
+  string status = 2;
+  string created_at = 3;
+  int64 version = 4;
+}
+
+message PublishedFleetFact {
+  oneof detail {
+    PublishedFleetTrigger trigger = 1;
+    PublishedFleetDependency dependency = 2;
+    PublishedFleetModel model = 3;
+    PublishedFleetNodeType node_type = 4;
+  }
+}
+
+message PublishedFleetTrigger {
+  string node_id = 1;
+  string node_type = 2;
+  PublishedTriggerStatus status = 3;
+  string last_attempt_at = 4;
+  string last_success_at = 5;
+  string next_at = 6;
+}
+
+enum PublishedTriggerStatus {
+  PUBLISHED_TRIGGER_STATUS_UNSPECIFIED = 0;
+  PUBLISHED_TRIGGER_STATUS_READY = 1;
+  PUBLISHED_TRIGGER_STATUS_ON_DEMAND = 2;
+  PUBLISHED_TRIGGER_STATUS_INACTIVE = 3;
+  PUBLISHED_TRIGGER_STATUS_UNREGISTERED = 4;
+  PUBLISHED_TRIGGER_STATUS_AWAITING_POLL = 5;
+  PUBLISHED_TRIGGER_STATUS_POLLING = 6;
+  PUBLISHED_TRIGGER_STATUS_OVERDUE = 7;
+  PUBLISHED_TRIGGER_STATUS_FAILED = 8;
+}
+
+message PublishedFleetDependency {
+  PublishedDependencyRelation relation = 1;
+  string node_id = 2;
+  string target_id = 3;
+  string target_name = 4;
+  PublishedDependencyStatus status = 5;
+}
+
+enum PublishedDependencyRelation {
+  PUBLISHED_DEPENDENCY_RELATION_UNSPECIFIED = 0;
+  PUBLISHED_DEPENDENCY_RELATION_EXECUTE_FLOW = 1;
+  PUBLISHED_DEPENDENCY_RELATION_AGENT_TOOL = 2;
+  PUBLISHED_DEPENDENCY_RELATION_ERROR_FLOW = 3;
+}
+
+enum PublishedDependencyStatus {
+  PUBLISHED_DEPENDENCY_STATUS_UNSPECIFIED = 0;
+  PUBLISHED_DEPENDENCY_STATUS_READY = 1;
+  PUBLISHED_DEPENDENCY_STATUS_DYNAMIC = 2;
+  PUBLISHED_DEPENDENCY_STATUS_INVALID = 3;
+  PUBLISHED_DEPENDENCY_STATUS_MISSING = 4;
+  PUBLISHED_DEPENDENCY_STATUS_UNPUBLISHED = 5;
+  PUBLISHED_DEPENDENCY_STATUS_INACTIVE = 6;
+  PUBLISHED_DEPENDENCY_STATUS_MISSING_TRIGGER = 7;
+}
+
+message PublishedFleetModel {
+  string node_id = 1;
+  string node_type = 2;
+  // Empty when the model is selected by the credential or provider.
+  string model = 3;
+}
+
+message PublishedFleetNodeType {
+  string node_type = 1;
+  uint32 count = 2;
+  bool integration = 3;
+}
+
+message InspectNodePortsRequest {
+  string type = 1;
+  string config_json = 2;
+}
+
+message InspectNodePortsResponse {
+  repeated string outputs = 1;
+  repeated string inputs = 2;
+}
+
+message ListExpressionFunctionsRequest {}
+
+message ListExpressionFunctionsResponse {
+  repeated ExpressionFunction functions = 1;
+}
+
+message ExpressionFunction {
+  string name = 1;
+  string signature = 2;
+  string description = 3;
+  string group = 4;
+}
+
+message PreviewExpressionRequest {
+  // Empty evaluates against an empty input item.
+  string run_id = 1;
+  string node_id = 2;
+  // An expression, or a template containing one or more expressions.
+  string expression = 3;
+  // Used when no run is selected. Empty selects the default environment.
+  string environment = 4;
+}
+
+message PreviewExpressionResponse {
+  string result_json = 1;
+}
+
+message ListenForWebhookRequest {
+  string flow_id = 1;
+  string node_id = 2;
+  Flow draft = 3;
+}
+
+message ListenForWebhookResponse {
+  string listener_id = 1;
+  // Relative URL with a single-use token.
+  string path = 2;
+}
+
+message GetWebhookListenerRequest {
+  string listener_id = 1;
+}
+
+message GetWebhookListenerResponse {
+  // Empty while waiting; expired listeners return NOT_FOUND.
+  string run_id = 1;
+}
+
+message CancelWebhookListenerRequest {
+  string listener_id = 1;
+}
+
+message CancelWebhookListenerResponse {}
+
+message RotateLegacyWebhookSecretRequest {
+  string flow_id = 1;
+}
+
+message RotateLegacyWebhookSecretResponse {
+  // Shown once. Supply as the `/hooks/{flow_id}` bearer token.
+  string secret = 1;
+}
+
+message GetFlowTriggersRequest {
+  string flow_id = 1;
+}
+
+message GetFlowTriggersResponse {
+  string tenant_slug = 1;
+  repeated TriggerRegistration registrations = 2;
+  bool active = 3;
+}
+
+message TriggerRegistration {
+  string node_id = 1;
+  string kind = 2;
+  string path = 3;
+  string next_fire_at = 4;
+  EventPollHealth poll_health = 5;
+}
+
+message EventPollHealth {
+  EventPollOutcome outcome = 1;
+  string last_attempt_at = 2;
+  string last_success_at = 3;
+  string next_poll_at = 4;
+  bool in_progress = 5;
+  bool overdue = 6;
+  bool previously_polled = 7;
+}
+
+enum EventPollOutcome {
+  EVENT_POLL_OUTCOME_UNSPECIFIED = 0;
+  EVENT_POLL_OUTCOME_NO_RUNS = 1;
+  EVENT_POLL_OUTCOME_RUNS_ENQUEUED = 2;
+  EVENT_POLL_OUTCOME_SOURCE_ERROR = 3;
+  EVENT_POLL_OUTCOME_TIMED_OUT = 4;
+}
+
+message Flow {
+  // Empty when creating a new flow.
+  string id = 1;
+  string name = 2;
+  bool enabled = 3;
+  repeated FlowNode nodes = 4;
+  repeated FlowEdge edges = 5;
+  // RFC 3339; output only.
+  string updated_at = 6;
+  // Most recent run; output only, set by ListFlows.
+  LastRun last_run = 7;
+  // When omitted on SaveFlow, preserve existing settings.
+  FlowSettings settings = 8;
+  // Output only. Whether this flow can receive failures from another flow.
+  bool has_error_trigger = 9;
+  // Output only. Whether this flow accepts an Execute Flow call.
+  bool has_subflow_trigger = 10;
+  // Output only. Zero published version means the flow has never been published.
+  int64 draft_version = 11;
+  int64 published_version = 12;
+  // Current folder, outside version history. Empty means unfiled.
+  string folder_id = 13;
+  repeated string folder_path = 14;
+  // Set for filtered directory reads.
+  uint32 subflow_count = 15;
+  FlowActivity activity = 16;
+}
+
+message FlowSettings {
+  // UNSPECIFIED uses the tenant default.
+  DataPolicy data_policy = 1;
+  string error_flow_id = 2;
+  uint32 timeout_ms = 3;
+  string folder = 4;
+  repeated string tags = 5;
+  // Zero means no per-flow concurrency limit.
+  uint32 max_concurrent_runs = 6;
+  // Empty selects the default environment.
+  string environment = 7;
+  // Allow independent nodes to overlap on workers with spare parallel node slots.
+  bool parallel_nodes = 8;
+}
+
+enum DataPolicy {
+  DATA_POLICY_UNSPECIFIED = 0;
+  DATA_POLICY_FULL = 1;
+  DATA_POLICY_ON_ERROR = 2;
+  DATA_POLICY_NONE = 3;
+}
+
+message LastRun {
+  string id = 1;
+  // queued | running | waiting | succeeded | failed | cancelled
+  string status = 2;
+  // RFC 3339
+  string at = 3;
+}
+
+message FlowNode {
+  string id = 1;
+  // Node type id, e.g. "core.set".
+  string type = 2;
+  // Node configuration as a JSON document.
+  string config_json = 3;
+  double x = 4;
+  double y = 5;
+  NodeSettings settings = 6;
+  string name = 7;
+  // Port name to an array of pinned items. Used only in editor runs.
+  string pin_data_json = 8;
+  // Skip execution and forward incoming items unchanged.
+  bool disabled = 9;
+}
+
+message NodeSettings {
+  RetrySettings retry = 1;
+  uint32 timeout_ms = 2;
+  OnError on_error = 3;
+  // Emit one empty object on main when the node succeeds without output items.
+  bool emit_empty_success = 4;
+}
+
+message RetrySettings {
+  uint32 max_attempts = 1;
+  Backoff backoff = 2;
+  uint32 delay_ms = 3;
+  uint32 max_delay_ms = 4;
+}
+
+enum Backoff {
+  BACKOFF_UNSPECIFIED = 0;
+  BACKOFF_FIXED = 1;
+  BACKOFF_EXPONENTIAL = 2;
+}
+
+enum OnError {
+  ON_ERROR_UNSPECIFIED = 0;
+  ON_ERROR_STOP = 1;
+  ON_ERROR_CONTINUE = 2;
+  ON_ERROR_ERROR_OUTPUT = 3;
+}
+
+message FlowEdge {
+  string from = 1;
+  string to = 2;
+  // Output port of `from`; empty = "main".
+  string from_port = 3;
+  // Input port of `to`; empty = "main".
+  string to_port = 4;
+}
+
+message NodeType {
+  string type = 1;
+  string display_name = 2;
+  // Palette group, e.g. "Flow", "Data", "Network".
+  string category = 3;
+  string description = 4;
+  // Lucide icon name (kebab-case), e.g. "globe", or a Wormation brand glyph as
+  // "brand:<name>", e.g. "brand:redis"; see admin-ui/src/lib/icons.ts.
+  string icon = 5;
+  repeated string inputs = 6;
+  // Static output ports; see dynamic_outputs.
+  repeated string outputs = 7;
+  // Output ports derive from the config (Switch: one per rule, "fallback").
+  bool dynamic_outputs = 8;
+  bool trigger = 9;
+  // Config form description: {"fields": [{name, label, type, ...}]}.
+  string config_schema_json = 10;
+  repeated NodeCredentialField credentials = 11;
+}
+
+message NodeCredentialField {
+  string field = 1;
+  repeated string types = 2;
+  bool required = 3;
+}
+
+enum FlowVersionView {
+  FLOW_VERSION_VIEW_UNSPECIFIED = 0;
+  FLOW_VERSION_VIEW_DRAFT = 1;
+  FLOW_VERSION_VIEW_PUBLISHED = 2;
+}
+
+enum SubflowRole {
+  SUBFLOW_ROLE_UNSPECIFIED = 0;
+  SUBFLOW_ROLE_CALLER = 1;
+  SUBFLOW_ROLE_CALLABLE = 2;
+}
+
+enum FlowActivityFilter {
+  FLOW_ACTIVITY_FILTER_UNSPECIFIED = 0;
+  FLOW_ACTIVITY_FILTER_NEVER = 1;
+  FLOW_ACTIVITY_FILTER_IDLE = 2;
+}
+
+message FlowDirectoryFilters {
+  string search = 1;
+  string folder_id = 2;
+  bool include_subfolders = 3;
+  bool unfiled = 4;
+  optional bool active = 5;
+  repeated string tags = 6;
+  bool untagged = 7;
+  SubflowRole subflow_role = 8;
+  FlowVersionView version = 9;
+  FlowActivityFilter activity = 10;
+  uint32 idle_days = 11;
+  bool production_only = 12;
+  // Requires execution-read permission.
+  bool include_activity = 13;
+}
+
+message FlowActivity {
+  string last_started_at = 1;
+  string observed_since = 2;
+  bool history_complete = 3;
+  bool in_flight = 4;
+}
+
+message ListFlowsRequest {
+  FlowDirectoryFilters filters = 1;
+}
+
+message ListFlowsResponse {
+  repeated Flow flows = 1;
+}
+
+message FlowListState {
+  bool flat = 1;
+  FlowDirectoryFilters filters = 2;
+}
+
+message SavedFlowListView {
+  string id = 1;
+  string name = 2;
+  FlowListState state = 3;
+}
+
+message GetFlowListViewsRequest {}
+message GetFlowListViewsResponse {
+  FlowListState last = 1;
+  repeated SavedFlowListView views = 2;
+}
+
+message RememberFlowListViewRequest {
+  FlowListState state = 1;
+}
+message RememberFlowListViewResponse {}
+
+message CreateFlowListViewRequest {
+  string name = 1;
+  FlowListState state = 2;
+}
+message CreateFlowListViewResponse {
+  SavedFlowListView view = 1;
+}
+
+message UpdateFlowListViewRequest {
+  string id = 1;
+  FlowListState state = 2;
+  // The saved state the caller reviewed before confirming the overwrite.
+  FlowListState expected_state = 3;
+}
+
+message UpdateFlowListViewResponse {
+  SavedFlowListView view = 1;
+}
+
+message DeleteFlowListViewRequest {
+  string id = 1;
+}
+message DeleteFlowListViewResponse {}
+
+message FlowFolder {
+  string id = 1;
+  string parent_id = 2;
+  string name = 3;
+  repeated string path = 4;
+  bool has_contents = 5;
+}
+
+message ListFlowFoldersRequest {}
+message ListFlowFoldersResponse {
+  repeated FlowFolder folders = 1;
+  repeated string tags = 2;
+}
+
+message SaveFlowFolderRequest {
+  // Empty to create.
+  string id = 1;
+  string parent_id = 2;
+  string name = 3;
+  // When moving an existing folder, preserve its current name.
+  bool keep_name = 4;
+}
+message SaveFlowFolderResponse {
+  FlowFolder folder = 1;
+}
+
+message DeleteFlowFolderRequest {
+  string id = 1;
+}
+message DeleteFlowFolderResponse {}
+
+message MoveFlowRequest {
+  string id = 1;
+  // Empty to move to Unfiled.
+  string folder_id = 2;
+}
+message MoveFlowResponse {}
+
+message UpdateFlowTagsRequest {
+  string id = 1;
+  repeated string tags = 2;
+  int64 expected_draft_version = 3;
+}
+message UpdateFlowTagsResponse {}
+
+enum SubflowTargetStatus {
+  SUBFLOW_TARGET_STATUS_UNSPECIFIED = 0;
+  SUBFLOW_TARGET_STATUS_AVAILABLE = 1;
+  SUBFLOW_TARGET_STATUS_UNAVAILABLE = 2;
+  SUBFLOW_TARGET_STATUS_UNPUBLISHED = 3;
+  SUBFLOW_TARGET_STATUS_MISSING_TRIGGER = 4;
+}
+
+message FlowSubflow {
+  // Empty for targets that cannot be found in the tenant.
+  string id = 1;
+  string name = 2;
+  repeated string folder_path = 3;
+  SubflowTargetStatus status = 4;
+  uint32 call_sites = 5;
+  uint32 subflow_count = 6;
+}
+
+message ListFlowSubflowsRequest {
+  string id = 1;
+  FlowVersionView version = 2;
+  uint32 offset = 3;
+  uint32 limit = 4;
+}
+message ListFlowSubflowsResponse {
+  repeated FlowSubflow subflows = 1;
+  optional uint32 next_offset = 2;
+}
+
+message GetFlowRequest {
+  string id = 1;
+}
+
+message GetFlowResponse {
+  Flow flow = 1;
+}
+
+message CreateFlowRequest {
+  string name = 1;
+  string folder_id = 2;
+}
+
+message CreateFlowResponse {
+  Flow flow = 1;
+}
+
+message SaveFlowRequest {
+  Flow flow = 1;
+  string message = 2;
+  int64 expected_draft_version = 3;
+  // Destination for a new flow. Present but empty explicitly selects Unfiled.
+  optional string folder_id = 4;
+}
+
+message SaveFlowResponse {
+  Flow flow = 1;
+}
+
+message DeleteFlowRequest {
+  string id = 1;
+}
+
+message DeleteFlowResponse {}
+
+message ListNodeTypesRequest {}
+
+message ListNodeTypesResponse {
+  repeated NodeType types = 1;
+}

@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use futures_util::{StreamExt, TryStreamExt};
-use rustmation_db::{PgPool, Uuid, binary};
-use rustmation_nodes::binary::{BinaryReference, BinaryStore, ByteStream};
+use wormation_db::{PgPool, Uuid, binary};
+use wormation_nodes::binary::{BinaryReference, BinaryStore, ByteStream};
 
 #[derive(Debug)]
 pub struct PostgresBinaryStore(pub PgPool);

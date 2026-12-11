@@ -1,5 +1,5 @@
 [package]
-name = "rustmation-nodes"
+name = "wormation-nodes"
 description = "Node trait, registry and built-in node implementations"
 version.workspace = true
 edition.workspace = true
@@ -7,11 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rustmation-engine.workspace = true
-rustmation-credentials.workspace = true
-rustmation-triggers.workspace = true
-rustmation-expr.workspace = true
-rustmation-ai.workspace = true
+wormation-engine.workspace = true
+wormation-credentials.workspace = true
+wormation-triggers.workspace = true
+wormation-expr.workspace = true
+wormation-ai.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true

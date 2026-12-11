@@ -19,8 +19,8 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { AssistantPurpose } from '@/gen/rustmation/v1/assistant_pb'
-import { type Flow, type FlowFolder, FlowSchema, FlowSettingsSchema, type NodeSettings } from '@/gen/rustmation/v1/flow_pb'
+import { AssistantPurpose } from '@/gen/wormation/v1/assistant_pb'
+import { type Flow, type FlowFolder, FlowSchema, FlowSettingsSchema, type NodeSettings } from '@/gen/wormation/v1/flow_pb'
 import { setPageTitle } from '@/lib/pageTitle'
 import { useFlowStore } from '@/stores/flows'
 import { useAuthStore } from '@/stores/auth'
@@ -443,7 +443,7 @@ async function pasteSelection() {
     if (text.length > 2 * 1024 * 1024) throw new Error('Clipboard graph exceeds 2 MiB')
     appendGraph(fromJsonString(FlowSchema, text))
   } catch (error) {
-    toast.error('Could not paste a Rustmation node selection', { description: error instanceof Error ? error.message : undefined })
+    toast.error('Could not paste a Wormation node selection', { description: error instanceof Error ? error.message : undefined })
   }
 }
 
@@ -1589,7 +1589,7 @@ watch(() => route.query.run, (id) => {
               @remove="removeConnection(edge.id)"
             />
           </template>
-          <template #node-rustmation="node">
+          <template #node-wormation="node">
             <FlowNode v-bind="node">
               <template #actions>
                 <NodeActions

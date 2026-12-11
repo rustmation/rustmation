@@ -1,5 +1,5 @@
 [package]
-name = "rustmation-triggers"
+name = "wormation-triggers"
 description = "Webhook and cron trigger configuration and scheduling"
 version.workspace = true
 edition.workspace = true
@@ -10,7 +10,7 @@ publish.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
 cron.workspace = true
-rustmation-engine.workspace = true
+wormation-engine.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

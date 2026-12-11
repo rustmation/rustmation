@@ -1,6 +1,6 @@
-use rustmation_credentials::Resolved;
-use rustmation_db::credential_jobs::{DatabaseCatalogPage, DatabaseCatalogRequest};
 use sqlx::AssertSqlSafe;
+use wormation_credentials::Resolved;
+use wormation_db::credential_jobs::{DatabaseCatalogPage, DatabaseCatalogRequest};
 
 use super::{Database, DbConnection, DbTransaction, db_error};
 

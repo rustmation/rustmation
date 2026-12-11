@@ -4,7 +4,7 @@ import { ref, watch } from 'vue'
 import JsonView from '@/components/JsonView.vue'
 import { errorMessage, runClient } from '@/api/client'
 import ItemPager from '@/components/ItemPager.vue'
-import type { AgentStep } from '@/gen/rustmation/v1/run_pb'
+import type { AgentStep } from '@/gen/wormation/v1/run_pb'
 import { formatTime } from './runview'
 
 const props = defineProps<{ runId: string; nodeId: string; version: string }>()

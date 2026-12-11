@@ -1,10 +1,10 @@
-use rustmation_credentials::Address;
-use rustmation_db::{
+use wormation_credentials::Address;
+use wormation_db::{
     PgPool, Uuid,
     credential_jobs::{self, DatabaseCatalogStatus, valid_database_identifier},
 };
 
-pub use rustmation_db::credential_jobs::DatabaseCatalogRequest as Request;
+pub use wormation_db::credential_jobs::DatabaseCatalogRequest as Request;
 
 use crate::{Error, Result};
 

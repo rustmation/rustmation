@@ -3,7 +3,7 @@ import { Search } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot } from 'reka-ui'
 import { computed, nextTick, ref, watch } from 'vue'
 
-import type { NodeType } from '@/gen/rustmation/v1/flow_pb'
+import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 
 import NodeTypeItem from './NodeTypeItem.vue'
 import { type MatchRange, type PortNeed, canProvide, groupByCategory, searchNodeTypes } from './nodeSearch'

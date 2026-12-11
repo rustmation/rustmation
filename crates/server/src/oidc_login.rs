@@ -7,35 +7,35 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
-use rustmation_auth::{
+use serde::Deserialize;
+use serde_json::{Value, json};
+use url::Url;
+use wormation_auth::{
     Role, new_token,
     oidc::{Config, Provider},
     token_hash,
 };
-use rustmation_db::{PgPool, oidc, users};
-use serde::Deserialize;
-use serde_json::{Value, json};
-use url::Url;
+use wormation_db::{PgPool, oidc, users};
 
 use crate::{AppState, auth};
 
 const STATE_COOKIE: &str = "__Host-rustmation-oidc";
 
 pub async fn configured(pool: &PgPool, public_url: Option<&Url>) -> Result<Option<Arc<Provider>>> {
-    let Ok(issuer) = std::env::var("RUSTMATION_OIDC_ISSUER") else {
+    let Ok(issuer) = std::env::var("WORMATION_OIDC_ISSUER") else {
         return Ok(None);
     };
     if issuer.is_empty() {
         return Ok(None);
     }
     let callback = public_url
-        .context("OIDC needs RUSTMATION_PUBLIC_BASE_URL")?
+        .context("OIDC needs WORMATION_PUBLIC_BASE_URL")?
         .join("/auth/oidc/callback")?;
-    let slug = std::env::var("RUSTMATION_OIDC_TENANT").unwrap_or_else(|_| "default".into());
+    let slug = std::env::var("WORMATION_OIDC_TENANT").unwrap_or_else(|_| "default".into());
     let tenant = users::tenant_by_slug(pool, &slug)
         .await?
         .context("OIDC tenant does not exist")?;
-    let groups = std::env::var("RUSTMATION_OIDC_GROUP_ROLES").unwrap_or_else(|_| "{}".into());
+    let groups = std::env::var("WORMATION_OIDC_GROUP_ROLES").unwrap_or_else(|_| "{}".into());
     let groups: BTreeMap<String, String> =
         serde_json::from_str(&groups).context("OIDC group roles must be a JSON object")?;
     let group_roles = groups
@@ -47,14 +47,14 @@ pub async fn configured(pool: &PgPool, public_url: Option<&Url>) -> Result<Optio
         issuer,
         callback,
         group_roles,
-        label: std::env::var("RUSTMATION_OIDC_LABEL").unwrap_or_else(|_| "Single sign-on".into()),
-        client_id: std::env::var("RUSTMATION_OIDC_CLIENT_ID").context("OIDC client ID required")?,
-        client_secret: std::env::var("RUSTMATION_OIDC_CLIENT_SECRET")
+        label: std::env::var("WORMATION_OIDC_LABEL").unwrap_or_else(|_| "Single sign-on".into()),
+        client_id: std::env::var("WORMATION_OIDC_CLIENT_ID").context("OIDC client ID required")?,
+        client_secret: std::env::var("WORMATION_OIDC_CLIENT_SECRET")
             .ok()
             .filter(|value| !value.is_empty()),
-        group_claim: std::env::var("RUSTMATION_OIDC_GROUP_CLAIM")
+        group_claim: std::env::var("WORMATION_OIDC_GROUP_CLAIM")
             .unwrap_or_else(|_| "groups".into()),
-        scopes: std::env::var("RUSTMATION_OIDC_SCOPES")
+        scopes: std::env::var("WORMATION_OIDC_SCOPES")
             .unwrap_or_else(|_| "profile email".into())
             .split_whitespace()
             .map(str::to_owned)
@@ -155,7 +155,7 @@ pub async fn callback(
     .await
     .map_err(internal)?
     .ok_or(StatusCode::CONFLICT)?;
-    let session = rustmation_auth::open_session(&state.pool, user, provider.tenant, true, false)
+    let session = wormation_auth::open_session(&state.pool, user, provider.tenant, true, false)
         .await
         .map_err(internal)?
         .ok_or(StatusCode::UNAUTHORIZED)?;

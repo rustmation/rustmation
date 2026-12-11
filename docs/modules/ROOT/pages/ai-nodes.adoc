@@ -5,7 +5,7 @@ credential. The node references the credential by ID; the worker opens the encry
 Optionally set a default model on the credential. A model selected or entered on the node
 overrides that default. *Find models* requests the provider's model catalogue for the node.
 If the catalogue is unavailable or omits your model, enter its exact ID manually.
-For Ollama, enter the URL as the worker can reach it, for example `http://ollama:11434`; Rustmation uses its `/v1` API.
+For Ollama, enter the URL as the worker can reach it, for example `http://ollama:11434`; Wormation uses its `/v1` API.
 
 For Opper AI, enter the Opper project API key and a model ID such as `openai/gpt-5-mini`.
 Deployed Opper routes can be selected by their `dynamic/<name>` ID. For OpenRouter, enter an
@@ -33,7 +33,7 @@ For AI Agent tools, choose a model and upstream route that support function call
 == Vector Store
 
 Install the free pgvector extension on the PostgreSQL server and enable it in the application
-database (`CREATE EXTENSION vector;`). Set `RUSTMATION_ENABLE_VECTOR_STORE=true` on both the
+database (`CREATE EXTENSION vector;`). Set `WORMATION_ENABLE_VECTOR_STORE=true` on both the
 API server and worker. Use a collection name, a consistent embedding model for that collection,
 and optionally a JSON object metadata filter. Search returns IDs, metadata,
 cosine distances, and one-based ranks, with up to 50 matches per query.
@@ -127,7 +127,7 @@ calls send an idempotency key; use a service that honors it for write operations
 Select the agent node in an execution and open *Trace* for its paged messages, tool calls, and
 usage. Trace data follows the execution's retention policy. Node metadata and the run total
 show provider input and output tokens. Optional credential price fields give an estimated USD
-cost for those tokens. The `rustmation_ai_tokens_total` metric counts provider-reported usage.
+cost for those tokens. The `wormation_ai_tokens_total` metric counts provider-reported usage.
 
 A nonempty session key enables a separate bounded history of ten exchanges for that tenant,
 flow, node, and key. Use separate session keys for unrelated conversations. By default the AI

@@ -59,7 +59,7 @@ pub enum DbError {
     #[error("invalid flow definition: {0}")]
     InvalidDefinition(#[from] serde_json::Error),
     #[error(transparent)]
-    Credential(#[from] rustmation_credentials::Error),
+    Credential(#[from] wormation_credentials::Error),
     #[error("flow refers to an unavailable or incompatible credential")]
     InvalidCredentialReference,
     #[error("select another flow in this tenant with an Error Trigger")]
@@ -77,7 +77,7 @@ pub enum DbError {
     #[error("a vector ID belongs to another document or a standalone vector")]
     VectorIdConflict,
     #[error(transparent)]
-    Trigger(#[from] rustmation_triggers::Error),
+    Trigger(#[from] wormation_triggers::Error),
 }
 
 impl DbError {

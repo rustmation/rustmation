@@ -5,11 +5,11 @@ use axum::{
     http::{StatusCode, header},
     response::IntoResponse,
 };
-use rustmation_credentials::SecretFields;
-use rustmation_db::credential_jobs;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use url::Url;
+use wormation_credentials::SecretFields;
+use wormation_db::credential_jobs;
 
 use crate::AppState;
 
@@ -22,7 +22,7 @@ pub fn redirect_url(base: &str) -> anyhow::Result<Url> {
             && url.password().is_none()
             && url.query().is_none()
             && url.fragment().is_none(),
-        "RUSTMATION_PUBLIC_BASE_URL must be an HTTP(S) URL without user information, query, or fragment",
+        "WORMATION_PUBLIC_BASE_URL must be an HTTP(S) URL without user information, query, or fragment",
     );
     Ok(url.join("/oauth/callback")?)
 }
@@ -40,9 +40,9 @@ pub async fn callback(
 ) -> impl IntoResponse {
     let status = submit(state, input).await;
     let message = if status == StatusCode::ACCEPTED {
-        "Authorization received. You can close this tab and return to Rustmation."
+        "Authorization received. You can close this tab and return to Wormation."
     } else {
-        "This authorization could not be accepted. Return to Rustmation and start again."
+        "This authorization could not be accepted. Return to Wormation and start again."
     };
     (
         status,

@@ -27,10 +27,10 @@ dev:
     command -v curl >/dev/null || { echo "just dev requires curl" >&2; exit 1; }
     just dev-deps
     trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
-    cargo run -p rustmation-server &
+    cargo run -p wormation-server &
     server_pid=$!
 
-    listen="${RUSTMATION_LISTEN:-0.0.0.0:8080}"
+    listen="${WORMATION_LISTEN:-0.0.0.0:8080}"
     case "$listen" in
       0.0.0.0:*) listen="127.0.0.1:${listen##*:}" ;;
       \[::\]:*) listen="[::1]:${listen##*:}" ;;
@@ -38,34 +38,34 @@ dev:
     until curl --fail --silent --max-time 1 --noproxy '*' "http://$listen/healthz" >/dev/null; do
       if ! kill -0 "$server_pid" 2>/dev/null; then
         wait "$server_pid"
-        echo "Rustmation server exited before becoming ready" >&2
+        echo "Wormation server exited before becoming ready" >&2
         exit 1
       fi
       sleep 0.25
     done
 
-    cargo run -p rustmation-worker &
+    cargo run -p wormation-worker &
     pnpm -C admin-ui dev &
     wait
 
 # Run the server (applies migrations on start)
 server *args:
-    cargo run -p rustmation-server -- {{args}}
+    cargo run -p wormation-server -- {{args}}
 
 # Run a worker
 worker *args:
-    cargo run -p rustmation-worker -- {{args}}
+    cargo run -p wormation-worker -- {{args}}
 
-# Build the Rust example component for RUSTMATION_PLUGIN_DIR=target/plugins
+# Build the Rust example component for WORMATION_PLUGIN_DIR=target/plugins
 plugin-example:
-    cargo build --locked -p rustmation-hello-plugin --target wasm32-unknown-unknown --release --target-dir target
+    cargo build --locked -p wormation-hello-plugin --target wasm32-unknown-unknown --release --target-dir target
     mkdir -p target/plugins
-    wasm-tools component new target/wasm32-unknown-unknown/release/rustmation_hello_plugin.wasm -o target/plugins/hello.wasm
+    wasm-tools component new target/wasm32-unknown-unknown/release/wormation_hello_plugin.wasm -o target/plugins/hello.wasm
 
-# Build the Code node component for RUSTMATION_CODE_COMPONENT=target/code.wasm
+# Build the Code node component for WORMATION_CODE_COMPONENT=target/code.wasm
 plugin-code:
-    cargo build --locked -p rustmation-code-plugin --target wasm32-wasip2 --release --target-dir target
-    cp target/wasm32-wasip2/release/rustmation_code_plugin.wasm target/code.wasm
+    cargo build --locked -p wormation-code-plugin --target wasm32-wasip2 --release --target-dir target
+    cp target/wasm32-wasip2/release/wormation_code_plugin.wasm target/code.wasm
 
 # Copy a plugin template (javascript or python) to a new directory
 plugin-new language destination:
@@ -86,7 +86,7 @@ ui:
 # List the URLs of the local services
 dev-urls:
     #!/usr/bin/env bash
-    api="${RUSTMATION_LISTEN:-0.0.0.0:8080}"; api="http://localhost:${api##*:}"
+    api="${WORMATION_LISTEN:-0.0.0.0:8080}"; api="http://localhost:${api##*:}"
     echo "Dev (just server / just worker / just ui):"
     echo "  Admin UI         http://localhost:5173"
     echo "  API (gRPC-Web)   $api"
@@ -94,7 +94,7 @@ dev-urls:
     echo "  Webhook trigger  POST $api/hooks/<flow_id>"
     echo "  Server metrics   $api/metrics"
     echo "  Jaeger (opt-in)  http://localhost:16686"
-    echo "  Postgres         ${DATABASE_URL:-postgres://rustmation:rustmation@localhost:5432/rustmation}"
+    echo "  Postgres         ${DATABASE_URL:-postgres://wormation:wormation@localhost:5432/wormation}"
     echo
     echo "Docker stack (just stack):"
     echo "  Admin UI         http://localhost:8000"
@@ -118,20 +118,20 @@ bench scenario="latency-small" *args:
 
 # Compare two benchmark JSON files
 bench-compare a b:
-    cargo run --locked --release -p rustmation-bench -- compare '{{a}}' '{{b}}'
+    cargo run --locked --release -p wormation-bench -- compare '{{a}}' '{{b}}'
 
 # Initialize a development credential key pair without overwriting existing keys
 credentials-keygen:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ -f .env ]] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?RUSTMATION_CREDENTIALS_' .env; then
+    if [[ -f .env ]] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?(WORMATION|RUSTMATION)_CREDENTIALS_' .env; then
       echo "Credential key settings already exist in .env" >&2
       exit 1
     fi
-    install -d -m 700 .rustmation
+    install -d -m 700 .wormation
     if [[ ! -f .env ]]; then cp .env.example .env; fi
-    public_key=$(cargo run --locked -p rustmation-worker -- credentials keygen --private-key-file .rustmation/credentials.key)
-    printf '\nRUSTMATION_CREDENTIALS_PUBLIC_KEY=%s\nRUSTMATION_CREDENTIALS_PRIVATE_KEY_FILE=.rustmation/credentials.key\n' "$public_key" >> .env
+    public_key=$(cargo run --locked -p wormation-worker -- credentials keygen --private-key-file .wormation/credentials.key)
+    printf '\nWORMATION_CREDENTIALS_PUBLIC_KEY=%s\nWORMATION_CREDENTIALS_PRIVATE_KEY_FILE=.wormation/credentials.key\n' "$public_key" >> .env
 
 # Run all tests (Postgres-backed tests are skipped; see test-db)
 test:
@@ -173,7 +173,7 @@ fmt:
 # Regenerate node icon assets: brand glyph components and the node icon manifest
 icons:
     pnpm -C admin-ui icons:brands
-    RUSTMATION_UPDATE_ICON_MANIFEST=1 cargo test -p rustmation-integrations --test node_icons
+    WORMATION_UPDATE_ICON_MANIFEST=1 cargo test -p wormation-integrations --test node_icons
 
 # Lint protos and regenerate the TypeScript client (Rust is generated by build.rs)
 proto:
@@ -193,7 +193,7 @@ migrate:
     sqlx migrate run --source crates/db/migrations
 
 # Build all docs versions into docs/build/site, previewing the unreleased docs by default
-docs start_page="next@rustmation::index.adoc":
+docs start_page="next@wormation::index.adoc":
     pnpm -C docs build --start-page '{{start_page}}'
 
 # CI docs build: create local main and release/* branches, then build

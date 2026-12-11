@@ -1,6 +1,6 @@
 [package]
-name = "rustmation-plugin-host"
-description = "Sandboxed WebAssembly component host for Rustmation nodes"
+name = "wormation-plugin-host"
+description = "Sandboxed WebAssembly component host for Wormation nodes"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,9 +15,9 @@ chrono.workspace = true
 ed25519-dalek.workspace = true
 hex.workspace = true
 reqwest.workspace = true
-rustmation-db.workspace = true
-rustmation-credentials.workspace = true
-rustmation-nodes.workspace = true
+wormation-db.workspace = true
+wormation-credentials.workspace = true
+wormation-nodes.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true

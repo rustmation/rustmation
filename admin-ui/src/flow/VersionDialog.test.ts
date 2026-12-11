@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, test, vi } from 'vitest'
 
 import { versionClient } from '@/api/client'
-import { CompareVersionsResponseSchema, ListVersionsResponseSchema } from '@/gen/rustmation/v1/version_pb'
+import { CompareVersionsResponseSchema, ListVersionsResponseSchema } from '@/gen/wormation/v1/version_pb'
 
 import VersionDialog from './VersionDialog.vue'
 

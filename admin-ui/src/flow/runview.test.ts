@@ -1,8 +1,8 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
-import { FlowNodeSchema } from '@/gen/rustmation/v1/flow_pb'
-import { RunStateSchema } from '@/gen/rustmation/v1/run_pb'
+import { FlowNodeSchema } from '@/gen/wormation/v1/flow_pb'
+import { RunStateSchema } from '@/gen/wormation/v1/run_pb'
 
 import { debugEntries, debugLogNames, edgeItems, failedNode, isActive, nodeStates, totalItems } from './runview'
 

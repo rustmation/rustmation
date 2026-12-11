@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useConfirm } from '@/composables/useConfirm'
-import type { FlowListState, SavedFlowListView } from '@/gen/rustmation/v1/flow_pb'
+import type { FlowListState, SavedFlowListView } from '@/gen/wormation/v1/flow_pb'
 
 const props = defineProps<{
   views: readonly SavedFlowListView[]

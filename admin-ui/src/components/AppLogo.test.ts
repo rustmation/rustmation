@@ -4,12 +4,12 @@ import { createPinia, disposePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
-import icon from '@/assets/brand/rustmation-icon.svg?no-inline'
-import darkClaim from '@/assets/brand/rustmation-logo-dark-claim.svg?no-inline'
-import dark from '@/assets/brand/rustmation-logo-dark.svg?no-inline'
-import lightClaim from '@/assets/brand/rustmation-logo-light-claim.svg?no-inline'
-import light from '@/assets/brand/rustmation-logo-light.svg?no-inline'
-import { InstanceLogoSchema } from '@/gen/rustmation/v1/system_pb'
+import icon from '@/assets/brand/wormation-icon.svg?no-inline'
+import darkClaim from '@/assets/brand/wormation-logo-dark-claim.svg?no-inline'
+import dark from '@/assets/brand/wormation-logo-dark.svg?no-inline'
+import lightClaim from '@/assets/brand/wormation-logo-light-claim.svg?no-inline'
+import light from '@/assets/brand/wormation-logo-light.svg?no-inline'
+import { InstanceLogoSchema } from '@/gen/wormation/v1/system_pb'
 import { useAppearanceStore } from '@/stores/appearance'
 
 import AppLogo from './AppLogo.vue'
@@ -38,7 +38,7 @@ describe('AppLogo', () => {
     const wrapper = mount(AppLogo, { props: { variant, height: 40 }, global: { plugins: [pinia] } })
     const images = wrapper.findAll('img')
     expect(images.map((image) => image.attributes('src'))).toEqual(sources)
-    expect(images.map((image) => image.attributes('alt'))).toEqual(['Rustmation', 'Rustmation'])
+    expect(images.map((image) => image.attributes('alt'))).toEqual(['Wormation', 'Wormation'])
     expect(images.map((image) => image.attributes('height'))).toEqual(['40', '40'])
     expect(images.map((image) => image.classes())).toEqual([
       ['dark:hidden'],
@@ -51,7 +51,7 @@ describe('AppLogo', () => {
     expect(wrapper.findAll('img')).toHaveLength(1)
     expect(wrapper.get('img').attributes()).toMatchObject({
       src: icon,
-      alt: 'Rustmation',
+      alt: 'Wormation',
       height: '24',
       width: '24',
     })

@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rustmation_engine::Edge;
-use rustmation_expr::{ItemLineage, ItemOrigin};
-use rustmation_nodes::{PortItems, PortParents};
+use wormation_engine::Edge;
+use wormation_expr::{ItemLineage, ItemOrigin};
+use wormation_nodes::{PortItems, PortParents};
 
 use super::Execution;
 
@@ -12,13 +12,13 @@ impl Execution<'_> {
     pub(super) async fn input_lineage(
         &self,
         edges: &[&Edge],
-    ) -> rustmation_db::Result<InputLineage> {
+    ) -> wormation_db::Result<InputLineage> {
         if self.linked_sources.is_empty() {
             return Ok(InputLineage::new());
         }
         let mut inputs = InputLineage::new();
         let ports =
-            rustmation_db::lineage::input_ports(self.pool, self.tenant, self.claim.id, edges)
+            wormation_db::lineage::input_ports(self.pool, self.tenant, self.claim.id, edges)
                 .await?;
         for port in ports {
             let mut rows = port.lineage.map(|value| value.0).unwrap_or_default();

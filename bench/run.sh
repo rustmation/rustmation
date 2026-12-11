@@ -25,10 +25,10 @@ if [[ ! "$workers" =~ ^[1-9][0-9]*$ || ! "$servers" =~ ^[1-9][0-9]*$ ]]; then
   echo "BENCH_WORKER_REPLICAS and BENCH_SERVER_REPLICAS must be positive integers" >&2
   exit 2
 fi
-compose=(docker compose -p "rustmation-bench-$$" -f bench/compose.yml --profile bench)
+compose=(docker compose -p "wormation-bench-$$" -f bench/compose.yml --profile bench)
 
-cargo build --locked --release -p rustmation-bench >&2
-driver="${CARGO_TARGET_DIR:-target}/release/rustmation-bench"
+cargo build --locked --release -p wormation-bench >&2
+driver="${CARGO_TARGET_DIR:-target}/release/wormation-bench"
 
 # Only the uniquely named benchmark project is removed.
 cleanup() {
@@ -88,7 +88,7 @@ run() {
   if [[ -n "$out_file" ]]; then
     output=(--output "$out_file")
   elif [[ -n "$out_dir" ]]; then
-    output=(--output "$out_dir/rustmation-$name$suffix.json")
+    output=(--output "$out_dir/wormation-$name$suffix.json")
   fi
   "$driver" run "$name" "${output[@]}" "$@" "${args[@]}"
 }

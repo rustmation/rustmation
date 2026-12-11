@@ -7,15 +7,15 @@ use russh::{
     keys::{Algorithm, HashAlg, PublicKeyOrCertificate},
 };
 use russh_sftp::client::SftpSession;
-use rustmation_credentials::Resolved;
-use rustmation_db::{PgPool, Uuid, binary};
-use rustmation_expr::render_string;
-use rustmation_nodes::{
-    CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
-};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
+use wormation_credentials::Resolved;
+use wormation_db::{PgPool, Uuid, binary};
+use wormation_expr::render_string;
+use wormation_nodes::{
+    CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
+};
 
 struct Sftp(PgPool);
 
@@ -156,7 +156,7 @@ async fn upload(
         .await
         .map_err(|error| error.to_string())?
         .ok_or("binary object not found")?;
-    let temporary = format!("{path}.rustmation-{}", Uuid::new_v4());
+    let temporary = format!("{path}.wormation-{}", Uuid::new_v4());
     let result = async {
         let mut file = session
             .create(temporary.as_str())
@@ -308,8 +308,8 @@ mod tests {
         keys::{PrivateKey, ssh_key::private::Ed25519Keypair},
         server,
     };
-    use rustmation_credentials::SecretFields;
     use tokio::net::TcpListener;
+    use wormation_credentials::SecretFields;
 
     use super::*;
 

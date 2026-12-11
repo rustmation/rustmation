@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
-import { NodeTypeSchema } from '@/gen/rustmation/v1/flow_pb'
+import { NodeTypeSchema } from '@/gen/wormation/v1/flow_pb'
 
 import { type PortNeed, canProvide, groupByCategory, highlightParts, normalize, searchNodeTypes } from './nodeSearch'
 import { pushRecent } from './recentNodes'

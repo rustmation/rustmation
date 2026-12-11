@@ -8,13 +8,13 @@ use object_store::{
     client::{HttpClient, HttpConnector},
     path::Path,
 };
-use rustmation_credentials::Resolved;
-use rustmation_db::{PgPool, Uuid, binary};
-use rustmation_expr::render_string;
-use rustmation_nodes::{
+use serde_json::{Value, json};
+use wormation_credentials::Resolved;
+use wormation_db::{PgPool, Uuid, binary};
+use wormation_expr::render_string;
+use wormation_nodes::{
     CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
 };
-use serde_json::{Value, json};
 
 #[cfg(test)]
 mod tests;

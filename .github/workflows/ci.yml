@@ -60,17 +60,17 @@ jobs:
       postgres:
         image: postgres:18-alpine
         env:
-          POSTGRES_USER: rustmation
-          POSTGRES_PASSWORD: rustmation
-          POSTGRES_DB: rustmation
+          POSTGRES_USER: wormation
+          POSTGRES_PASSWORD: wormation
+          POSTGRES_DB: wormation
         ports: ["5432:5432"]
         options: >-
-          --health-cmd="pg_isready -U rustmation -d rustmation"
+          --health-cmd="pg_isready -U wormation -d wormation"
           --health-interval=5s
           --health-retries=20
     env:
       # `#[sqlx::test]` creates a throwaway database per test from this connection.
-      DATABASE_URL: postgres://rustmation:rustmation@localhost:5432/rustmation
+      DATABASE_URL: postgres://wormation:wormation@localhost:5432/wormation
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -296,6 +296,6 @@ jobs:
       # Build only (no push) to keep the Dockerfiles working; publishing is a separate workflow.
       - name: Build server, worker and admin-ui images
         run: |
-          docker build -f docker/Dockerfile --target server -t rustmation-server:ci .
-          docker build -f docker/Dockerfile --target worker -t rustmation-worker:ci .
-          docker build -f docker/admin-ui.Dockerfile -t rustmation-admin-ui:ci .
+          docker build -f docker/Dockerfile --target server -t wormation-server:ci .
+          docker build -f docker/Dockerfile --target worker -t wormation-worker:ci .
+          docker build -f docker/admin-ui.Dockerfile -t wormation-admin-ui:ci .

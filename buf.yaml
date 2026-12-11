@@ -9,5 +9,5 @@ breaking:
     - FILE
   ignore_only:
     FILE_NO_DELETE:
-      # The experimental workflow import service was retired.
-      - proto/rustmation/v1/import.proto
+      # The old package was retired when the API moved to wormation.v1.
+      - proto/rustmation/v1

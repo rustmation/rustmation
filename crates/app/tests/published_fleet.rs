@@ -1,14 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rustmation_app::{Error, bundles, published_fleet as fleet};
-use rustmation_credentials::{Address, OpenKey, SecretFields};
-use rustmation_db::{
+use serde_json::{Value, json};
+use wormation_app::{Error, bundles, published_fleet as fleet};
+use wormation_credentials::{Address, OpenKey, SecretFields};
+use wormation_db::{
     DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, credentials, event_triggers, flows, queue, team,
     users, versions,
 };
-use rustmation_engine::FlowDefinition;
-use rustmation_nodes::{BuiltinOptions, Registry};
-use serde_json::{Value, json};
+use wormation_engine::FlowDefinition;
+use wormation_nodes::{BuiltinOptions, Registry};
 
 fn graph(nodes: Value, edges: Value) -> FlowDefinition {
     serde_json::from_value(json!({"nodes":nodes, "edges":edges})).unwrap()
@@ -30,7 +30,7 @@ async fn save(
             enabled,
             settings: None,
             credentials: &[],
-            registrations: &rustmation_triggers::registrations(definition).unwrap(),
+            registrations: &wormation_triggers::registrations(definition).unwrap(),
         },
     )
     .await
@@ -38,7 +38,7 @@ async fn save(
     .unwrap()
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn fleet_reports_published_facts_poll_failure_and_production_activity(pool: PgPool) {
     use fleet::{DependencyStatus, Fact, Query, Relation, TriggerStatus};
@@ -248,7 +248,7 @@ async fn provision_credential(pool: &PgPool, tenant: Uuid, owner: Uuid) -> (Uuid
     (row.id, sealed["token"].clone())
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn fleet_bundle_restores_133_graphs_with_cross_batch_links_and_credential_references(
     pool: PgPool,

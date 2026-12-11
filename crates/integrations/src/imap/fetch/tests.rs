@@ -1,6 +1,6 @@
 use async_imap::Client;
-use rustmation_db::{DEFAULT_TENANT_ID, flows, queue};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, duplex};
+use wormation_db::{DEFAULT_TENANT_ID, flows, queue};
 
 use super::*;
 use crate::imap::read_limit::ReadLimit;
@@ -145,7 +145,7 @@ async fn fetch_checks_uid_validity_size_and_exact_body_without_marking_read() {
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn stores_decoded_mime_attachments_and_original_as_binary_references(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;

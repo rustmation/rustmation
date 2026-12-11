@@ -1,7 +1,7 @@
 use std::{fs::OpenOptions, io::Write as _, path::Path};
 
 use anyhow::{Context, Result, bail};
-use rustmation_credentials::OpenKey;
+use wormation_credentials::OpenKey;
 use zeroize::Zeroizing;
 
 use crate::Config;
@@ -57,8 +57,8 @@ pub async fn rotate(config: &Config, new_path: &Path) -> Result<()> {
         .database_url
         .as_deref()
         .context("DATABASE_URL (or --database-url) is required")?;
-    let pool = rustmation_db::connect(database, 1).await?;
-    let changed = rustmation_db::credentials::rotate(&pool, &old, &new).await?;
+    let pool = wormation_db::connect(database, 1).await?;
+    let changed = wormation_db::credentials::rotate(&pool, &old, &new).await?;
     println!(
         "Rotated {changed} credentials; new key ID: {}",
         new.public().id()

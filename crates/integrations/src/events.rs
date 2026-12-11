@@ -3,20 +3,20 @@ use std::{future::Future, path::Path, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use cap_std::{ambient_authority, fs::Dir};
 use feed_rs::model::Entry;
-use rustmation_credentials::Resolved;
-use rustmation_db::{
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use wormation_credentials::Resolved;
+use wormation_db::{
     PgPool, Uuid,
     event_triggers::{self, Claim, Event},
 };
-use rustmation_nodes::{
+use wormation_nodes::{
     CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, Registry,
 };
-use rustmation_triggers::{
+use wormation_triggers::{
     Kind,
     event::{FILE, IMAP, KAFKA, MQTT, RSS, Source},
 };
-use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use super::rss::{ReadMode, RssClient};
 
@@ -144,15 +144,16 @@ where
     F: Future<Output = Result<Resolved, String>> + Send + 'static,
 {
     let root =
-        std::env::var_os("RUSTMATION_EVENT_FILE_ROOT").and_then(
-            |path| match Dir::open_ambient_dir(path, ambient_authority()) {
-                Ok(dir) => Some(Arc::new(dir)),
-                Err(error) => {
-                    tracing::warn!(%error, "could not open file trigger root");
-                    None
-                }
-            },
-        );
+        std::env::var_os("WORMATION_EVENT_FILE_ROOT").and_then(|path| match Dir::open_ambient_dir(
+            path,
+            ambient_authority(),
+        ) {
+            Ok(dir) => Some(Arc::new(dir)),
+            Err(error) => {
+                tracing::warn!(%error, "could not open file trigger root");
+                None
+            }
+        });
     let rss = Arc::new(RssClient::new());
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -229,7 +230,7 @@ async fn poll<F>(
                 ..Default::default()
             },
             Source::File { directory } => {
-                let root = root.ok_or("file triggers need RUSTMATION_EVENT_FILE_ROOT")?;
+                let root = root.ok_or("file triggers need WORMATION_EVENT_FILE_ROOT")?;
                 let directory = directory.clone();
                 let events = tokio::task::spawn_blocking(move || {
                     let tenant = root
@@ -373,12 +374,12 @@ fn files(root: &Dir, directory: &Path) -> Result<Vec<Event>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustmation_credentials::NoCredentials;
-    use rustmation_nodes::{HttpOptions, RunInfo};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
+    use wormation_credentials::NoCredentials;
+    use wormation_nodes::{HttpOptions, RunInfo};
 
     #[tokio::test]
     async fn manual_rss_without_sample_fetches_only_the_newest_entry() {
@@ -446,14 +447,14 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
-    #[ignore = "needs Postgres and a broker on RUSTMATION_TEST_MQTT_PORT"]
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+    #[ignore = "needs Postgres and a broker on WORMATION_TEST_MQTT_PORT"]
     async fn mqtt_versions_enqueue_offline_messages_once(pool: PgPool) {
         use crate::mqtt::tests::{VERSIONS, credential, publish_fixture};
-        use rustmation_credentials::descriptor::MqttVersion;
-        use rustmation_db::{DEFAULT_TENANT_ID, flows, triggers};
+        use wormation_credentials::descriptor::MqttVersion;
+        use wormation_db::{DEFAULT_TENANT_ID, flows, triggers};
 
-        let Ok(port) = std::env::var("RUSTMATION_TEST_MQTT_PORT") else {
+        let Ok(port) = std::env::var("WORMATION_TEST_MQTT_PORT") else {
             return;
         };
         let port = port.parse().unwrap();
@@ -466,7 +467,7 @@ mod tests {
             crate::mqtt::test(&broker).await.unwrap();
 
             let credential_id = Uuid::new_v4();
-            let topic = format!("rustmation/test/{credential_id}");
+            let topic = format!("wormation/test/{credential_id}");
             let definition = serde_json::from_value(json!({
                 "nodes":[{"id":"mqtt","type":"trigger.mqtt","config":{
                     "topic":topic,"credential":credential_id
@@ -483,7 +484,7 @@ mod tests {
                     enabled: true,
                     settings: None,
                     credentials: &[],
-                    registrations: &rustmation_triggers::registrations(&definition).unwrap(),
+                    registrations: &wormation_triggers::registrations(&definition).unwrap(),
                 },
             )
             .await

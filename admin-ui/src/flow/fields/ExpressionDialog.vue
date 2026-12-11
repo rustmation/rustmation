@@ -10,7 +10,7 @@ import JsonView from '@/components/JsonView.vue'
 import { errorMessage, flowClient, runClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { DataSide } from '@/gen/rustmation/v1/run_pb'
+import { DataSide } from '@/gen/wormation/v1/run_pb'
 import { editorEnvironment } from '../environment'
 import { codeAppearance } from './codeAppearance'
 

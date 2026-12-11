@@ -1,4 +1,4 @@
-import { DataPolicy } from '@/gen/rustmation/v1/flow_pb'
+import { DataPolicy } from '@/gen/wormation/v1/flow_pb'
 
 export const dataPolicies = [
   { policy: DataPolicy.UNSPECIFIED, label: 'Use tenant default', detail: 'Follow the policy configured for this tenant.' },

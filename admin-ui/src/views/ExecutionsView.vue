@@ -12,8 +12,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatDuration, formatTime } from '@/flow/runview'
-import type { Execution, ExecutionSummary, ListExecutionsResponse } from '@/gen/rustmation/v1/run_pb'
-import type { Flow } from '@/gen/rustmation/v1/flow_pb'
+import type { Execution, ExecutionSummary, ListExecutionsResponse } from '@/gen/wormation/v1/run_pb'
+import type { Flow } from '@/gen/wormation/v1/flow_pb'
 import { statusStyle } from '@/lib/status'
 
 const route = useRoute()

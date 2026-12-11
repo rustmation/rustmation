@@ -4,7 +4,7 @@ import { ref, watch } from 'vue'
 import { errorMessage, runClient } from '@/api/client'
 import ItemPager from '@/components/ItemPager.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
-import type { Run } from '@/gen/rustmation/v1/run_pb'
+import type { Run } from '@/gen/wormation/v1/run_pb'
 
 const props = defineProps<{ runId: string; nodeId: string; version: string }>()
 const pageSize = 10

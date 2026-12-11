@@ -1,9 +1,9 @@
 //! Edit Fields: adds or overwrites fields on every item.
 
 use async_trait::async_trait;
-use rustmation_expr::{Scope, render};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use wormation_expr::{Scope, render};
 
 use super::descriptor;
 use crate::util::{config, schema, set_path};
@@ -44,7 +44,7 @@ enum ValueType {
 }
 
 fn convert(value: Value, kind: ValueType) -> Result<Value, String> {
-    let text = || rustmation_expr::to_text(&value);
+    let text = || wormation_expr::to_text(&value);
     Ok(match kind {
         ValueType::Auto => value,
         ValueType::String => Value::String(text()),

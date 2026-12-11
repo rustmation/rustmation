@@ -1,6 +1,6 @@
 use axum::{Json, Router, extract::OriginalUri, routing::post};
-use rustmation_credentials::{ResolveError, Resolved, SecretFields};
-use rustmation_db::{approvals, runs, team, users};
+use wormation_credentials::{ResolveError, Resolved, SecretFields};
+use wormation_db::{approvals, runs, team, users};
 
 use super::*;
 
@@ -33,7 +33,7 @@ fn publishing_flow(origin: &str, channel: &str) -> FlowDefinition {
             ),
             node(
                 "approval",
-                rustmation_engine::APPROVAL_KIND,
+                wormation_engine::APPROVAL_KIND,
                 json!({
                     "approverEmail": "REVIEWER@example.test",
                     "prompt": "Publish {{ $run.input.title }}?",
@@ -61,7 +61,7 @@ fn publishing_flow(origin: &str, channel: &str) -> FlowDefinition {
     }
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn publishing_waits_for_the_named_human_and_reuses_the_gate_across_channels(pool: PgPool) {
     use approvals::{Decision, DecisionResult, Status};
@@ -125,7 +125,7 @@ async fn publishing_waits_for_the_named_human_and_reuses_the_gate_across_channel
         (Status::Closed, "integration.slack", "/api/chat.postMessage"),
     ] {
         let mut registry = Registry::with_builtins(&BuiltinOptions::default());
-        rustmation_integrations::register(&mut registry, pool.clone());
+        wormation_integrations::register(&mut registry, pool.clone());
         let start = start(
             &pool,
             definition(channel),
@@ -237,7 +237,7 @@ async fn publishing_waits_for_the_named_human_and_reuses_the_gate_across_channel
             let claim = resumed.claim();
             assert_eq!(resumed.id, id);
             let mut registry = Registry::with_builtins(&BuiltinOptions::default());
-            rustmation_integrations::register(&mut registry, pool.clone());
+            wormation_integrations::register(&mut registry, pool.clone());
             assert_eq!(
                 run_once(&pool, &registry, LIMITS, resumed).await,
                 Outcome::Succeeded

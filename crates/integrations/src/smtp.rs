@@ -5,12 +5,12 @@ use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     transport::smtp::authentication::Credentials,
 };
-use rustmation_credentials::Resolved;
-use rustmation_expr::{Scope, render_string};
-use rustmation_nodes::{
+use serde_json::{Value, json};
+use wormation_credentials::Resolved;
+use wormation_expr::{Scope, render_string};
+use wormation_nodes::{
     CredentialField, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
 };
-use serde_json::{Value, json};
 
 struct Smtp;
 

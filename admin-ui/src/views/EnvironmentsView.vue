@@ -60,7 +60,7 @@ function exportBundle() {
     const url = URL.createObjectURL(new Blob([bundleJson], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = 'rustmation-bundle.json'
+    link.download = 'wormation-bundle.json'
     link.click()
     URL.revokeObjectURL(url)
   })

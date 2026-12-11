@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Rustmation will be documented in this file.
+All notable changes to Wormation will be documented in this file.
 
 The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/).
 
@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Generate seeded sample records or fill fields on existing items with the **Faker** node. Choose from 34 generators for contacts, addresses, products, prices, timestamps, and more.
 - Generate plain-text or Markdown placeholder paragraphs with the **Lorem Ipsum** node.
 - Read CSV files as items and export items as CSV binary objects for S3 or SFTP.
-- Inspect execution timings in the editor or over MCP; opt in to detailed node phases and waits with `RUSTMATION_EDITOR_TRACE_DETAIL=true`.
+- Inspect execution timings in the editor or over MCP; opt in to detailed node phases and waits with `WORMATION_EDITOR_TRACE_DETAIL=true`.
 - Ask the Flow assistant to explain execution timings and follow its references back to the trace.
 - Resolve credential fields at runtime from Vault, OpenBao KV v2, or AWS Secrets Manager.
 - Cancel active runs and retry failed executions from MCP with a scoped token.
@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- Renamed Rustmation to Wormation. The binaries, container images, configuration prefix (`WORMATION_`), and gRPC namespace (`wormation.v1`) use the new name. See [Upgrade from Rustmation](docs/modules/ROOT/pages/deployment.adoc#upgrade-from-rustmation) for existing installations.
 - Rename the **Set** node to **Edit Fields** in the editor. Existing flows keep working.
 - Credential tests show a green checkmark on success and a red error panel with details on failure.
 
@@ -140,9 +141,9 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/rustmation/rustmation/commits/main/
-[0.5.0]: https://github.com/rustmation/rustmation/releases/tag/v0.5.0-clean
-[0.4.0]: https://github.com/rustmation/rustmation/releases/tag/v0.4.0-clean
-[0.3.0]: https://github.com/rustmation/rustmation/releases/tag/v0.3.0-clean
-[0.2.0]: https://github.com/rustmation/rustmation/releases/tag/v0.2.0-clean
-[0.1.0]: https://github.com/rustmation/rustmation/tree/v0.1.0
+[Unreleased]: https://github.com/wormation/wormation/commits/main/
+[0.5.0]: https://github.com/wormation/wormation/releases/tag/v0.5.0-clean
+[0.4.0]: https://github.com/wormation/wormation/releases/tag/v0.4.0-clean
+[0.3.0]: https://github.com/wormation/wormation/releases/tag/v0.3.0-clean
+[0.2.0]: https://github.com/wormation/wormation/releases/tag/v0.2.0-clean
+[0.1.0]: https://github.com/wormation/wormation/tree/v0.1.0

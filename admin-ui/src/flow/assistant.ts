@@ -1,8 +1,8 @@
 import { equals } from '@bufbuild/protobuf'
 import type { InjectionKey } from 'vue'
 
-import type { AssistantPurpose } from '@/gen/rustmation/v1/assistant_pb'
-import { type Flow, FlowNodeSchema } from '@/gen/rustmation/v1/flow_pb'
+import type { AssistantPurpose } from '@/gen/wormation/v1/assistant_pb'
+import { type Flow, FlowNodeSchema } from '@/gen/wormation/v1/flow_pb'
 
 export type AssistantEntry = {
   purpose: AssistantPurpose

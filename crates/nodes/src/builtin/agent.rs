@@ -10,13 +10,13 @@ use rmcp::{
         StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
     },
 };
-use rustmation_ai::{
+use serde::Deserialize;
+use serde_json::{Value, json};
+use wormation_ai::{
     CHAT_CREDENTIALS, Chat, ChatModel, Client, FlowToolResult, Message, Runtime, Schema, Step,
     Tool, ToolCall, Usage,
 };
-use rustmation_credentials::Reference;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use wormation_credentials::Reference;
 
 use super::{
     descriptor,
@@ -207,7 +207,7 @@ impl Node for Agent {
             .map_err(|error| NodeError::Execution(error.to_string()))?;
         let client = Client::from_credential(self.http.clone(), &credential).map_err(execution)?;
         if !self.network.allows(client.base_url()) {
-            return Err(execution(rustmation_ai::Error::Blocked));
+            return Err(execution(wormation_ai::Error::Blocked));
         }
         let model = if !cfg.model.trim().is_empty() {
             cfg.model.trim()
@@ -279,12 +279,12 @@ impl Node for Agent {
         let mut errors = Vec::new();
         for (index, item) in items.iter().enumerate() {
             let scope = ctx.scope().item(item, &items, index);
-            let prompt = rustmation_expr::render_string(
+            let prompt = wormation_expr::render_string(
                 cfg.prompt.as_deref().unwrap_or("{{ $json }}"),
                 &scope,
             )?;
-            let system = rustmation_expr::render_string(&cfg.system, &scope)?;
-            let key = rustmation_expr::render_string(&cfg.session_key, &scope)?;
+            let system = wormation_expr::render_string(&cfg.system, &scope)?;
+            let key = wormation_expr::render_string(&cfg.session_key, &scope)?;
             if key.len() > 200 {
                 return Err(NodeError::Config("session key exceeds 200 bytes".into()));
             }

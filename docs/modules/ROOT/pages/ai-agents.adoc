@@ -1,6 +1,6 @@
-= Use Rustmation from AI agents
+= Use Wormation from AI agents
 
-Rustmation serves Model Context Protocol over Streamable HTTP at `/mcp`. A client can discover
+Wormation serves Model Context Protocol over Streamable HTTP at `/mcp`. A client can discover
 node types, build or validate a graph, enqueue a run, and inspect its execution without opening
 the editor.
 
@@ -25,21 +25,21 @@ This also allows retries and cancellation. Draft runs require `flows:write` as w
 
 == Connect a client
 
-Set `RUSTMATION_API_TOKEN` in the client's environment. For a local API server:
+Set `WORMATION_API_TOKEN` in the client's environment. For a local API server:
 
 [source,shell]
 ----
-claude mcp add --transport http rustmation http://localhost:8080/mcp \
-  --header 'Authorization: Bearer ${RUSTMATION_API_TOKEN}'
+claude mcp add --transport http wormation http://localhost:8080/mcp \
+  --header 'Authorization: Bearer ${WORMATION_API_TOKEN}'
 ----
 
 For a remote deployment use the HTTPS URL. Add its hostname (or host and port) to
-`RUSTMATION_MCP_ALLOWED_HOSTS`; loopback is allowed by default. Use an HTTP client that can set a
+`WORMATION_MCP_ALLOWED_HOSTS`; loopback is allowed by default. Use an HTTP client that can set a
 bearer header. Requests are stateless, so replicas do not need sticky sessions.
 
-For a client that supports only stdio, build `cargo build --locked -p rustmation-mcp` and configure
-the client to launch the `rustmation-mcp` binary. Pass both `RUSTMATION_MCP_URL` (the complete
-`/mcp` URL) and `RUSTMATION_API_TOKEN` in the environment. The bridge works with the Rustmation
+For a client that supports only stdio, build `cargo build --locked -p wormation-mcp` and configure
+the client to launch the `wormation-mcp` binary. Pass both `WORMATION_MCP_URL` (the complete
+`/mcp` URL) and `WORMATION_API_TOKEN` in the environment. The bridge works with the Wormation
 server's stateless JSON responses.
 
 == Work with flows and runs
@@ -67,5 +67,5 @@ to inspect the result.
 * `get_event_trigger_health` reports whether a flow is active and the last poll outcome and
   schedule for each registered polling trigger. It requires `flows:read`.
 * The `build-flow` and `debug-run` prompts provide a starting point. Clients with resource
-support can use `rustmation://docs/expressions`, `rustmation://node-types/\{type}`, and
-`rustmation://flows/\{id}`.
+support can use `wormation://docs/expressions`, `wormation://node-types/\{type}`, and
+`wormation://flows/\{id}`. Existing `rustmation://` resource links still resolve.

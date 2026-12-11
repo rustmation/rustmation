@@ -2,7 +2,7 @@
   "__inputs": [
     {"name":"DS_PROMETHEUS","label":"Prometheus","type":"datasource","pluginId":"prometheus","pluginName":"Prometheus"}
   ],
-  "title": "Rustmation execution",
+  "title": "Wormation execution",
   "schemaVersion": 39,
   "time": {"from":"now-30m","to":"now"},
   "panels": [
@@ -10,28 +10,28 @@
       "id":1, "type":"timeseries", "title":"Terminal runs per second",
       "datasource":{"type":"prometheus","uid":"${DS_PROMETHEUS}"},
       "gridPos":{"x":0,"y":0,"w":12,"h":8},
-      "targets":[{"refId":"A","legendFormat":"{{status}}","expr":"sum by (status) (rate(rustmation_runs_total[5m]))"}]
+      "targets":[{"refId":"A","legendFormat":"{{status}}","expr":"sum by (status) (rate(wormation_runs_total[5m]))"}]
     },
     {
       "id":2, "type":"timeseries", "title":"Run duration p95 (seconds)",
       "datasource":{"type":"prometheus","uid":"${DS_PROMETHEUS}"},
       "gridPos":{"x":12,"y":0,"w":12,"h":8},
-      "targets":[{"refId":"A","expr":"histogram_quantile(0.95, sum by (le) (rate(rustmation_run_duration_seconds_bucket[5m])))"}]
+      "targets":[{"refId":"A","expr":"histogram_quantile(0.95, sum by (le) (rate(wormation_run_duration_seconds_bucket[5m])))"}]
     },
     {
       "id":3, "type":"timeseries", "title":"Runnable queue and active worker slots",
       "datasource":{"type":"prometheus","uid":"${DS_PROMETHEUS}"},
       "gridPos":{"x":0,"y":8,"w":12,"h":8},
       "targets":[
-        {"refId":"A","legendFormat":"runnable","expr":"max(rustmation_queue_depth)"},
-        {"refId":"B","legendFormat":"active","expr":"sum(rustmation_worker_active_runs)"}
+        {"refId":"A","legendFormat":"runnable","expr":"max(wormation_queue_depth)"},
+        {"refId":"B","legendFormat":"active","expr":"sum(wormation_worker_active_runs)"}
       ]
     },
     {
       "id":4, "type":"timeseries", "title":"Node duration p95 (seconds)",
       "datasource":{"type":"prometheus","uid":"${DS_PROMETHEUS}"},
       "gridPos":{"x":12,"y":8,"w":12,"h":8},
-      "targets":[{"refId":"A","legendFormat":"{{type}}","expr":"histogram_quantile(0.95, sum by (le, type) (rate(rustmation_node_duration_seconds_bucket[5m])))"}]
+      "targets":[{"refId":"A","legendFormat":"{{type}}","expr":"histogram_quantile(0.95, sum by (le, type) (rate(wormation_node_duration_seconds_bucket[5m])))"}]
     }
   ]
 }

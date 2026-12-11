@@ -2,7 +2,7 @@
 import { Check } from '@lucide/vue'
 import { DropdownMenuItemIndicator, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem } from 'reka-ui'
 
-import type { TenantMembership } from '@/gen/rustmation/v1/team_pb'
+import type { TenantMembership } from '@/gen/wormation/v1/team_pb'
 
 defineProps<{
   tenants: readonly TenantMembership[]

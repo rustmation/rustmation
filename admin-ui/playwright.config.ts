@@ -21,10 +21,10 @@ export default defineConfig({
       cwd: process.env.E2E_RUNTIME,
       command: [
         'exec env -i "PATH=$PATH" "HOME=$HOME" "DATABASE_URL=$E2E_DATABASE_URL"',
-        `RUSTMATION_LISTEN=${new URL(api).host}`,
-        'RUSTMATION_BOOTSTRAP_ADMIN_EMAIL=smoke@example.test',
-        'RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD=browser-smoke-password',
-        'RUSTMATION_EDITOR_TRACE_DETAIL=true',
+        `WORMATION_LISTEN=${new URL(api).host}`,
+        'WORMATION_BOOTSTRAP_ADMIN_EMAIL=smoke@example.test',
+        'WORMATION_BOOTSTRAP_ADMIN_PASSWORD=browser-smoke-password',
+        'WORMATION_EDITOR_TRACE_DETAIL=true',
         'RUST_LOG=info "$E2E_SERVER" all',
       ].join(' '),
       url: `${api}/readyz`,
@@ -32,7 +32,7 @@ export default defineConfig({
     },
     {
       command: `pnpm exec vite preview --outDir "$E2E_RUNTIME/ui" --host 127.0.0.1 --port ${new URL(app).port} --strictPort --bypass-lock`,
-      env: { RUSTMATION_API: api },
+      env: { WORMATION_API: api },
       url: app,
     },
     {

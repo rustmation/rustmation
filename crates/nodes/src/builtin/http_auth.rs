@@ -1,7 +1,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use reqwest::{Request, Url, header};
-use rustmation_credentials::{Redactor, Resolved, oauth};
 use serde_json::Value;
+use wormation_credentials::{Redactor, Resolved, oauth};
 use zeroize::Zeroizing;
 
 pub const HTTP_CREDENTIALS: &[&str] = &[

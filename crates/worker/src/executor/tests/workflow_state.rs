@@ -1,14 +1,14 @@
 use super::{LIMITS, Outcome, execute_parallel, node, run_once};
-use rustmation_db::{
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use wormation_db::{
     DEFAULT_TENANT_ID, RunStatus, Uuid, flows,
     queue::{self, RunMode, Start},
     retention::{DataPolicy, FlowSettings},
     runs, workflow_state,
 };
-use rustmation_engine::{Edge, FlowDefinition, Node};
-use rustmation_nodes::{BuiltinOptions, MAIN, Registry};
-use serde_json::{Value, json};
-use sqlx::PgPool;
+use wormation_engine::{Edge, FlowDefinition, Node};
+use wormation_nodes::{BuiltinOptions, MAIN, Registry};
 
 fn dedup(id: &str, generation: i32) -> Node {
     node(
@@ -106,7 +106,7 @@ async fn finish(pool: &PgPool, run: queue::ClaimedRun) -> Vec<Value> {
     rows
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn parallel_alert_runs_claim_once_and_keep_state_after_history_is_deleted(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;
@@ -156,7 +156,7 @@ async fn parallel_alert_runs_claim_once_and_keep_state_after_history_is_deleted(
     assert_eq!(before, after, "a duplicate must not extend expiry");
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn dedup_state_isolated_by_tenant_flow_node_mode_and_generation_and_expires(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;
@@ -314,7 +314,7 @@ async fn dedup_state_isolated_by_tenant_flow_node_mode_and_generation_and_expire
         .unwrap();
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn dedup_quotas_fail_a_claim_without_evicting_active_keys(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;
@@ -394,7 +394,7 @@ async fn dedup_quotas_fail_a_claim_without_evicting_active_keys(pool: PgPool) {
     assert_eq!(count, workflow_state::TENANT_KEY_LIMIT);
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn failed_output_checkpoint_rolls_back_accepted_keys(pool: PgPool) {
     let tenant = DEFAULT_TENANT_ID;

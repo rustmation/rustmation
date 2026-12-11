@@ -1,14 +1,38 @@
 = Deployment and scaling
 
-For a small installation, `rustmation-server all` runs the API, scheduler and worker
+For a small installation, `wormation-server all` runs the API, scheduler and worker
 in one process. It accepts the usual server and worker environment variables. Leave out
-`all` to run the API separately, and start as many `rustmation-worker` processes as needed.
+`all` to run the API separately, and start as many `wormation-worker` processes as needed.
 Co-located runs use the same durable Postgres queue.
 
 Installation administrators can open *Admin settings → Installation → Deployment environment*
 to look up supported environment variables and see their values on the serving API replica.
 Secrets are masked. Separately deployed workers and other processes can have different values.
 The page shows environment variables only; defaults and command-line overrides aren't included.
+
+[#upgrade-from-rustmation]
+== Upgrade from Rustmation
+
+Replace the `RUSTMATION_` prefix with `WORMATION_` in your deployment configuration,
+including `.env` files, worker settings, and Secrets. Keep your existing `DATABASE_URL`
+and credential keys. Deploy the renamed server, workers, and Admin UI together.
+Regenerate any external gRPC clients from `proto/wormation/v1/` and update proxy routes
+to `/wormation.v1.*`. Update monitoring queries to use the `wormation_` metric prefix.
+
+To keep using the database volume of an existing Docker Compose installation with the
+original defaults, add these settings to its `.env` before bringing up the new stack:
+
+[source,dotenv]
+----
+COMPOSE_PROJECT_NAME=rustmation
+POSTGRES_USER=rustmation
+POSTGRES_PASSWORD=rustmation
+POSTGRES_DB=rustmation
+----
+
+Use your actual Compose project name and database settings if they differ. For an
+existing Helm installation, upgrade with the current release name and keep the
+current `databaseSecret` value.
 
 == Configuration checks
 
@@ -35,7 +59,7 @@ The page flags different versions or known build commits among online workers. K
 server and workers on the same build when introducing new node types. Workers built before
 this feature do not report, so upgrade or stop them when deploying the directory.
 
-When building a container image, pass `--build-arg RUSTMATION_BUILD_COMMIT="$(git rev-parse HEAD)"`
+When building a container image, pass `--build-arg WORMATION_BUILD_COMMIT="$(git rev-parse HEAD)"`
 to include the source commit. Builds made directly from a Git checkout capture it automatically.
 
 == Tenant storage
@@ -66,7 +90,7 @@ queries, grants scripts, or backup filters that refer to the old schema names.
 
 == Kubernetes
 
-The Helm chart at `deploy/helm/rustmation` installs the API, workers and Admin UI. Build
+The Helm chart at `deploy/helm/wormation` installs the API, workers and Admin UI. Build
 and publish the images with the Dockerfiles under `docker/`, and supply their image names
 in the chart values.
 
@@ -77,7 +101,7 @@ Point your TLS ingress at the UI service, which proxies API requests to the API 
 
 [source,shell]
 ----
-helm upgrade --install rustmation deploy/helm/rustmation -f my-values.yaml
+helm upgrade --install wormation deploy/helm/wormation -f my-values.yaml
 ----
 
 The API and worker have `/healthz` and `/readyz` routes. SIGTERM stops the worker from
@@ -86,14 +110,14 @@ that happens, another worker can reclaim its jobs after the heartbeat expires. E
 side effects still need idempotency when a process dies before recording the result.
 
 For KEDA, enable `keda.enabled` and configure the Prometheus URL. The example uses
-`max(rustmation_queue_depth)` because each API replica reports the same global depth.
+`max(wormation_queue_depth)` because each API replica reports the same global depth.
 Use a release-specific label filter if Prometheus scrapes several installations.
 
 == Dispatch and admission
 
 Workers rotate between tenants with runnable work. Within a tenant, editor runs are
 claimed before synchronous webhooks, other triggers, and retries. A tenant can cap its
-total concurrency using `rustmation-server concurrency --tenant default --max-running 8`;
+total concurrency using `wormation-server concurrency --tenant default --max-running 8`;
 `--max-running 0` removes the cap. A flow can set its own cap in *Flow settings*. Waiting
 runs do not hold capacity. A Webhook node can set *Requests per minute*: the limit is
 shared across API replicas and requests above it receive HTTP 429.
@@ -118,8 +142,8 @@ for the measured throughput, workload and host.
 [#parallel-node-slots]
 === Extra slots for independent nodes
 
-`RUSTMATION_WORKER_PARALLEL_NODE_SLOTS` controls how many extra nodes each worker can
-execute across all of its runs. It is separate from `RUSTMATION_WORKER_CONCURRENCY`,
+`WORMATION_WORKER_PARALLEL_NODE_SLOTS` controls how many extra nodes each worker can
+execute across all of its runs. It is separate from `WORMATION_WORKER_CONCURRENCY`,
 which caps the number of runs the worker claims. The default is `0`. After upgrading the
 worker fleet, start with `1` on each worker that should support this option. For Helm,
 set the variable under `worker.env`; the Docker Compose stack reads it from the shell or

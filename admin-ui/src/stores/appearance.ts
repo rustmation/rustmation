@@ -5,7 +5,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { systemClient } from '@/api/client'
 import { appearanceStorageKey, parsePreferences, resolveAppearance, type Preferences } from '@/appearance/preferences'
 import { platformSchemes, type PlatformSchemes } from '@/appearance/schemes'
-import type { AppearanceDefaults, InstanceLogo } from '@/gen/rustmation/v1/system_pb'
+import type { AppearanceDefaults, InstanceLogo } from '@/gen/wormation/v1/system_pb'
 
 export const useAppearanceStore = defineStore('appearance', () => {
   const media = window.matchMedia('(prefers-color-scheme: dark)')

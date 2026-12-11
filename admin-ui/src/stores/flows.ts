@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
 import { flowClient } from '@/api/client'
-import type { Flow, NodeType } from '@/gen/rustmation/v1/flow_pb'
+import type { Flow, NodeType } from '@/gen/wormation/v1/flow_pb'
 
 export const useFlowStore = defineStore('flows', () => {
   const flows = ref<Flow[]>([])

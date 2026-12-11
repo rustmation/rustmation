@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, ensure};
 use ed25519_dalek::{Signature, VerifyingKey};
-use rustmation_db::{PgPool, Uuid, plugins};
-use rustmation_nodes::{CredentialField, HTTP_CREDENTIALS, HttpOptions, Node, Registry};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use wormation_db::{PgPool, Uuid, plugins};
+use wormation_nodes::{CredentialField, HTTP_CREDENTIALS, HttpOptions, Node, Registry};
 
 use super::{Compiled, ComponentNode, Limits, Runtime, valid_identifier};
 
@@ -80,7 +80,7 @@ impl Manifest {
 
     fn verify(&mut self, digest: Fingerprint) -> Result<()> {
         let signature = self.signature.take();
-        let trusted = std::env::var("RUSTMATION_PLUGIN_SIGNING_KEY")
+        let trusted = std::env::var("WORMATION_PLUGIN_SIGNING_KEY")
             .ok()
             .filter(|key| !key.is_empty());
         match (trusted, signature) {

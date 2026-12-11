@@ -1,8 +1,8 @@
-# Rustmation logo
+# Wormation logo
 
-These SVGs and the icons in `admin-ui/public/` come from the project's
-`@rustmation/brand/rustmation-logo` export. The wordmark and claim are outlined,
-so no font files are needed.
+The Admin UI and documentation share these SVGs. The Space Grotesk wordmark and
+the claim are outlined, so no font files are needed. The favicon and app icons in
+`admin-ui/public/` use the same artwork as `wormation-icon.svg`.
 
 | Color | Hex |
 |---|---|

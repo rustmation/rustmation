@@ -3,7 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 
 import { runClient } from '@/api/client'
 import { isActive, nodeStates } from '@/flow/runview'
-import type { RunState } from '@/gen/rustmation/v1/run_pb'
+import type { RunState } from '@/gen/wormation/v1/run_pb'
 
 /**
  * The run shown on the canvas. Holds statuses and item counts only; item

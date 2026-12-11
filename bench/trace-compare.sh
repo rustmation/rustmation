@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compare release stacks with identical draft workloads and balanced pair order.
-# Images: rustmation-check-{server,worker}:<git-sha> (see results/run-trace/README.md).
+# Images: wormation-check-{server,worker}:<git-sha> (see results/run-trace/README.md).
 set -euo pipefail
 
 comparison=${1:?comparison required: control, pre-trace, or detailed}
@@ -11,7 +11,7 @@ pairs=${5:-4}
 seconds=${BENCH_TRACE_WINDOW_SECONDS:-45}
 warmup_seconds=${BENCH_TRACE_WARMUP_SECONDS:-12}
 latency_runs=${BENCH_TRACE_LATENCY_RUNS:-1500}
-driver=${BENCH_DRIVER:-target/release/rustmation-bench}
+driver=${BENCH_DRIVER:-target/release/wormation-bench}
 mkdir -p "$out"
 active=()
 trap 'if ((${#active[@]})); then "${active[@]}" down -v >&2; fi' EXIT
@@ -58,8 +58,8 @@ for ((pair=1; pair<=pairs; pair++)); do
   for mode in "${modes[@]}"; do
     tag=$baseline
     if [[ $mode == "$right" ]]; then tag=$current; fi
-    export BENCH_ENGINE_VERSION=$tag RUSTMATION_EDITOR_TRACE_DETAIL=false
-    if [[ $mode == detailed ]]; then export RUSTMATION_EDITOR_TRACE_DETAIL=true; fi
+    export BENCH_ENGINE_VERSION=$tag WORMATION_EDITOR_TRACE_DETAIL=false
+    if [[ $mode == detailed ]]; then export WORMATION_EDITOR_TRACE_DETAIL=true; fi
     capture=$mode
     if [[ $comparison == control ]]; then capture=basic; fi
     prefix="$out/$pair-$mode"
@@ -67,11 +67,11 @@ for ((pair=1; pair<=pairs; pair++)); do
     cat > "$prefix-images.yml" <<YAML
 services:
   server:
-    image: rustmation-check-server:$tag
+    image: wormation-check-server:$tag
   worker:
-    image: rustmation-check-worker:$tag
+    image: wormation-check-worker:$tag
 YAML
-    active=(docker compose -p "rustmation-trace-compare-$$-$pair-$mode" -f bench/compose.yml -f "$prefix-images.yml" --profile bench)
+    active=(docker compose -p "wormation-trace-compare-$$-$pair-$mode" -f bench/compose.yml -f "$prefix-images.yml" --profile bench)
     "${active[@]}" up -d --wait --no-build --scale worker=2 > "$prefix-stack.log" 2>&1
     BENCH_URL="http://$("${active[@]}" port server 8080)"
     BENCH_DATABASE_URL="postgres://bench:bench@$("${active[@]}" port postgres 5432)/bench"

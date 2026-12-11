@@ -1,8 +1,8 @@
 //! Node abstraction executed by workers. Built-in nodes live here; WASM
-//! plugin nodes (see `rustmation-plugin-sdk`) are adapted to the same trait.
+//! plugin nodes (see `wormation-plugin-sdk`) are adapted to the same trait.
 //!
 //! Nodes exchange lists of items (JSON objects) over named ports; see
-//! `rustmation_engine` for the graph model.
+//! `wormation_engine` for the graph model.
 
 mod builtin;
 mod util;
@@ -13,16 +13,16 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use rustmation_credentials::CredentialResolver;
-use rustmation_engine::{MAIN_PORT, NodeCatalog};
 use serde::Serialize;
 use serde_json::Value;
+use wormation_credentials::CredentialResolver;
+use wormation_engine::{MAIN_PORT, NodeCatalog};
 
 pub mod binary;
 
 pub use builtin::http_auth::{HTTP_CREDENTIALS, apply as apply_http_credential};
 pub use builtin::{HttpOptions, SHELL_KIND};
-pub use rustmation_engine::MAIN_PORT as MAIN;
+pub use wormation_engine::MAIN_PORT as MAIN;
 
 /// A list of items; every item is a JSON object.
 pub type Items = Vec<Value>;
@@ -56,7 +56,7 @@ impl OutputSources {
 }
 
 pub struct LineageContext<'a> {
-    pub linked: rustmation_expr::LinkedItems<'a>,
+    pub linked: wormation_expr::LinkedItems<'a>,
     pub parents: &'a mut PortParents,
 }
 
@@ -86,7 +86,7 @@ pub enum NodeResult {
         errors: Vec<ItemError>,
     },
     Respond {
-        response: rustmation_triggers::WebhookResponse,
+        response: wormation_triggers::WebhookResponse,
         output: PortItems,
     },
     /// Pause the run until `until`, then execute the node again with
@@ -110,7 +110,7 @@ pub enum NodeResult {
     Ai {
         output: PortItems,
         errors: Vec<ItemError>,
-        usage: rustmation_ai::Usage,
+        usage: wormation_ai::Usage,
     },
     /// The host has already committed the waiting transition.
     Parked,
@@ -144,8 +144,8 @@ impl NodeError {
     }
 }
 
-impl From<rustmation_expr::ExprError> for NodeError {
-    fn from(err: rustmation_expr::ExprError) -> Self {
+impl From<wormation_expr::ExprError> for NodeError {
+    fn from(err: wormation_expr::ExprError) -> Self {
         Self::Execution(err.to_string())
     }
 }
@@ -175,7 +175,7 @@ pub struct NodeContext<'a> {
     pub cancellation: tokio_util::sync::CancellationToken,
     pub node_outputs: Option<&'a BTreeMap<String, Vec<Value>>>,
     pub lineage: Option<LineageContext<'a>>,
-    pub ai: Option<&'a dyn rustmation_ai::Runtime>,
+    pub ai: Option<&'a dyn wormation_ai::Runtime>,
 }
 
 impl NodeContext<'_> {
@@ -184,8 +184,8 @@ impl NodeContext<'_> {
         self.inputs.remove(MAIN_PORT).unwrap_or_default()
     }
 
-    pub fn scope(&self) -> rustmation_expr::Scope<'_> {
-        let mut scope = rustmation_expr::Scope::bare(self.run.run_id, self.run.input);
+    pub fn scope(&self) -> wormation_expr::Scope<'_> {
+        let mut scope = wormation_expr::Scope::bare(self.run.run_id, self.run.input);
         scope.node_outputs = self.node_outputs;
         scope.variables = self.run.variables;
         scope.linked_items = self.lineage.as_ref().map(|lineage| lineage.linked);
@@ -274,7 +274,7 @@ pub trait Node: Send + Sync {
     fn additional_credentials(
         &self,
         _config: &Value,
-    ) -> Result<Vec<rustmation_credentials::Reference>, String> {
+    ) -> Result<Vec<wormation_credentials::Reference>, String> {
         Ok(Vec::new())
     }
 
@@ -367,8 +367,8 @@ impl Registry {
 
     pub fn credential_references(
         &self,
-        definition: &rustmation_engine::FlowDefinition,
-    ) -> Result<Vec<rustmation_credentials::Reference>, String> {
+        definition: &wormation_engine::FlowDefinition,
+    ) -> Result<Vec<wormation_credentials::Reference>, String> {
         let mut references = Vec::new();
         for node in &definition.nodes {
             let Some(implementation) = self.nodes.get(node.kind.as_str()) else {
@@ -389,7 +389,7 @@ impl Registry {
                         node.id, field.field
                     )
                 })?;
-                references.push(rustmation_credentials::Reference {
+                references.push(wormation_credentials::Reference {
                     id,
                     allowed_types: field.types,
                 });
@@ -409,23 +409,23 @@ impl NodeCatalog for Registry {
         self.unavailable(kind).map_or(Ok(()), Err)
     }
 
-    fn check_config(&self, node: &rustmation_engine::Node) -> Result<(), String> {
-        if rustmation_triggers::subflow::is_batched(node)
+    fn check_config(&self, node: &wormation_engine::Node) -> Result<(), String> {
+        if wormation_triggers::subflow::is_batched(node)
             && (node.settings.retry.is_some()
-                || node.settings.on_error != rustmation_engine::OnError::Stop)
+                || node.settings.on_error != wormation_engine::OnError::Stop)
         {
             return Err("serial batches use the On failed batch policy; keep On error set to Stop and disable Retry on failure".into());
         }
         if node.kind == "core.deduplicate"
             && node.config["scope"] == "acrossRuns"
             && (node.settings.retry.is_some()
-                || node.settings.on_error != rustmation_engine::OnError::Stop)
+                || node.settings.on_error != wormation_engine::OnError::Stop)
         {
             return Err("across-run deduplication requires On error set to Stop and Retry on failure disabled".into());
         }
-        if node.kind == rustmation_engine::APPROVAL_KIND
+        if node.kind == wormation_engine::APPROVAL_KIND
             && (node.settings.retry.is_some()
-                || node.settings.on_error != rustmation_engine::OnError::Stop)
+                || node.settings.on_error != wormation_engine::OnError::Stop)
         {
             return Err(
                 "Approval requires On error set to Stop and Retry on failure disabled".into(),
@@ -442,14 +442,14 @@ impl NodeCatalog for Registry {
         self.nodes.get(kind).is_some_and(|n| n.descriptor().trigger)
     }
 
-    fn input_ports(&self, node: &rustmation_engine::Node) -> Vec<String> {
+    fn input_ports(&self, node: &wormation_engine::Node) -> Vec<String> {
         self.nodes
             .get(node.kind.as_str())
             .map(|n| n.input_ports(&node.config))
             .unwrap_or_default()
     }
 
-    fn declared_output_ports(&self, node: &rustmation_engine::Node) -> Vec<String> {
+    fn declared_output_ports(&self, node: &wormation_engine::Node) -> Vec<String> {
         self.nodes
             .get(node.kind.as_str())
             .map(|n| n.output_ports(&node.config))

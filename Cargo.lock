@@ -5999,470 +5999,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustmation-ai"
-version = "0.5.0"
-dependencies = [
- "async-trait",
- "axum",
- "chrono",
- "reqwest",
- "rustmation-credentials",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "zeroize",
-]
-
-[[package]]
-name = "rustmation-api-proto"
-version = "0.5.0"
-dependencies = [
- "prost",
- "protox",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
-]
-
-[[package]]
-name = "rustmation-app"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "jsonschema",
- "reqwest",
- "rustmation-credentials",
- "rustmation-db",
- "rustmation-engine",
- "rustmation-nodes",
- "rustmation-triggers",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "zeroize",
-]
-
-[[package]]
-name = "rustmation-assistant"
-version = "0.5.0"
-dependencies = [
- "rustmation-ai",
- "rustmation-app",
- "rustmation-engine",
- "rustmation-expr",
- "rustmation-nodes",
- "rustmation-triggers",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "rustmation-auth"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "argon2",
- "base64 0.22.1",
- "chrono",
- "hex",
- "openidconnect",
- "rand 0.10.5",
- "reqwest",
- "rustmation-db",
- "serde_json",
- "sha2 0.11.3",
- "sqlx",
- "subtle",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "rustmation-bench"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "chrono",
- "clap",
- "reqwest",
- "rustmation-api-proto",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "tonic",
- "uuid",
-]
-
-[[package]]
-name = "rustmation-code-plugin"
-version = "0.5.0"
-dependencies = [
- "boa_engine",
- "rustmation-expr",
- "rustmation-plugin-sdk",
- "serde_json",
-]
-
-[[package]]
-name = "rustmation-credentials"
-version = "0.5.0"
-dependencies = [
- "async-trait",
- "aws-config",
- "aws-sdk-secretsmanager",
- "chrono",
- "crypto_box",
- "curve25519-dalek 4.1.3",
- "hex",
- "reqwest",
- "secrecy",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "thiserror 2.0.21",
- "tokio",
- "url",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "rustmation-db"
-version = "0.5.0"
-dependencies = [
- "bytes",
- "chrono",
- "futures-util",
- "rustmation-ai",
- "rustmation-credentials",
- "rustmation-engine",
- "rustmation-expr",
- "rustmation-observability",
- "rustmation-triggers",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "rustmation-engine"
-version = "0.5.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "rustmation-expr"
-version = "0.5.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "chrono-tz",
- "hex",
- "md-5",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "thiserror 2.0.21",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "rustmation-hello-plugin"
-version = "0.5.0"
-dependencies = [
- "rustmation-plugin-sdk",
- "serde_json",
-]
-
-[[package]]
-name = "rustmation-integrations"
-version = "0.5.0"
-dependencies = [
- "async-imap",
- "async-stream",
- "async-trait",
- "axum",
- "base64 0.22.1",
- "bytes",
- "cap-std",
- "chrono",
- "csv",
- "feed-rs",
- "futures-util",
- "hex",
- "lettre",
- "mail-parser",
- "object_store",
- "quick-xml",
- "rand 0.10.5",
- "redis",
- "reqwest",
- "rskafka",
- "rumqttc",
- "russh",
- "russh-sftp",
- "rustls 0.23.48",
- "rustls-native-certs",
- "rustmation-credentials",
- "rustmation-db",
- "rustmation-expr",
- "rustmation-nodes",
- "rustmation-triggers",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "sqlx",
- "tokio",
- "tokio-rustls 0.26.6",
- "tokio-util",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "rustmation-mcp"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "axum",
- "chrono",
- "reqwest",
- "rmcp",
- "rustmation-app",
- "rustmation-auth",
- "rustmation-db",
- "rustmation-engine",
- "rustmation-expr",
- "rustmation-nodes",
- "rustmation-plugin-host",
- "rustmation-triggers",
- "rustmation-worker",
- "schemars 1.2.3",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "tokio-util",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "rustmation-nodes"
-version = "0.5.0"
-dependencies = [
- "async-trait",
- "axum",
- "base64 0.22.1",
- "bytes",
- "chrono",
- "chrono-tz",
- "cssparser",
- "fake",
- "futures-util",
- "hex",
- "htmd",
- "html5ever",
- "quick-xml",
- "rand 0.10.5",
- "reqwest",
- "rmcp",
- "roxmltree",
- "rustmation-ai",
- "rustmation-credentials",
- "rustmation-engine",
- "rustmation-expr",
- "rustmation-triggers",
- "saphyr-parser",
- "scraper",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "thiserror 2.0.21",
- "tiktoken-rs",
- "tokio",
- "tokio-util",
- "tracing",
- "url",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "rustmation-observability"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "axum",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "prometheus",
- "sqlx",
- "sysinfo",
- "tokio",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "rustmation-plugin-host"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "clap",
- "ed25519-dalek 2.2.0",
- "hex",
- "reqwest",
- "rustmation-credentials",
- "rustmation-db",
- "rustmation-nodes",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tokio",
- "tokio-util",
- "toml 1.2.1+spec-1.1.0",
- "tracing",
- "uuid",
- "wasmtime",
- "wasmtime-wasi",
-]
-
-[[package]]
-name = "rustmation-plugin-sdk"
-version = "0.5.0"
-dependencies = [
- "serde_json",
- "wit-bindgen 0.64.0",
-]
-
-[[package]]
-name = "rustmation-server"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.22.1",
- "chrono",
- "clap",
- "dotenvy",
- "hex",
- "image",
- "prost",
- "rand 0.10.5",
- "rpassword",
- "rustmation-ai",
- "rustmation-api-proto",
- "rustmation-app",
- "rustmation-assistant",
- "rustmation-auth",
- "rustmation-credentials",
- "rustmation-db",
- "rustmation-engine",
- "rustmation-expr",
- "rustmation-integrations",
- "rustmation-mcp",
- "rustmation-nodes",
- "rustmation-observability",
- "rustmation-plugin-host",
- "rustmation-triggers",
- "rustmation-worker",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "sqlx",
- "subtle",
- "tokio",
- "tokio-stream",
- "tokio-util",
- "tonic",
- "tonic-health",
- "tonic-web",
- "tracing",
- "url",
- "zeroize",
-]
-
-[[package]]
-name = "rustmation-triggers"
-version = "0.5.0"
-dependencies = [
- "chrono",
- "chrono-tz",
- "cron",
- "rustmation-engine",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "rustmation-worker"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "chrono",
- "clap",
- "dotenvy",
- "futures-util",
- "hex",
- "reqwest",
- "rustmation-ai",
- "rustmation-app",
- "rustmation-assistant",
- "rustmation-credentials",
- "rustmation-db",
- "rustmation-engine",
- "rustmation-expr",
- "rustmation-integrations",
- "rustmation-nodes",
- "rustmation-observability",
- "rustmation-plugin-host",
- "rustmation-triggers",
- "serde_json",
- "sha2 0.11.3",
- "sqlx",
- "tokio",
- "tokio-util",
- "tracing",
- "uuid",
- "zeroize",
-]
-
-[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9119,6 +8655,470 @@ dependencies = [
  "group",
  "hybrid-array",
  "primefield",
+]
+
+[[package]]
+name = "wormation-ai"
+version = "0.5.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "wormation-credentials",
+ "zeroize",
+]
+
+[[package]]
+name = "wormation-api-proto"
+version = "0.5.0"
+dependencies = [
+ "prost",
+ "protox",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+]
+
+[[package]]
+name = "wormation-app"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "jsonschema",
+ "reqwest",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "wormation-credentials",
+ "wormation-db",
+ "wormation-engine",
+ "wormation-nodes",
+ "wormation-triggers",
+ "zeroize",
+]
+
+[[package]]
+name = "wormation-assistant"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "wormation-ai",
+ "wormation-app",
+ "wormation-engine",
+ "wormation-expr",
+ "wormation-nodes",
+ "wormation-triggers",
+]
+
+[[package]]
+name = "wormation-auth"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "base64 0.22.1",
+ "chrono",
+ "hex",
+ "openidconnect",
+ "rand 0.10.5",
+ "reqwest",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "wormation-db",
+]
+
+[[package]]
+name = "wormation-bench"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tonic",
+ "uuid",
+ "wormation-api-proto",
+]
+
+[[package]]
+name = "wormation-code-plugin"
+version = "0.5.0"
+dependencies = [
+ "boa_engine",
+ "serde_json",
+ "wormation-expr",
+ "wormation-plugin-sdk",
+]
+
+[[package]]
+name = "wormation-credentials"
+version = "0.5.0"
+dependencies = [
+ "async-trait",
+ "aws-config",
+ "aws-sdk-secretsmanager",
+ "chrono",
+ "crypto_box",
+ "curve25519-dalek 4.1.3",
+ "hex",
+ "reqwest",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "wormation-db"
+version = "0.5.0"
+dependencies = [
+ "bytes",
+ "chrono",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+ "wormation-ai",
+ "wormation-credentials",
+ "wormation-engine",
+ "wormation-expr",
+ "wormation-observability",
+ "wormation-triggers",
+]
+
+[[package]]
+name = "wormation-engine"
+version = "0.5.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "wormation-expr"
+version = "0.5.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "chrono-tz",
+ "hex",
+ "md-5",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "wormation-hello-plugin"
+version = "0.5.0"
+dependencies = [
+ "serde_json",
+ "wormation-plugin-sdk",
+]
+
+[[package]]
+name = "wormation-integrations"
+version = "0.5.0"
+dependencies = [
+ "async-imap",
+ "async-stream",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "cap-std",
+ "chrono",
+ "csv",
+ "feed-rs",
+ "futures-util",
+ "hex",
+ "lettre",
+ "mail-parser",
+ "object_store",
+ "quick-xml",
+ "rand 0.10.5",
+ "redis",
+ "reqwest",
+ "rskafka",
+ "rumqttc",
+ "russh",
+ "russh-sftp",
+ "rustls 0.23.48",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tokio",
+ "tokio-rustls 0.26.6",
+ "tokio-util",
+ "tracing",
+ "url",
+ "wormation-credentials",
+ "wormation-db",
+ "wormation-expr",
+ "wormation-nodes",
+ "wormation-triggers",
+]
+
+[[package]]
+name = "wormation-mcp"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "reqwest",
+ "rmcp",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "wormation-app",
+ "wormation-auth",
+ "wormation-db",
+ "wormation-engine",
+ "wormation-expr",
+ "wormation-nodes",
+ "wormation-plugin-host",
+ "wormation-triggers",
+ "wormation-worker",
+]
+
+[[package]]
+name = "wormation-nodes"
+version = "0.5.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "chrono-tz",
+ "cssparser",
+ "fake",
+ "futures-util",
+ "hex",
+ "htmd",
+ "html5ever",
+ "quick-xml",
+ "rand 0.10.5",
+ "reqwest",
+ "rmcp",
+ "roxmltree",
+ "saphyr-parser",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tiktoken-rs",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "wormation-ai",
+ "wormation-credentials",
+ "wormation-engine",
+ "wormation-expr",
+ "wormation-triggers",
+ "zeroize",
+]
+
+[[package]]
+name = "wormation-observability"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "prometheus",
+ "sqlx",
+ "sysinfo",
+ "tokio",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "wormation-plugin-host"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "ed25519-dalek 2.2.0",
+ "hex",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tokio-util",
+ "toml 1.2.1+spec-1.1.0",
+ "tracing",
+ "uuid",
+ "wasmtime",
+ "wasmtime-wasi",
+ "wormation-credentials",
+ "wormation-db",
+ "wormation-nodes",
+]
+
+[[package]]
+name = "wormation-plugin-sdk"
+version = "0.5.0"
+dependencies = [
+ "serde_json",
+ "wit-bindgen 0.64.0",
+]
+
+[[package]]
+name = "wormation-server"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "dotenvy",
+ "hex",
+ "image",
+ "prost",
+ "rand 0.10.5",
+ "rpassword",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "subtle",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "tonic",
+ "tonic-health",
+ "tonic-web",
+ "tracing",
+ "url",
+ "wormation-ai",
+ "wormation-api-proto",
+ "wormation-app",
+ "wormation-assistant",
+ "wormation-auth",
+ "wormation-credentials",
+ "wormation-db",
+ "wormation-engine",
+ "wormation-expr",
+ "wormation-integrations",
+ "wormation-mcp",
+ "wormation-nodes",
+ "wormation-observability",
+ "wormation-plugin-host",
+ "wormation-triggers",
+ "wormation-worker",
+ "zeroize",
+]
+
+[[package]]
+name = "wormation-triggers"
+version = "0.5.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "cron",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+ "uuid",
+ "wormation-engine",
+]
+
+[[package]]
+name = "wormation-worker"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "clap",
+ "dotenvy",
+ "futures-util",
+ "hex",
+ "reqwest",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "wormation-ai",
+ "wormation-app",
+ "wormation-assistant",
+ "wormation-credentials",
+ "wormation-db",
+ "wormation-engine",
+ "wormation-expr",
+ "wormation-integrations",
+ "wormation-nodes",
+ "wormation-observability",
+ "wormation-plugin-host",
+ "wormation-triggers",
+ "zeroize",
 ]
 
 [[package]]

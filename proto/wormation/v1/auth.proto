@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package wormation.v1;
+
+// Local login, browser sessions and scoped API tokens.
+service AuthService {
+  rpc Login(LoginRequest) returns (LoginResponse);
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+  rpc GetCurrentUser(GetCurrentUserRequest) returns (GetCurrentUserResponse);
+  rpc ListApiTokens(ListApiTokensRequest) returns (ListApiTokensResponse);
+  rpc IssueApiToken(IssueApiTokenRequest) returns (IssueApiTokenResponse);
+  rpc RevokeApiToken(RevokeApiTokenRequest) returns (RevokeApiTokenResponse);
+}
+
+message ApiToken {
+  string id = 1;
+  string name = 2;
+  bool service = 3;
+  repeated string scopes = 4;
+  string expires_at = 5;
+  string last_used_at = 6;
+  string created_at = 7;
+}
+
+message ListApiTokensRequest {}
+
+message ListApiTokensResponse {
+  repeated ApiToken tokens = 1;
+  repeated string available_scopes = 2;
+  bool can_issue_service_tokens = 3;
+}
+
+message IssueApiTokenRequest {
+  string name = 1;
+  bool service = 2;
+  repeated string scopes = 3;
+  // RFC 3339; empty means no expiry.
+  string expires_at = 4;
+}
+
+message IssueApiTokenResponse {
+  ApiToken metadata = 1;
+  // The token is only returned at creation.
+  string token = 2;
+}
+
+message RevokeApiTokenRequest {
+  string id = 1;
+}
+
+message RevokeApiTokenResponse {}
+
+message User {
+  string id = 1;
+  string email = 2;
+  string display_name = 3;
+  string tenant_id = 4;
+  string role = 5;
+  bool super_admin = 6;
+}
+
+message LoginRequest {
+  string email = 1;
+  string password = 2;
+  // Issue a browser cookie rather than returning a bearer token in the body.
+  bool browser_session = 3;
+}
+
+message LoginResponse {
+  // Opaque bearer token.
+  string token = 1;
+  User user = 2;
+}
+
+message LogoutRequest {}
+
+message LogoutResponse {}
+
+message GetCurrentUserRequest {}
+
+message GetCurrentUserResponse {
+  User user = 1;
+}

@@ -7,7 +7,7 @@ import {
   BeginDatabaseCatalogResponseSchema,
   type GetDatabaseCatalogResponse,
   GetDatabaseCatalogResponseSchema,
-} from '@/gen/rustmation/v1/credential_pb'
+} from '@/gen/wormation/v1/credential_pb'
 
 import DatabaseCatalogPicker from './DatabaseCatalogPicker.vue'
 

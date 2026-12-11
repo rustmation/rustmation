@@ -34,14 +34,14 @@ services:
 
   server:
     profiles: [bench]
-    image: rustmation-bench-server:local
+    image: wormation-bench-server:local
     build: { context: .., dockerfile: docker/Dockerfile, target: server }
     cpus: 2
     environment:
       <<: *rust-env
-      RUSTMATION_BOOTSTRAP_ADMIN_EMAIL: bench@example.invalid
-      RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD: local-bench-password
-      RUSTMATION_EDITOR_TRACE_DETAIL: ${RUSTMATION_EDITOR_TRACE_DETAIL:-false}
+      WORMATION_BOOTSTRAP_ADMIN_EMAIL: bench@example.invalid
+      WORMATION_BOOTSTRAP_ADMIN_PASSWORD: local-bench-password
+      WORMATION_EDITOR_TRACE_DETAIL: ${WORMATION_EDITOR_TRACE_DETAIL:-false}
     ports: ["127.0.0.1::8080"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -49,16 +49,16 @@ services:
 
   worker:
     profiles: [bench]
-    image: rustmation-bench-worker:local
+    image: wormation-bench-worker:local
     build: { context: .., dockerfile: docker/Dockerfile, target: worker }
     cpus: 2
-    entrypoint: ["/bin/sh", "-ec", "exec /usr/local/bin/rustmation-worker --worker-id \"$$(hostname)\""]
+    entrypoint: ["/bin/sh", "-ec", "exec /usr/local/bin/wormation-worker --worker-id \"$$(hostname)\""]
     environment:
       <<: *rust-env
-      RUSTMATION_WORKER_CONCURRENCY: "4"
-      RUSTMATION_WORKER_PARALLEL_NODE_SLOTS: "${BENCH_PARALLEL_NODE_SLOTS:-1}"
-      RUSTMATION_WORKER_POLL_SECS: "1"
-      RUSTMATION_WORKER_METRICS_LISTEN: "0.0.0.0:9091"
+      WORMATION_WORKER_CONCURRENCY: "4"
+      WORMATION_WORKER_PARALLEL_NODE_SLOTS: "${BENCH_PARALLEL_NODE_SLOTS:-1}"
+      WORMATION_WORKER_POLL_SECS: "1"
+      WORMATION_WORKER_METRICS_LISTEN: "0.0.0.0:9091"
     ports: ["127.0.0.1::9091"]
     deploy:
       replicas: 2

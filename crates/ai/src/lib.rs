@@ -11,7 +11,7 @@ pub use schema::Schema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use rustmation_credentials::descriptor::{OPENROUTER_API, OPPER_API};
+use wormation_credentials::descriptor::{OPENROUTER_API, OPPER_API};
 
 pub const CHAT_CREDENTIALS: &[&str] = &[
     "anthropicApi",

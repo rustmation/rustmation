@@ -8,7 +8,7 @@ Run it on the same host and Docker configuration before and after a performance 
 just bench latency-small
 just bench throughput --clients 100 --seconds 60
 just bench all --require-success --output-dir target/bench-results
-just bench-compare bench/results/rustmation-throughput-100.json target/bench-results/rustmation-throughput-100.json
+just bench-compare bench/results/wormation-throughput-100.json target/bench-results/wormation-throughput-100.json
 ----
 
 The default output directory is `target/bench-results/`. Each JSON file records the scenario, load, engine version, Git revision and dirty state, host, topology, measurements, and errors.
@@ -73,7 +73,7 @@ since PostgreSQL last reset the database statistics.
 ----
 just dev-deps --profile observability
 # Start the server and worker with OTLP_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
-# Set RUSTMATION_WORKER_METRICS_LISTEN=127.0.0.1:9091 for the worker metrics listener
+# Set WORMATION_WORKER_METRICS_LISTEN=127.0.0.1:9091 for the worker metrics listener
 just dev-urls
 ----
 
@@ -82,10 +82,10 @@ Webhook and gRPC requests propagate W3C trace context through the queued run. A 
 
 Scrape the API's `/metrics` and the optional worker listeners' `/metrics`. Keep those listeners on networks reachable by your scraper:
 
-* `rustmation_runs_total` (label `status`) counts committed terminal transitions; add the rates across servers and workers.
-* `rustmation_run_duration_seconds` includes queueing and configured waits. `rustmation_queue_wait_seconds` measures time from eligibility to claim for each attempt.
-* `rustmation_node_duration_seconds` (label `type`) measures node execution with input/output I/O; `rustmation_node_output_bytes` measures persisted, serialized output per successful node.
-* `rustmation_queue_depth` is shared database state; use `max` across server replicas. Add `rustmation_worker_active_runs` across workers to see occupied slots.
-* `rustmation_db_pool_size`, `rustmation_db_pool_idle`, and `rustmation_db_pool_max` describe each process's pool.
+* `wormation_runs_total` (label `status`) counts committed terminal transitions; add the rates across servers and workers.
+* `wormation_run_duration_seconds` includes queueing and configured waits. `wormation_queue_wait_seconds` measures time from eligibility to claim for each attempt.
+* `wormation_node_duration_seconds` (label `type`) measures node execution with input/output I/O; `wormation_node_output_bytes` measures persisted, serialized output per successful node.
+* `wormation_queue_depth` is shared database state; use `max` across server replicas. Add `wormation_worker_active_runs` across workers to see occupied slots.
+* `wormation_db_pool_size`, `wormation_db_pool_idle`, and `wormation_db_pool_max` describe each process's pool.
 
 Import `bench/observability/grafana.json` into Grafana and select the Prometheus data source that scrapes these endpoints.

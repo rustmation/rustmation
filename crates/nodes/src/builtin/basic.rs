@@ -141,7 +141,7 @@ mod tests {
                 variables: &Value::Null,
             },
             resumed: false,
-            credentials: &rustmation_credentials::NoCredentials,
+            credentials: &wormation_credentials::NoCredentials,
             collect_item_errors: false,
             cancellation: Default::default(),
             node_outputs: None,

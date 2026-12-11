@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import type { Credential, CredentialType } from '@/gen/rustmation/v1/credential_pb'
+import type { Credential, CredentialType } from '@/gen/wormation/v1/credential_pb'
 
 import SimpleSelect from './SimpleSelect.vue'
 
@@ -33,7 +33,7 @@ const options = computed(() => available.value.map((type) => ({ value: type.type
 const selected = computed(() => available.value.find((type) => type.type === typeId.value))
 const replacingSecrets = computed(() => props.credential?.encryptionKeyMismatch ?? false)
 const sourceOptions = [
-  { value: 'sealed', label: 'Stored in Rustmation' },
+  { value: 'sealed', label: 'Stored in Wormation' },
   { value: 'external', label: 'External secret alias' },
 ]
 const editableFields = computed(() => selected.value?.fields.filter((field) => !replacingSecrets.value || field.secret))

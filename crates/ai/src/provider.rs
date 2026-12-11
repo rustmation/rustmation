@@ -1,12 +1,12 @@
 use std::{collections::HashSet, time::Duration};
 
 use reqwest::{Method, RequestBuilder, StatusCode, Url, header};
-use rustmation_credentials::{
+use serde::Deserialize;
+use serde_json::{Value, json};
+use wormation_credentials::{
     Resolved,
     descriptor::{OPENROUTER_API, OPPER_API},
 };
-use serde::Deserialize;
-use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::{

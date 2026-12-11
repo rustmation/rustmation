@@ -13,15 +13,15 @@ use std::time::Duration;
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash};
 use chrono::Utc;
-use rustmation_db::{DbError, PgPool, Uuid, sessions, users};
 use sha2::{Digest, Sha256};
+use wormation_db::{DbError, PgPool, Uuid, sessions, users};
 
 pub use api_tokens::{ApiToken, Scope};
 pub use rate_limit::RateLimiter;
 pub use roles::Role;
 
 pub fn publish_scope() -> Scope {
-    if std::env::var("RUSTMATION_PUBLISH_ADMIN_ONLY").as_deref() == Ok("true") {
+    if std::env::var("WORMATION_PUBLISH_ADMIN_ONLY").as_deref() == Ok("true") {
         Scope::Admin
     } else {
         Scope::FlowsWrite
@@ -115,7 +115,7 @@ fn session_expiry() -> chrono::DateTime<Utc> {
 /// same time whether or not the account exists.
 fn dummy_hash() -> &'static str {
     static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    HASH.get_or_init(|| hash_password("rustmation-timing-equalizer").expect("hashing works"))
+    HASH.get_or_init(|| hash_password("wormation-timing-equalizer").expect("hashing works"))
 }
 
 /// Checks credentials and opens a session. Returns the bearer token, or
@@ -155,7 +155,7 @@ pub async fn local_login(
     let Some(user) = user.filter(|user| valid && !user.password_hash.is_empty()) else {
         return Ok(None);
     };
-    let memberships = rustmation_db::team::memberships(pool, user.id).await?;
+    let memberships = wormation_db::team::memberships(pool, user.id).await?;
     let Some(tenant) = memberships
         .iter()
         .filter(|membership| membership.local_login)
@@ -166,7 +166,7 @@ pub async fn local_login(
     };
     let session = open_session(pool, user.id, tenant.id, browser, true).await?;
     if session.is_some() {
-        rustmation_db::team::audit(
+        wormation_db::team::audit(
             pool,
             tenant.id,
             Some(user.id),
@@ -329,7 +329,7 @@ mod tests {
     }
 
     /// Needs Postgres: `just test-db`.
-    #[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
     #[ignore = "needs Postgres (just test-db)"]
     async fn concurrent_bootstrap_creates_one_user(pool: PgPool) {
         let (first, second) = tokio::join!(
@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(users::count(&pool).await.unwrap(), 1);
     }
 
-    #[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
     #[ignore = "needs Postgres (just test-db)"]
     async fn login_session_lifecycle(pool: PgPool) {
         assert!(
@@ -374,7 +374,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(principal.tenant_id, rustmation_db::DEFAULT_TENANT_ID);
+        assert_eq!(principal.tenant_id, wormation_db::DEFAULT_TENANT_ID);
 
         assert_eq!(authenticate(&pool, &token).await.unwrap(), Some(principal));
         logout(&pool, &token).await.unwrap();

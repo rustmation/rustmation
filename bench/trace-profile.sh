@@ -6,14 +6,14 @@ set -euo pipefail
 tag=${1:?image tag required}
 out=${2:?results directory required}
 seconds=${BENCH_TRACE_PROFILE_SECONDS:-25}
-driver=${BENCH_DRIVER:-target/release/rustmation-bench}
+driver=${BENCH_DRIVER:-target/release/wormation-bench}
 mkdir -p "$out"
 cat > "$out/profile-compose.yml" <<YAML
 services:
   server:
-    image: rustmation-check-server:$tag
+    image: wormation-check-server:$tag
   worker:
-    image: rustmation-check-worker:$tag
+    image: wormation-check-worker:$tag
   postgres:
     command:
       - postgres
@@ -24,9 +24,9 @@ services:
       - -c
       - pg_stat_statements.track=all
 YAML
-compose=(docker compose -p "rustmation-trace-profile-$$" -f bench/compose.yml -f "$out/profile-compose.yml" --profile bench)
+compose=(docker compose -p "wormation-trace-profile-$$" -f bench/compose.yml -f "$out/profile-compose.yml" --profile bench)
 trap '"${compose[@]}" down -v >&2' EXIT
-export RUSTMATION_EDITOR_TRACE_DETAIL=false BENCH_ENGINE_VERSION=$tag
+export WORMATION_EDITOR_TRACE_DETAIL=false BENCH_ENGINE_VERSION=$tag
 export BENCH_TOPOLOGY='One 2-CPU server, two 2-CPU workers (4 run slots each), PostgreSQL 18 (2 CPUs) with pg_stat_statements.track=all'
 "${compose[@]}" up -d --wait --no-build --scale worker=2 > "$out/stack.log" 2>&1
 BENCH_URL="http://$("${compose[@]}" port server 8080)"

@@ -1,5 +1,5 @@
-name: rustmation
-title: Rustmation
+name: wormation
+title: Wormation
 # The version comes from the git branch the docs are built from:
 #   main         -> next (prerelease, docs for the unreleased code)
 #   release/X.Y  -> X.Y

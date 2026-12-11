@@ -217,7 +217,7 @@ impl Node for Merge {
                     return Err(NodeError::Config("both match fields are required".into()));
                 }
                 let key = |item: &Value, field: &str| {
-                    get_path(item, field.trim()).map(rustmation_expr::to_text)
+                    get_path(item, field.trim()).map(wormation_expr::to_text)
                 };
                 let a = take(1);
                 let b = take(2);

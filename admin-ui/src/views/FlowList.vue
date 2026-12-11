@@ -24,7 +24,7 @@ import TagPicker from '@/flow/TagPicker.vue'
 import { folderPath, groupBy, type SubflowPage } from '@/flow/directory'
 import { flowListQuery, hasFlowListQuery } from '@/flow/listViewState'
 import { formatTime } from '@/flow/runview'
-import { FlowActivityFilter, FlowListStateSchema, FlowSchema, FlowVersionView, SubflowRole, type Flow, type FlowFolder, type FlowListState, type SavedFlowListView } from '@/gen/rustmation/v1/flow_pb'
+import { FlowActivityFilter, FlowListStateSchema, FlowSchema, FlowVersionView, SubflowRole, type Flow, type FlowFolder, type FlowListState, type SavedFlowListView } from '@/gen/wormation/v1/flow_pb'
 import { useAuthStore } from '@/stores/auth'
 
 type FolderRow = { kind: 'folder'; id: string; folder?: FlowFolder; depth: number }
@@ -78,7 +78,7 @@ let changedOnMount = false
 let pendingState: FlowListState | undefined
 let remembering = false
 let expandFolderTimer: ReturnType<typeof setTimeout> | undefined
-const directoryDragType = 'application/x-rustmation-directory-item'
+const directoryDragType = 'application/x-wormation-directory-item'
 const unfiledGroup = 'unfiled'
 
 const viewOptions = [{ value: 'folders', label: 'Folders' }, { value: 'flat', label: 'Flat list' }]

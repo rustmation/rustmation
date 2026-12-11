@@ -1,5 +1,5 @@
 [package]
-name = "rustmation-observability"
+name = "wormation-observability"
 description = "Shared OpenTelemetry tracing and Prometheus metrics"
 version.workspace = true
 edition.workspace = true

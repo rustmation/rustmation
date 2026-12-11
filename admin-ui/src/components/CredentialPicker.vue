@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 
 import { credentialClient, errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import type { Credential } from '@/gen/rustmation/v1/credential_pb'
+import type { Credential } from '@/gen/wormation/v1/credential_pb'
 
 import CredentialEditor from './CredentialEditor.vue'
 import SimpleSelect from './SimpleSelect.vue'

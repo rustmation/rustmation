@@ -1,6 +1,6 @@
 [package]
-name = "rustmation-api-proto"
-description = "Generated Rust bindings for the Rustmation gRPC API"
+name = "wormation-api-proto"
+description = "Generated Rust bindings for the Wormation gRPC API"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,6 +1,6 @@
 import { clone, create } from '@bufbuild/protobuf'
 
-import { type Flow, FlowEdgeSchema, FlowNodeSchema } from '@/gen/rustmation/v1/flow_pb'
+import { type Flow, FlowEdgeSchema, FlowNodeSchema } from '@/gen/wormation/v1/flow_pb'
 import { nextNodeId } from './convert'
 
 /** Undo snapshots are small, isolated drafts; redo is dropped on a new edit. */

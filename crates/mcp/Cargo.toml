@@ -1,6 +1,6 @@
 [package]
-name = "rustmation-mcp"
-description = "Scoped Model Context Protocol API for Rustmation"
+name = "wormation-mcp"
+description = "Scoped Model Context Protocol API for Wormation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,14 +9,14 @@ publish.workspace = true
 [dependencies]
 axum.workspace = true
 rmcp.workspace = true
-rustmation-app.workspace = true
-rustmation-auth.workspace = true
-rustmation-db.workspace = true
-rustmation-engine.workspace = true
-rustmation-nodes.workspace = true
-rustmation-plugin-host.workspace = true
-rustmation-expr.workspace = true
-rustmation-triggers.workspace = true
+wormation-app.workspace = true
+wormation-auth.workspace = true
+wormation-db.workspace = true
+wormation-engine.workspace = true
+wormation-nodes.workspace = true
+wormation-plugin-host.workspace = true
+wormation-expr.workspace = true
+wormation-triggers.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -29,6 +29,6 @@ tokio = { workspace = true, features = ["io-std"] }
 [dev-dependencies]
 chrono.workspace = true
 rmcp = { workspace = true, features = ["transport-streamable-http-client-reqwest"] }
-rustmation-worker.workspace = true
+wormation-worker.workspace = true
 sqlx.workspace = true
 tokio-util.workspace = true

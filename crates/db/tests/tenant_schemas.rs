@@ -1,9 +1,9 @@
-use rustmation_db::{
+use serde_json::json;
+use wormation_db::{
     DEFAULT_TENANT_ID, MIGRATOR, PgPool, RunStatus, Uuid, flow_directory, flows, queue, team,
     triggers, users,
 };
-use rustmation_engine::FlowDefinition;
-use serde_json::json;
+use wormation_engine::FlowDefinition;
 
 async fn save_flow(pool: &PgPool, tenant: Uuid) -> Uuid {
     flows::save(
@@ -201,7 +201,7 @@ async fn moves_existing_tenants_and_provisions_new_ones(pool: PgPool) {
         .unwrap();
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn avoids_existing_schema_names_and_identifier_truncation(pool: PgPool) {
     sqlx::query("CREATE SCHEMA tenant_reserved")

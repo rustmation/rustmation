@@ -3,10 +3,10 @@ mod logo;
 
 use std::time::Duration;
 
-use rustmation_db::{PgPool, appearance, diagnostics::database_stats, workers};
-use rustmation_observability::process::{ProcessUsage, sample_usage};
 use tokio::{sync::watch, time::timeout};
 use tonic::{Request, Response, Status, metadata::MetadataValue};
+use wormation_db::{PgPool, appearance, diagnostics::database_stats, workers};
+use wormation_observability::process::{ProcessUsage, sample_usage};
 
 use super::{
     db_err,
@@ -21,10 +21,10 @@ pub struct SystemApi {
 }
 
 impl SystemApi {
-    pub fn new(pool: PgPool, credential_key: Option<&rustmation_credentials::SealKey>) -> Self {
+    pub fn new(pool: PgPool, credential_key: Option<&wormation_credentials::SealKey>) -> Self {
         Self {
             pool,
-            credential_key_id: credential_key.map(rustmation_credentials::SealKey::id),
+            credential_key_id: credential_key.map(wormation_credentials::SealKey::id),
             process: sample_usage(),
         }
     }

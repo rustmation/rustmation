@@ -81,7 +81,7 @@ Paired geometric changes were **−8.3% throughput** and **+19.8% p99 latency**.
 The resampled 5th–95th percentiles were −34.5% to +16.0% for throughput
 and −29.5% to +80.4% for p99 latency. This comparison still did not establish
 the 5% bound. Basic timing stays on by default, with detailed capture available
-via `RUSTMATION_EDITOR_TRACE_DETAIL=true`.
+via `WORMATION_EDITOR_TRACE_DETAIL=true`.
 
 ## Budget writes only on overflow
 
@@ -256,7 +256,7 @@ or p99 under uninstrumented load.
 
 Four more pairs used release build `43dbb83` on the same host, with a fresh
 stack per sample and no profiling extension or benchmark capture trigger.
-The benchmark set `RUSTMATION_EDITOR_TRACE_DETAIL` at server startup and
+The benchmark set `WORMATION_EDITOR_TRACE_DETAIL` at server startup and
 alternated mode order. Each sample used the same 12-second warmup, 1,500
 single-client runs, and a 45-second 100-client window.
 
@@ -276,6 +276,9 @@ segments; the 32,353 detailed runs wrote 129,412 segments and no budget rows.
 Neither 5% bound was established. Detailed capture remains opt-in.
 
 ## Reproduce the comparison
+
+Use a checkout from before the Wormation rename for the historical images and
+driver commands below. The newer benchmark driver targets the `wormation.v1` API.
 
 The current benchmark sends the same draft payload for `--capture basic` and
 `--capture detailed` and checks the reported capture mode before measuring.
@@ -346,13 +349,15 @@ records `pg_stat_statements` time and WAL with and without detailed capture.
 Nested statements are included in their caller's time and must not be added
 to it. Use uninstrumented stacks for the performance gates.
 
+On the current checkout, measure basic and detailed capture with:
+
 ```shell
-RUSTMATION_EDITOR_TRACE_DETAIL=false just bench throughput --capture basic --clients 100 --seconds 30 --require-success --output target/bench-results/trace-throughput-basic.json
-RUSTMATION_EDITOR_TRACE_DETAIL=true just bench throughput --capture detailed --clients 100 --seconds 30 --require-success --output target/bench-results/trace-throughput-detailed.json
+WORMATION_EDITOR_TRACE_DETAIL=false just bench throughput --capture basic --clients 100 --seconds 30 --require-success --output target/bench-results/trace-throughput-basic.json
+WORMATION_EDITOR_TRACE_DETAIL=true just bench throughput --capture detailed --clients 100 --seconds 30 --require-success --output target/bench-results/trace-throughput-detailed.json
 just bench-compare target/bench-results/trace-throughput-basic.json target/bench-results/trace-throughput-detailed.json
-RUSTMATION_EDITOR_TRACE_DETAIL=false just bench latency-small --capture basic --runs 400 --require-success --output target/bench-results/trace-latency-basic.json
-RUSTMATION_EDITOR_TRACE_DETAIL=true just bench latency-small --capture detailed --runs 400 --require-success --output target/bench-results/trace-latency-detailed.json
+WORMATION_EDITOR_TRACE_DETAIL=false just bench latency-small --capture basic --runs 400 --require-success --output target/bench-results/trace-latency-basic.json
+WORMATION_EDITOR_TRACE_DETAIL=true just bench latency-small --capture detailed --runs 400 --require-success --output target/bench-results/trace-latency-detailed.json
 just bench-compare target/bench-results/trace-latency-basic.json target/bench-results/trace-latency-detailed.json
-RUSTMATION_EDITOR_TRACE_DETAIL=true just bench fork-join --capture detailed --parallel-nodes --runs 50 --require-success
+WORMATION_EDITOR_TRACE_DETAIL=true just bench fork-join --capture detailed --parallel-nodes --runs 50 --require-success
 just bench editor-page --runs 50 --require-success
 ```

@@ -14,7 +14,7 @@ import {
   PublishedTriggerStatus,
   type ListPublishedFleetResponse,
   type PublishedFleetEntry,
-} from '@/gen/rustmation/v1/flow_pb'
+} from '@/gen/wormation/v1/flow_pb'
 import { useAuthStore } from '@/stores/auth'
 
 type FleetState = { kind: 'loading' }
@@ -112,7 +112,7 @@ async function exportFleet() {
     const url = URL.createObjectURL(new Blob([bundleJson], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = 'rustmation-published-fleet.json'
+    link.download = 'wormation-published-fleet.json'
     link.click()
     URL.revokeObjectURL(url)
   } catch (error) {

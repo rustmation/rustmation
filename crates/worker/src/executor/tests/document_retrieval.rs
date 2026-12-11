@@ -1,5 +1,5 @@
 use axum::{Json, Router, routing::post};
-use rustmation_db::{ai, team, users};
+use wormation_db::{ai, team, users};
 
 use super::*;
 
@@ -95,7 +95,7 @@ async fn vector_ids(pool: &PgPool, source: &str) -> Vec<String> {
         .bind(DEFAULT_TENANT_ID).bind(COLLECTION).bind(source).fetch_all(pool).await.unwrap()
 }
 
-#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres with optional pgvector extension (just test-db)"]
 async fn indexes_html_and_markdown_replaces_stale_chunks_and_retrieves_via_subflow(pool: PgPool) {
     let pgvector: bool = sqlx::query_scalar(
@@ -136,7 +136,7 @@ async fn indexes_html_and_markdown_replaces_stale_chunks_and_retrieves_via_subfl
     let resolver = TestAiCredential(format!("http://{address}/v1"));
     let registry = Registry::with_builtins(&BuiltinOptions {
         enable_vector_store: true,
-        binary_store: Some(Arc::new(rustmation_integrations::PostgresBinaryStore(
+        binary_store: Some(Arc::new(wormation_integrations::PostgresBinaryStore(
             pool.clone(),
         ))),
         ..Default::default()
@@ -216,8 +216,7 @@ async fn indexes_html_and_markdown_replaces_stale_chunks_and_retrieves_via_subfl
     assert!(original_ids.contains(&current_ids[0]));
 
     let retrieval = retriever();
-    let contract =
-        rustmation_triggers::subflow::Trigger::parse(&retrieval.nodes[0].config).unwrap();
+    let contract = wormation_triggers::subflow::Trigger::parse(&retrieval.nodes[0].config).unwrap();
     assert!(
         contract
             .validate_item(&json!({"query":"🧀".repeat(500)}))

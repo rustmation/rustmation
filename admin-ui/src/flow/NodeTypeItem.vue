@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import NodeIcon from '@/components/NodeIcon.vue'
-import type { NodeType } from '@/gen/rustmation/v1/flow_pb'
+import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 
 import { categoryStyle } from './nodeCategories'
 import { type MatchRange, highlightParts } from './nodeSearch'

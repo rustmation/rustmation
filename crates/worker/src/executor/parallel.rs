@@ -3,10 +3,10 @@ use std::time::Instant;
 
 use anyhow::{bail, ensure};
 use futures_util::{StreamExt, stream::FuturesUnordered};
-use rustmation_engine::FlowDefinition;
+use wormation_engine::FlowDefinition;
 
 use super::{Edge, Execution, Node, Outcome, PortCounts, RUN_TIMEOUT, Step, queue, wait_until};
-use rustmation_db::RunStatus;
+use wormation_db::RunStatus;
 
 /// Larger inputs still run, but only when no sibling is in flight.
 const MAX_OVERLAPPING_INPUT_BYTES: usize = 1024 * 1024;
@@ -48,7 +48,7 @@ pub(super) fn fallback(run: &queue::ClaimedRun, order: &[&Node]) -> Option<&'sta
         if node.kind == "core.http" && node.config["authMode"] == "credential" {
             return Some("HTTP Request uses a stored credential");
         }
-        let references = rustmation_expr::referenced_nodes(&node.config);
+        let references = wormation_expr::referenced_nodes(&node.config);
         if !references.is_empty() {
             let upstream = definition.path_to(&node.id);
             if references

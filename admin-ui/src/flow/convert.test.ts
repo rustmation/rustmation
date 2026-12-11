@@ -1,7 +1,7 @@
 import { create } from '@bufbuild/protobuf'
 import { describe, expect, it } from 'vitest'
 
-import { FlowSchema, NodeSettingsSchema, NodeTypeSchema, OnError } from '@/gen/rustmation/v1/flow_pb'
+import { FlowSchema, NodeSettingsSchema, NodeTypeSchema, OnError } from '@/gen/wormation/v1/flow_pb'
 
 import { fromGraph, nextNodeId, toGraph } from './convert'
 import { bypassPort, defaultConfig, fields, isVisible, outputPorts, portLabel } from './schema'

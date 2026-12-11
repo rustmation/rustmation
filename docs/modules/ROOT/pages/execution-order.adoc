@@ -1,6 +1,6 @@
 = Node execution order
 
-Rustmation follows the connections between nodes. By default, it runs one node at a time
+Wormation follows the connections between nodes. By default, it runs one node at a time
 within each run. Flows can opt into overlapping independent nodes; connected nodes still
 wait for their upstream outputs.
 
@@ -22,7 +22,7 @@ flowchart LR
 
 === Ordered execution (default)
 
-Rustmation picks a deterministic order from the saved graph. When a node makes several
+Wormation picks a deterministic order from the saved graph. When a node makes several
 successors ready at once, the last of those connections in the saved edge list goes first.
 Here, if *Start → Fetch shipping* is saved after *Start → Fetch price*, *Fetch shipping*
 runs first. *Fetch price* waits even though the two fetches are independent. Moving nodes

@@ -4,7 +4,7 @@ database = "postgres"
 driver = "postgres"
 host = "localhost"
 id = "3833cbff-5e43-4e54-9324-f0ea2debe17d"
-name = "rustmation-dev"
+name = "wormation-dev"
 port = 5432
 properties = []
 readOnly = false
@@ -15,7 +15,7 @@ sslCertFile = ""
 sslKeyFile = ""
 url = ""
 urlOnly = false
-user = "rustmation"
+user = "wormation"
 vendor = ""
 
 [data-source.introspection]

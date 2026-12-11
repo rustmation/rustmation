@@ -1,12 +1,12 @@
 use std::{sync::Arc, time::Duration};
 
-use rustmation_credentials::{CredentialResolver, OpenKey, Resolved, descriptor, oauth};
-use rustmation_db::{
+use wormation_credentials::{CredentialResolver, OpenKey, Resolved, descriptor, oauth};
+use wormation_db::{
     PgPool,
     credential_jobs::{self, Job},
 };
-use rustmation_integrations::ConnectionTest;
-use rustmation_nodes::{HttpOptions, apply_http_credential};
+use wormation_integrations::ConnectionTest;
+use wormation_nodes::{HttpOptions, apply_http_credential};
 
 use crate::credential_resolver::{Resolver, Services};
 
@@ -98,7 +98,7 @@ async fn execute(
         if Some(version) != job.credential_version {
             return Err("credential changed; reload the database catalog".into());
         }
-        let page = rustmation_integrations::browse_database(&credential, request).await?;
+        let page = wormation_integrations::browse_database(&credential, request).await?;
         return credential_jobs::finish_database_catalog(resolver.pool, job, &page)
             .await
             .map_err(|_| "could not record the database catalog page".into());
@@ -109,7 +109,7 @@ async fn execute(
         .await
         .map_err(|err| err.to_string())?;
     if job.kind == "models" {
-        let client = rustmation_ai::Client::from_credential(http.clone(), &credential)
+        let client = wormation_ai::Client::from_credential(http.clone(), &credential)
             .map_err(|error| error.to_string())?;
         if !network.allows(client.base_url()) {
             return Err("the provider endpoint is blocked by the network policy".into());
@@ -122,7 +122,7 @@ async fn execute(
             .await
             .map_err(|_| "could not record available models".into());
     }
-    if let Some(result) = rustmation_integrations::test_credential(&credential).await {
+    if let Some(result) = wormation_integrations::test_credential(&credential).await {
         return match result.map_err(|error| credential.secrets.redact(&error))? {
             ConnectionTest::Passed => credential_jobs::finish(resolver.pool, job, None).await,
             ConnectionTest::UntrustedSftpHostKey(fingerprint) => {
@@ -191,13 +191,13 @@ mod tests {
         response::Redirect,
         routing::{get, post},
     };
-    use rustmation_credentials::{Address, SecretFields};
-    use rustmation_db::{DEFAULT_TENANT_ID, Uuid, credentials, users};
     use serde_json::json;
+    use wormation_credentials::{Address, SecretFields};
+    use wormation_db::{DEFAULT_TENANT_ID, Uuid, credentials, users};
 
     use super::*;
 
-    #[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+    #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
     #[ignore = "needs Postgres (just test-db)"]
     async fn http_credential_tests_use_the_configured_endpoint_and_auth(pool: PgPool) {
         let app = Router::new()
@@ -352,7 +352,7 @@ mod tests {
                     .unwrap_err();
                 assert_eq!(
                     error,
-                    rustmation_credentials::ResolveError::KeyMismatch.to_string()
+                    wormation_credentials::ResolveError::KeyMismatch.to_string()
                 );
                 credential_jobs::finish(&pool, &job, Some(&error))
                     .await

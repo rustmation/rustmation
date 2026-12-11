@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, str::FromStr};
 
 use chrono::{DateTime, Utc};
-use rustmation_db::{PgPool, Uuid, api_tokens};
+use wormation_db::{PgPool, Uuid, api_tokens};
 
 use crate::{AuthError, Principal, Result, token_hash};
 

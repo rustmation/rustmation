@@ -1,6 +1,6 @@
 # Palette sources
 
-The stylesheets adapt reference colors to Rustmation's semantic tokens.
+The stylesheets adapt reference colors to Wormation's semantic tokens.
 
 | Palette | Source revision | License |
 |---|---|---|

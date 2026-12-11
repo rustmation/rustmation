@@ -5,7 +5,7 @@ import { credentialClient, errorMessage } from '@/api/client'
 import SimpleSelect, { type Option } from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { ModelListPurpose } from '@/gen/rustmation/v1/credential_pb'
+import type { ModelListPurpose } from '@/gen/wormation/v1/credential_pb'
 
 const props = defineProps<{
   inputId: string

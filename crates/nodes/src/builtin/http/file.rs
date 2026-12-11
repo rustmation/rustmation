@@ -2,10 +2,10 @@ use std::time::Duration;
 
 use futures_util::{StreamExt, TryStreamExt};
 use reqwest::{Body, Method, Request, header};
-use rustmation_credentials::Resolved;
-use rustmation_expr::{Scope, render_string};
 use serde_json::{Value, json};
 use uuid::Uuid;
+use wormation_credentials::Resolved;
+use wormation_expr::{Scope, render_string};
 
 use super::{
     BodyType, Config, HttpRequest, MAX_RESPONSE_BYTES, ResponseFormat, describe, http_auth,

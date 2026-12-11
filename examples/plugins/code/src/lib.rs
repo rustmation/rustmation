@@ -3,8 +3,8 @@ mod component {
     use boa_engine::{
         Context as JsContext, JsNativeError, JsResult, JsValue, NativeFunction, Source, js_string,
     };
-    use rustmation_plugin_sdk::guest::{self, Context, Descriptor, NodeError, NodeResult};
     use serde_json::{Value, json};
+    use wormation_plugin_sdk::guest::{self, Context, Descriptor, NodeError, NodeResult};
 
     struct Code;
 
@@ -138,7 +138,7 @@ mod component {
             .iter()
             .map(|arg| arg.to_json(ctx).map(|value| value.unwrap_or(Value::Null)))
             .collect::<JsResult<Vec<_>>>()?;
-        let value = rustmation_expr::call_function(&name.to_std_string_escaped(), &args)
+        let value = wormation_expr::call_function(&name.to_std_string_escaped(), &args)
             .map_err(|error| JsNativeError::error().with_message(error.to_string()))?;
         JsValue::from_json(&value, ctx)
     }

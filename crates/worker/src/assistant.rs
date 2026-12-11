@@ -1,8 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
-use rustmation_credentials::{CredentialResolver, OpenKey};
-use rustmation_db::{PgPool, assistant as jobs};
-use rustmation_nodes::HttpOptions;
+use wormation_credentials::{CredentialResolver, OpenKey};
+use wormation_db::{PgPool, assistant as jobs};
+use wormation_nodes::HttpOptions;
 
 use crate::credential_resolver::{Resolver, Services};
 
@@ -54,7 +54,7 @@ async fn execute(
     network: &HttpOptions,
     http: &reqwest::Client,
 ) -> Result<(), String> {
-    if !rustmation_db::ai::within_budget(resolver.pool, job.tenant_id)
+    if !wormation_db::ai::within_budget(resolver.pool, job.tenant_id)
         .await
         .map_err(|_| "could not check assistant token budget")?
     {
@@ -64,7 +64,7 @@ async fn execute(
         .resolve(job.credential_id)
         .await
         .map_err(|error| error.to_string())?;
-    let client = rustmation_ai::Client::from_credential(http.clone(), &credential)
+    let client = wormation_ai::Client::from_credential(http.clone(), &credential)
         .map_err(|error| error.to_string())?;
     if !network.allows(client.base_url()) {
         return Err("assistant provider is blocked by the network policy".into());
@@ -77,7 +77,7 @@ async fn execute(
     } else {
         &job.model
     };
-    let mut result = rustmation_assistant::request(&client, model, job.prompt.clone())
+    let mut result = wormation_assistant::request(&client, model, job.prompt.clone())
         .await
         .map_err(|error| error.to_string())?;
     if !job.allow_patch {
@@ -89,7 +89,7 @@ async fn execute(
         .await
         .map_err(|_| "could not record the assistant result")?
     {
-        rustmation_observability::metrics::ai_usage(
+        wormation_observability::metrics::ai_usage(
             result.usage.input_tokens,
             result.usage.output_tokens,
         );

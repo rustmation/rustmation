@@ -1,7 +1,7 @@
 use chrono::{Duration, Utc};
-use rustmation_db::{PgPool, Uuid, flow_directory as store};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use wormation_db::{PgPool, Uuid, flow_directory as store};
 
 use crate::{Error, Result};
 
@@ -160,7 +160,7 @@ pub async fn subflows(
         i64::from(limit) + 1,
     )
     .await?;
-    if rows.is_empty() && offset == 0 && !rustmation_db::flows::exists(pool, tenant, id).await? {
+    if rows.is_empty() && offset == 0 && !wormation_db::flows::exists(pool, tenant, id).await? {
         return Err(Error::NotFound("flow"));
     }
     let next = (rows.len() > limit as usize).then(|| offset.saturating_add(limit));

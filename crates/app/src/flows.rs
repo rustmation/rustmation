@@ -1,10 +1,10 @@
 use chrono::{DateTime, Utc};
-use rustmation_db::{PgPool, Uuid, flows as store, retention::FlowSettings, triggers, versions};
-use rustmation_engine::{Edge, FlowDefinition, Node, NodeSettings, Position};
-use rustmation_nodes::Registry;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use wormation_db::{PgPool, Uuid, flows as store, retention::FlowSettings, triggers, versions};
+use wormation_engine::{Edge, FlowDefinition, Node, NodeSettings, Position};
+use wormation_nodes::Registry;
 
 use crate::{Error, Result};
 
@@ -100,8 +100,8 @@ pub async fn save_version(
 }
 
 pub struct Prepared {
-    pub credentials: Vec<rustmation_credentials::Reference>,
-    pub registrations: Vec<rustmation_triggers::Registration>,
+    pub credentials: Vec<wormation_credentials::Reference>,
+    pub registrations: Vec<wormation_triggers::Registration>,
 }
 
 pub fn prepare(
@@ -120,7 +120,7 @@ pub fn prepare(
     let credentials = registry
         .credential_references(definition)
         .map_err(Error::Invalid)?;
-    let registrations = rustmation_triggers::registrations(definition)
+    let registrations = wormation_triggers::registrations(definition)
         .map_err(|error| Error::Invalid(error.to_string()))?;
     Ok(Prepared {
         credentials,
@@ -132,7 +132,7 @@ pub fn default_definition() -> FlowDefinition {
     FlowDefinition {
         nodes: vec![Node {
             id: "start".into(),
-            kind: rustmation_triggers::MANUAL.into(),
+            kind: wormation_triggers::MANUAL.into(),
             name: String::new(),
             pin_data: Default::default(),
             config: Value::Null,
@@ -439,10 +439,10 @@ pub fn apply(
 fn edge(from: String, to: String, source: Option<String>, target: Option<String>) -> Edge {
     let source = source
         .filter(|port| !port.is_empty())
-        .unwrap_or_else(|| rustmation_engine::MAIN_PORT.into());
+        .unwrap_or_else(|| wormation_engine::MAIN_PORT.into());
     let target = target
         .filter(|port| !port.is_empty())
-        .unwrap_or_else(|| rustmation_engine::MAIN_PORT.into());
+        .unwrap_or_else(|| wormation_engine::MAIN_PORT.into());
     Edge::new(from, to).ports(&source, &target)
 }
 

@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, time::Instant};
 
-use rustmation_credentials::{CredentialResolver, ResolveError, SecretFields};
-use rustmation_db::{Uuid, credential_jobs::DatabaseCatalogRequest};
-use rustmation_nodes::{NodeContext, PortItems, RunInfo};
+use wormation_credentials::{CredentialResolver, ResolveError, SecretFields};
+use wormation_db::{Uuid, credential_jobs::DatabaseCatalogRequest};
+use wormation_nodes::{NodeContext, PortItems, RunInfo};
 
 use super::*;
 
@@ -26,12 +26,12 @@ impl TestCredential {
                         "root".into()
                     },
                 ),
-                ("database".into(), "rustmation_test".into()),
+                ("database".into(), "wormation_test".into()),
                 ("tls".into(), "disable".into()),
             ]),
             secrets: SecretFields::from_strings(BTreeMap::from([(
                 "password".into(),
-                "rustmation-test".into(),
+                "wormation-test".into(),
             )])),
         }
     }
@@ -85,17 +85,17 @@ impl CredentialResolver for TestCredential {
 
 #[tokio::test]
 async fn live_postgres_database_nodes() {
-    live(Database::Postgres, "RUSTMATION_TEST_DATABASE_POSTGRES_PORT").await;
+    live(Database::Postgres, "WORMATION_TEST_DATABASE_POSTGRES_PORT").await;
 }
 
 #[tokio::test]
 async fn live_mysql_database_nodes() {
-    live(Database::Mysql, "RUSTMATION_TEST_DATABASE_MYSQL_PORT").await;
+    live(Database::Mysql, "WORMATION_TEST_DATABASE_MYSQL_PORT").await;
 }
 
 #[tokio::test]
 async fn live_mariadb_database_nodes() {
-    live(Database::Mariadb, "RUSTMATION_TEST_DATABASE_MARIADB_PORT").await;
+    live(Database::Mariadb, "WORMATION_TEST_DATABASE_MARIADB_PORT").await;
 }
 
 struct CacheRedis(String);
@@ -118,11 +118,11 @@ impl CredentialResolver for CacheRedis {
 #[tokio::test]
 async fn live_content_cache_pilot_matches_redis_and_postgres() {
     let (Ok(pg_port), Ok(redis_port)) = (
-        std::env::var("RUSTMATION_TEST_DATABASE_POSTGRES_PORT"),
-        std::env::var("RUSTMATION_TEST_VALKEY_PORT"),
+        std::env::var("WORMATION_TEST_DATABASE_POSTGRES_PORT"),
+        std::env::var("WORMATION_TEST_VALKEY_PORT"),
     ) else {
         eprintln!(
-            "Skipping: set RUSTMATION_TEST_DATABASE_POSTGRES_PORT and RUSTMATION_TEST_VALKEY_PORT"
+            "Skipping: set WORMATION_TEST_DATABASE_POSTGRES_PORT and WORMATION_TEST_VALKEY_PORT"
         );
         return;
     };
@@ -131,7 +131,7 @@ async fn live_content_cache_pilot_matches_redis_and_postgres() {
         port: pg_port,
     };
     let credentials = CacheRedis(redis_port);
-    let mut registry = rustmation_nodes::Registry::with_builtins(&Default::default());
+    let mut registry = wormation_nodes::Registry::with_builtins(&Default::default());
     crate::kv::register(&mut registry);
     let redis = registry.get("integration.redis").unwrap();
     let id = Uuid::new_v4().simple().to_string();
@@ -266,7 +266,7 @@ async fn live(db: Database, port_var: &str) {
     let namespace = if matches!(db, Database::Postgres) {
         "public"
     } else {
-        "rustmation_test"
+        "wormation_test"
     };
     let relation = format!("order rows {}", &Uuid::new_v4().simple().to_string()[..12]);
     let table = format!(

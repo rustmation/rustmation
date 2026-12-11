@@ -1,0 +1,149 @@
+syntax = "proto3";
+
+package wormation.v1;
+
+import "wormation/v1/flow.proto";
+
+service VersionService {
+  rpc ListVersions(ListVersionsRequest) returns (ListVersionsResponse);
+  rpc CompareVersions(CompareVersionsRequest) returns (CompareVersionsResponse);
+  rpc RestoreVersion(RestoreVersionRequest) returns (RestoreVersionResponse);
+  rpc PublishFlow(PublishFlowRequest) returns (PublishFlowResponse);
+  rpc SetFlowActive(SetFlowActiveRequest) returns (SetFlowActiveResponse);
+  rpc ListVariables(ListVariablesRequest) returns (ListVariablesResponse);
+  rpc SetVariable(SetVariableRequest) returns (SetVariableResponse);
+  rpc ExportBundle(ExportBundleRequest) returns (ExportBundleResponse);
+  rpc ImportBundle(ImportBundleRequest) returns (ImportBundleResponse);
+  rpc GetGitConfig(GetGitConfigRequest) returns (GetGitConfigResponse);
+  rpc SaveGitConfig(SaveGitConfigRequest) returns (SaveGitConfigResponse);
+  rpc StartGitSync(StartGitSyncRequest) returns (StartGitSyncResponse);
+  rpc GetGitSync(GetGitSyncRequest) returns (GetGitSyncResponse);
+}
+
+message VersionEntry {
+  int64 version = 1;
+  string name = 2;
+  string author_id = 3;
+  string message = 4;
+  string created_at = 5;
+}
+
+message ListVersionsRequest {
+  string flow_id = 1;
+  int64 before = 2;
+  uint32 limit = 3;
+}
+message ListVersionsResponse {
+  repeated VersionEntry versions = 1;
+  int64 next_before = 2;
+}
+
+message CompareVersionsRequest {
+  string flow_id = 1;
+  // Zero compares from a flow that has never been published.
+  int64 from_version = 2;
+  int64 to_version = 3;
+}
+message CompareVersionsResponse {
+  repeated string added_nodes = 1;
+  repeated string removed_nodes = 2;
+  repeated NodeVersionChanges changed_nodes = 3;
+  repeated FlowEdge added_edges = 4;
+  repeated FlowEdge removed_edges = 5;
+  repeated VersionFieldChange fields = 6;
+  bool edge_order_changed = 7;
+  bool node_order_changed = 8;
+}
+
+message VersionFieldChange {
+  string field = 1;
+  string before_json = 2;
+  string after_json = 3;
+}
+
+message NodeVersionChanges {
+  string node_id = 1;
+  repeated VersionFieldChange fields = 2;
+}
+
+message RestoreVersionRequest {
+  string flow_id = 1;
+  int64 version = 2;
+  int64 expected_draft_version = 3;
+}
+message RestoreVersionResponse { Flow flow = 1; }
+
+message PublishFlowRequest {
+  string flow_id = 1;
+  int64 expected_draft_version = 2;
+  int64 expected_published_version = 3;
+}
+message PublishFlowResponse { Flow flow = 1; }
+
+message SetFlowActiveRequest {
+  string flow_id = 1;
+  bool enabled = 2;
+  int64 expected_published_version = 3;
+}
+message SetFlowActiveResponse { Flow flow = 1; }
+
+message EnvironmentVariable {
+  string environment = 1;
+  string name = 2;
+  string value_json = 3;
+}
+message ListVariablesRequest {}
+message ListVariablesResponse { repeated EnvironmentVariable variables = 1; }
+
+message SetVariableRequest {
+  EnvironmentVariable variable = 1;
+  bool remove = 2;
+}
+message SetVariableResponse {}
+
+message ExportBundleRequest {
+  repeated string flow_ids = 1;
+  string environment = 2;
+  // Export all published versions in bounded batches. Cannot be combined with
+  // a flow selection or environment variables.
+  bool published_fleet = 3;
+}
+message ExportBundleResponse { string bundle_json = 1; }
+
+message ImportBundleRequest {
+  string bundle_json = 1;
+  string environment = 2;
+}
+message ImportBundleResponse { repeated string flow_ids = 1; }
+
+message GitConfig {
+  string repository_url = 1;
+  string branch = 2;
+  string credential_id = 3;
+  bool push_on_publish = 4;
+  string environment = 5;
+}
+message GetGitConfigRequest {}
+message GetGitConfigResponse {
+  GitConfig config = 1;
+  GitSyncJob last_job = 2;
+}
+message SaveGitConfigRequest { GitConfig config = 1; }
+message SaveGitConfigResponse {}
+
+enum GitSyncDirection {
+  GIT_SYNC_DIRECTION_UNSPECIFIED = 0;
+  GIT_SYNC_DIRECTION_PULL = 1;
+  GIT_SYNC_DIRECTION_PUSH = 2;
+}
+message StartGitSyncRequest { GitSyncDirection direction = 1; }
+message StartGitSyncResponse { string job_id = 1; }
+
+message GitSyncJob {
+  string id = 1;
+  string direction = 2;
+  string status = 3;
+  string result = 4;
+}
+message GetGitSyncRequest { string job_id = 1; }
+message GetGitSyncResponse { GitSyncJob job = 1; }

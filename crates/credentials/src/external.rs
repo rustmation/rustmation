@@ -184,7 +184,7 @@ impl Provider {
                 let mut builder = aws_sdk_secretsmanager::config::Builder::from(&config);
                 if let Some(role) = role_arn {
                     let provider = AssumeRoleProvider::builder(role)
-                        .session_name("rustmation-worker")
+                        .session_name("wormation-worker")
                         .configure(&config)
                         .build()
                         .await;
