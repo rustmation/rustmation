@@ -1,0 +1,46 @@
+= Interactive Execution
+
+The *Execute* button in the editor runs the flow exactly as it is on the canvas, including unsaved changes.
+The run stores a snapshot of the definition it executed; the executions list marks runs of unsaved versions.
+
+== Run input
+
+The *Run input* button (next to Execute) opens a JSON editor for what the Start node emits.
+An array becomes one item per element.
+The input is remembered per flow in the browser.
+*Ctrl+Enter* (*⌘+Enter* on macOS) executes, *Ctrl+S* (*⌘+S*) saves.
+
+== Live status
+
+While a run is active the editor receives status updates over a server stream (`RunService.WatchRun`):
+
+* each node's border shows its state: running (blue), waiting (amber), succeeded (green), failed (red), skipped (dashed),
+* connections show how many items passed along them,
+* the toolbar shows the run status and offers *Stop*. Stop cancels queued and waiting runs immediately; a running run stops before its next node.
+
+Status updates never contain item data.
+
+== Inspecting data
+
+Select a node and open *Input* or *Output*.
+Data is loaded page by page (20 items) from the server when you open a tab, and only the current page is kept in the browser.
+Nodes with several outputs (If, Switch) or inputs (Merge, nodes with several incoming connections) offer a selector for the port or source.
+
+A xref:editor-tools.adoc#_disable_a_node[disabled node] is recorded as *skipped* with
+zero attempts. Its input items pass through unchanged, even if the draft has pinned
+data. The Output tab shows the forwarded items when the run's storage policy retained
+them; a skip without incoming items has no output.
+
+== Execution history
+
+The history button in the toolbar lists the flow's runs, newest first.
+Opening one shows the definition that run executed, read-only, with its statuses and data.
+*Back to editor* returns to your working copy.
+
+== Why runs are not kept in memory
+
+The worker loads only the input of the node it is about to execute (from the outputs its predecessors stored in Postgres), stores the node's output, and drops it before moving on.
+The editor, in turn, fetches data lazily per node and per page.
+Large flows therefore cost database storage, not worker or browser memory.
+
+A single node's output is limited by `RUSTMATION_MAX_NODE_OUTPUT_BYTES` (default 16 MiB); larger outputs fail the node with a clear error.

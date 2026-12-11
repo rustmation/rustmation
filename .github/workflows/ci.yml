@@ -1,0 +1,301 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Mirrors the local quality gate (`just lint`, `just test-db`, `just test-e2e`, `just licenses`,
+# `just gitleaks`, `just docs-ci`). The Docker image build only runs on main.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "24"
+  PNPM_VERSION: "12.23.0"
+  CARGO_DENY_VERSION: "0.22.3"
+  # Small runners: limit parallel rustc jobs and drop debug info to keep memory down.
+  CARGO_BUILD_JOBS: "2"
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-C debuginfo=0"
+
+jobs:
+  gitleaks:
+    name: Gitleaks (Git history)
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Gitleaks
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            --output "$archive"
+          printf '%s  %s\n' "$GITLEAKS_SHA256" "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan Git history
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact=100 --verbose .
+
+  rust:
+    name: Rust (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: rustmation
+          POSTGRES_PASSWORD: rustmation
+          POSTGRES_DB: rustmation
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U rustmation -d rustmation"
+          --health-interval=5s
+          --health-retries=20
+    env:
+      # `#[sqlx::test]` creates a throwaway database per test from this connection.
+      DATABASE_URL: postgres://rustmation:rustmation@localhost:5432/rustmation
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup component add rustfmt clippy
+
+      # Only the registry is cached; compiled target dirs exceed the runner disk quota.
+      - name: Cache Cargo registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: rust-deps-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            rust-deps-${{ runner.os }}-
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # Includes the Postgres-backed tests that `just test` skips (#[ignore]).
+      - name: Tests (with Postgres)
+        run: cargo test --workspace --locked -- --include-ignored
+
+  ui:
+    name: Admin UI (proto, lint, types, tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pnpm
+        run: npm install --global "pnpm@${PNPM_VERSION}"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint Protobuf
+        run: admin-ui/node_modules/.bin/buf lint
+
+      - name: Check for breaking API changes
+        if: github.ref != 'refs/heads/main'
+        run: admin-ui/node_modules/.bin/buf breaking --against '.git#branch=origin/main'
+        # Breaking changes are allowed while the project is pre-1.0; this only reports them.
+        continue-on-error: true
+
+      - name: Generated TypeScript client is up to date
+        run: |
+          admin-ui/node_modules/.bin/buf generate
+          git diff --exit-code -- admin-ui/src/gen
+
+      - name: ESLint
+        run: pnpm -C admin-ui lint
+
+      - name: Brand icons are up to date
+        run: pnpm -C admin-ui icons:check
+
+      - name: Type-check
+        run: pnpm -C admin-ui typecheck
+
+      - name: Unit tests
+        run: pnpm -C admin-ui test
+
+      - name: Build
+        run: pnpm -C admin-ui build
+
+  browser-smoke:
+    name: Browser smoke (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pnpm and just
+        run: |
+          npm install --global "pnpm@${PNPM_VERSION}"
+          mkdir -p "$HOME/.local/bin"
+          curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies and Chromium
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm -C admin-ui exec playwright install --with-deps chromium
+
+      - name: Run browser smoke test
+        run: just test-e2e
+
+      - name: Upload browser diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-smoke-diagnostics
+          path: target/browser-smoke
+
+  licenses:
+    name: Licenses (free software only)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install cargo-deny
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl --proto '=https' --tlsv1.2 -sSfL \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz --strip-components=1 -C "$HOME/.local/bin" "cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl/cargo-deny"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Rust dependencies (cargo-deny)
+        run: cargo deny --locked check licenses bans sources
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pnpm
+        run: npm install --global "pnpm@${PNPM_VERSION}"
+
+      - name: Admin UI production dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm -C admin-ui licenses list --prod --json | node admin-ui/scripts/check-licenses.mjs
+
+  docs:
+    name: Docs (Antora, all versions)
+    runs-on: ubuntu-latest
+    steps:
+      # Antora builds main, release/* and the checked-out branch from git history.
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install pnpm and just
+        run: |
+          npm install --global "pnpm@${PNPM_VERSION}"
+          mkdir -p "$HOME/.local/bin"
+          curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build docs
+        run: just docs-ci
+
+  benchmark-smoke:
+    name: Benchmark smoke (50 webhook runs)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Check that all measured runs succeed
+        run: bash bench/run.sh latency-small --runs 50 --require-success
+
+  images:
+    name: Docker images
+    if: github.ref == 'refs/heads/main'
+    needs: [rust, ui, licenses]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Build only (no push) to keep the Dockerfiles working; publishing is a separate workflow.
+      - name: Build server, worker and admin-ui images
+        run: |
+          docker build -f docker/Dockerfile --target server -t rustmation-server:ci .
+          docker build -f docker/Dockerfile --target worker -t rustmation-worker:ci .
+          docker build -f docker/admin-ui.Dockerfile -t rustmation-admin-ui:ci .

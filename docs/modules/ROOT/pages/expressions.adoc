@@ -1,0 +1,84 @@
+= Expressions
+
+Text fields of node parameters may contain placeholders in double curly braces:
+
+[source]
+----
+https://api.example.com/users/{{ $json.id }}
+Hello {{ $json.user.name }}, you are number {{ $itemIndex }}
+----
+
+A field that consists of exactly one placeholder keeps the JSON type of the value, so `{{ $json.tags }}` yields an array and `{{ $json.age }}` a number.
+Otherwise the result is text; objects and arrays are inserted as JSON and `null` as an empty string.
+
+.Variables
+[cols="1,3"]
+|===
+|`$json` |The current item.
+|`$input` |All items of the node's input. `$input[0].name`, `$input.length`.
+`$input.first()` and `$input.last()` select the first and last item in input
+order, independently of `$itemIndex`. Both return `null` for empty input.
+|`$itemIndex` |Index of the current item.
+|`$run.input` |The run input (what the Start node received). `$run.id` is the run id.
+|`$now` |The current time (RFC 3339).
+|===
+
+Paths use `.field`, `[0]` and `["field with spaces"]`.
+Missing fields evaluate to `null` rather than failing.
+
+== Operators and functions
+
+Expressions support number, string, Boolean, null, array, and object literals. Use arithmetic (`+`, `-`, `*`, `/`, `%`), comparisons, `&&`, `||`, `!`, `??`, and the conditional operator `condition ? yes : no`.
+Use `+` to concatenate strings. `&&`, `||`, `??`, and the conditional operator evaluate only the operands they need.
+
+[source]
+----
+{{ $json.quantity * $json.unitPrice }}
+{{ $json.name.trim().upper() }}
+{{ $json.email ?? "no email supplied" }}
+{{ {total: sum(map($json.lines, "price")), currency: "EUR"} }}
+----
+
+Functions can also be called as methods: `upper($json.name)` and `$json.name.upper()` are equivalent.
+Expressions have limits on length, evaluation work, and intermediate values. The language has no scripts or custom functions.
+
+== Referencing earlier nodes
+
+`$('prices').all()` returns the items from the completed `prices` node in the same execution. It uses `main` if populated, otherwise the first populated output port.
+`$('prices').first()` and `$('prices').last()` select the endpoints of that same
+output. Both return `null` when the completed node has no output items.
+`$('prices').item` returns the item at the current input position, or reuses the only output item if that node produced one.
+`$('prices').linked()` returns the `prices` item that contributed to the current
+input, using the original output port and item index rather than the current position.
+
+For example, after filtering products, sorting them, or splitting each product
+into variants, `{{ $('products').linked().sku }}` still reads the original
+product SKU. Edit Fields, No Operation, If, Filter, Switch, Sort, Split Out,
+Merge, Compare Datasets, and disabled-node pass-through carry those links
+forward. Compare Datasets links `equal` and `changed` rows to both inputs and
+unmatched rows to the input that produced them.
+
+When two branches bring the same source item together, it counts as one link.
+If they bring two different items from the requested node, `.linked()` reports
+ambiguous ancestry. It reports unavailable ancestry when no link was preserved,
+such as across an unsupported node, pinned output, or an older checkpoint from a
+run that recorded no links. The editor preview has no linked-item context; run
+the node to evaluate the reference using actual inputs.
+
+The worker reads only literal node IDs named by the current node's expressions.
+Positional reads have a combined 1 MiB budget and at most 16 referenced nodes.
+Linked reads use a separate 1 MiB budget, up to 32 referenced output ports, and
+at most 10,000 items per port. Ancestry metadata is written only on runs that use
+linked references. A run can name up to 64 linked source nodes; the metadata is
+bounded by the worker's per-node output limit.
+Reference reads are unavailable until the other node has completed. For large data, pass items over a connection.
+
+== Editor preview
+
+Use the braces button next to an expression-capable field. The editor highlights syntax, suggests functions and fields, and evaluates on the server against the first available input item of the current run.
+In the preview, `$input.first()` and `$input.last()` both refer to that single sampled item.
+With no run open, it evaluates against an empty object. Use Ctrl+Space to show suggestions.
+
+== Function reference
+
+include::partial$expression-functions.adoc[]

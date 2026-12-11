@@ -1,0 +1,97 @@
+= Publish flows and manage environments
+
+*Save draft* creates an immutable version. Editor executions use the canvas, and
+manual executions without a canvas use the saved draft. Webhook, schedule, and
+event triggers and their production subflows use published versions. Each run
+records the version it used when a saved version was available.
+
+. Save the draft, then select *Publish* and review the diff.
+. Confirm publication. An already active flow switches to the new version and
+  updates its production triggers.
+. Activate a published flow using the *Active* switch. Deactivation removes the
+  production trigger registrations and preserves the published version.
+
+Use *Versions* to compare any saved version with the current draft. *Restore as
+draft* saves a new version without changing the published one. By default,
+editors can publish. Set `RUSTMATION_PUBLISH_ADMIN_ONLY=true` on each server
+replica to require a tenant administrator.
+
+The gRPC `FlowService.SaveFlow` method still supports creating an enabled flow
+with its first publication. Updating an existing flow writes a draft; use
+`VersionService.PublishFlow` and `VersionService.SetFlowActive` for the
+production controls. In MCP, use `publish_flow` with the reviewed version numbers.
+`activate_flow` can publish and enable a newly created flow on first activation.
+
+== Variables
+
+In *Environments*, editors can look up non-secret JSON values. Tenant
+administrators can add, edit, or remove values under *Admin settings* →
+*Environment variables*.
+Choose an environment in the flow settings, or leave it empty to use `default`.
+Expressions can reference values as `\{{ $vars.region }}` or
+`\{{ $vars["service-url"] }}`. Variable edits apply to future runs; queued and
+running executions keep the values snapshotted when they were enqueued.
+Credentials are the place for passwords and tokens.
+
+== Flow bundles
+
+In *Environments* → *Flow bundles*, export one or more draft flows and
+optionally include the non-secret variables from a source environment.
+Include referenced subflows and error flows in the same
+bundle so the importer can remap their IDs. The bundle stores credential names
+and types instead of credential IDs and omits pinned items. Provision a matching
+credential in the destination tenant before importing. Flow folders are local to
+each tenant. Tags travel with the flow.
+
+Import into the intended tenant and choose the target environment. Imports add
+inactive drafts. If the bundle includes variables, a tenant administrator
+applies those values to the target environment. A tenant can hold one flow per
+bundle flow key; use a different tenant for a separate deployment copy.
+
+== Published fleet
+
+Operators can open *Published fleet* to inspect published workflow versions,
+including inactive ones. Expand a row to see its trigger health, flow
+dependencies, configured AI models, and node types. A missing target, a
+failed poll, and no production runs in the last 24 hours are shown
+separately. Dynamic targets are listed as unresolved. An inactive published
+sub-flow remains callable when it has a Sub-flow Trigger; an inactive
+error flow will not receive failures. The last production run excludes
+editor and manual executions. If the run's details have expired, the
+view can still show its last recorded start.
+
+The same view is available via the `list_published_fleet` MCP tool with
+`flows:read` and `runs:read` scopes. Use `next_after` to page workflows, or
+set `flow_id` and `detail_offset` to continue a workflow's details.
+
+Editors can use *Export published fleet* to download all published graphs
+in a single portable bundle of up to 200 flows and 2 MiB. Its batches of at
+most 50 flows share one ID map, so a workflow can refer to a target in
+another batch. Missing or unpublished dependencies block the export.
+Import the file through *Environments* → *Flow bundles*. All batches are
+imported together as inactive drafts. The export excludes environment
+variables and uses credential names and types; provision matching
+credentials in the destination tenant first. For full-instance recovery,
+including secrets, memberships, and execution history, use the
+xref:backup-restore.adoc[database backup and restore procedure].
+
+== Git sync
+
+Create an HTTP Basic credential for the repository origin, with the Git
+account's username and repository token as the password. In *Admin settings* →
+*Git sync*, enter a Forgejo, GitHub, or GitLab HTTPS repository URL and branch, select the
+credential, and save the configuration. The worker needs `git` and HTTPS
+access to the repository. The container images include Git. For an internal CA,
+set `RUSTMATION_GIT_CA_FILE` to a trusted CA file on the workers.
+
+*Push published flows* writes one canonical JSON file per published flow under
+`rustmation/flows/`. Enable *Push on publish* to queue the same operation when
+a version is published. *Pull drafts* imports remote changes as drafts into
+the configured environment. Manage environment-specific variables separately
+or transfer them with a bundle.
+
+Git sync reports conflicts when the remote and local draft both changed or
+the branch advanced during a push. It preserves unrelated files and never
+deletes a local flow when a remote file is removed. Reconcile conflicting
+content before retrying. A draft bundle or repository sync supports up to
+50 flow files and 2 MiB of flow JSON.

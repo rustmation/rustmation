@@ -1,0 +1,459 @@
+mod ai;
+mod assistant;
+mod credential_jobs;
+mod credential_resolver;
+mod executor;
+mod git_jobs;
+mod keys;
+mod registration;
+
+use std::{net::SocketAddr, path::PathBuf, time::Duration};
+
+use anyhow::Context;
+use axum::{Router, extract::State, http::StatusCode, routing::get};
+use clap::{Parser, Subcommand};
+use rustmation_credentials::OpenKey;
+use rustmation_db::{PgPool, RUNS_QUEUED_CHANNEL, RunStatus, queue};
+use rustmation_nodes::{BuiltinOptions, HttpOptions, Registry};
+use rustmation_observability as observability;
+use sqlx::postgres::PgListener;
+use tokio_util::sync::CancellationToken;
+use tracing::Instrument;
+
+use executor::{Limits, Outcome};
+
+#[derive(Parser)]
+#[command(version, about = "Rustmation flow worker")]
+struct Config {
+    #[arg(long, env = "DATABASE_URL", global = true, hide_env_values = true)]
+    database_url: Option<String>,
+    #[command(subcommand)]
+    command: Option<Command>,
+    #[arg(
+        long,
+        env = "RUSTMATION_CREDENTIALS_PRIVATE_KEY",
+        global = true,
+        hide_env_values = true
+    )]
+    credentials_private_key: Option<String>,
+    #[arg(long, env = "RUSTMATION_CREDENTIALS_PRIVATE_KEY_FILE", global = true)]
+    credentials_private_key_file: Option<PathBuf>,
+    /// Tenant-scoped allowlist of external credential aliases and provider connections.
+    #[arg(long, env = "RUSTMATION_EXTERNAL_SECRETS_FILE")]
+    external_secrets_file: Option<PathBuf>,
+    /// Unique worker id; defaults to a random UUID.
+    #[arg(long, env = "RUSTMATION_WORKER_ID")]
+    worker_id: Option<String>,
+    /// Runs executed in parallel by this process.
+    #[arg(long, env = "RUSTMATION_WORKER_CONCURRENCY", default_value_t = 4)]
+    concurrency: usize,
+    /// Extra in-run node slots shared by this worker. Zero disables new parallel runs.
+    #[arg(
+        long,
+        env = "RUSTMATION_WORKER_PARALLEL_NODE_SLOTS",
+        default_value_t = 0
+    )]
+    parallel_node_slots: usize,
+    /// Fallback poll interval when no NOTIFY arrives.
+    #[arg(long, env = "RUSTMATION_WORKER_POLL_SECS", default_value_t = 5)]
+    poll_secs: u64,
+    /// Allow the Shell Execute node (runs commands on this host, unsandboxed).
+    #[arg(long, env = "RUSTMATION_ENABLE_SHELL_NODE", default_value_t = false)]
+    enable_shell_node: bool,
+    #[arg(long, env = "RUSTMATION_ENABLE_VECTOR_STORE", default_value_t = false)]
+    enable_vector_store: bool,
+    /// Block HTTP Request nodes from reaching private/loopback addresses.
+    #[arg(
+        long,
+        env = "RUSTMATION_HTTP_DENY_PRIVATE_NETWORKS",
+        default_value_t = false
+    )]
+    http_deny_private_networks: bool,
+    /// Largest serialized output a single node may produce.
+    #[arg(long, env = "RUSTMATION_MAX_NODE_OUTPUT_BYTES", default_value_t = 16 * 1024 * 1024)]
+    max_node_output_bytes: usize,
+    /// Attempts before a run whose worker keeps disappearing is failed.
+    #[arg(long, env = "RUSTMATION_MAX_RUN_ATTEMPTS", default_value_t = 5)]
+    max_run_attempts: i32,
+    /// Optional Prometheus listener (e.g. 127.0.0.1:9091).
+    #[arg(long, env = "RUSTMATION_WORKER_METRICS_LISTEN")]
+    metrics_listen: Option<SocketAddr>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Manage worker encryption keys.
+    Credentials {
+        #[command(subcommand)]
+        action: CredentialKeys,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum CredentialKeys {
+    /// Write a new private key to a new file and print only the public key.
+    Keygen {
+        #[arg(long)]
+        private_key_file: PathBuf,
+    },
+    /// Re-encrypt credentials while the server and workers are stopped.
+    Rotate {
+        #[arg(long)]
+        new_private_key_file: PathBuf,
+    },
+}
+
+pub async fn cli() -> anyhow::Result<()> {
+    dotenvy::dotenv().ok(); // local .env for development
+    let config = Config::parse();
+    let provider = observability::init("rustmation-worker")?;
+    let result = match &config.command {
+        None => {
+            let shutdown = CancellationToken::new();
+            let signal = tokio::spawn(notify_shutdown(shutdown.clone()));
+            let result = run(config, shutdown).await;
+            signal.abort();
+            result
+        }
+        Some(Command::Credentials {
+            action: CredentialKeys::Keygen { private_key_file },
+        }) => keys::generate(private_key_file),
+        Some(Command::Credentials {
+            action: CredentialKeys::Rotate {
+                new_private_key_file,
+            },
+        }) => keys::rotate(&config, new_private_key_file).await,
+    };
+    observability::flush(provider).await;
+    result
+}
+
+async fn notify_shutdown(shutdown: CancellationToken) {
+    observability::shutdown_signal().await;
+    shutdown.cancel();
+}
+
+/// Start the worker runtime in the same process as the control plane.
+pub async fn embedded(
+    database_url: String,
+    enable_shell_node: bool,
+    enable_vector_store: bool,
+    shutdown: CancellationToken,
+) -> anyhow::Result<()> {
+    let mut config = Config::try_parse_from(["rustmation-worker"])?;
+    config.database_url = Some(database_url);
+    config.enable_shell_node = enable_shell_node;
+    config.enable_vector_store = enable_vector_store;
+    run(config, shutdown).await
+}
+
+async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        config.parallel_node_slots <= tokio::sync::Semaphore::MAX_PERMITS,
+        "parallel node slot limit is too large"
+    );
+    let credential_key = keys::configured(&config)?.map(std::sync::Arc::new);
+    let instance_id = uuid::Uuid::new_v4();
+    let worker_id = config
+        .worker_id
+        .clone()
+        .unwrap_or_else(|| instance_id.to_string());
+
+    let database_url = config
+        .database_url
+        .as_deref()
+        .context("DATABASE_URL (or --database-url) is required")?;
+    let pool = rustmation_db::connect(database_url, config.concurrency as u32 + 2)
+        .await
+        .context("connecting to Postgres")?;
+    let mut listener = PgListener::connect_with(&pool).await?;
+    listener.listen(RUNS_QUEUED_CHANNEL).await?;
+    let metrics = if let Some(addr) = config.metrics_listen {
+        let listener = tokio::net::TcpListener::bind(addr)
+            .await
+            .context("binding worker metrics listener")?;
+        let draining = shutdown.clone();
+        let app = Router::new()
+            .route("/healthz", get(|| async { "ok" }))
+            .route(
+                "/readyz",
+                get(move |State(pool): State<PgPool>| {
+                    let draining = draining.clone();
+                    async move {
+                        if draining.is_cancelled() {
+                            return StatusCode::SERVICE_UNAVAILABLE;
+                        }
+                        let check = sqlx::query_scalar(
+                            "SELECT to_regprocedure('dispatch_next_run()') IS NOT NULL
+                                AND to_regclass('flow_routes') IS NOT NULL",
+                        )
+                        .fetch_one(&pool);
+                        match tokio::time::timeout(Duration::from_secs(1), check).await {
+                            Ok(Ok(true)) => StatusCode::OK,
+                            _ => StatusCode::SERVICE_UNAVAILABLE,
+                        }
+                    }
+                }),
+            )
+            .route(
+                "/metrics",
+                get(|State(pool): State<PgPool>| async move {
+                    observability::metrics::render(&pool, None, true)
+                }),
+            )
+            .with_state(pool.clone());
+        Some(tokio::spawn(async move {
+            if let Err(err) = axum::serve(listener, app).await {
+                tracing::error!(%err, "worker metrics listener stopped");
+            }
+        }))
+    } else {
+        None
+    };
+    let network = HttpOptions {
+        deny_private_networks: config.http_deny_private_networks,
+    };
+    let mut registry = Registry::with_builtins(&BuiltinOptions {
+        enable_shell: config.enable_shell_node,
+        enable_vector_store: config.enable_vector_store,
+        http: network.clone(),
+        binary_store: Some(std::sync::Arc::new(
+            rustmation_integrations::PostgresBinaryStore(pool.clone()),
+        )),
+    });
+    rustmation_integrations::register(&mut registry, pool.clone());
+    rustmation_plugin_host::load_directory(&mut registry, network.clone())
+        .context("loading worker plugin directory")?;
+    let plugins = rustmation_plugin_host::tenant::Catalog::default();
+    let external =
+        rustmation_credentials::external::Store::from_file(config.external_secrets_file.as_deref())
+            .await
+            .context("loading external credential providers")?;
+    let services = std::sync::Arc::new(credential_resolver::Services::new(
+        network.clone(),
+        external,
+    ));
+    let event_poller = {
+        use rustmation_credentials::CredentialResolver;
+        let resolver_pool = pool.clone();
+        let resolver_key = credential_key.clone();
+        let resolver_services = services.clone();
+        let resolve = move |tenant, id| {
+            let pool = resolver_pool.clone();
+            let key = resolver_key.clone();
+            let services = resolver_services.clone();
+            async move {
+                credential_resolver::Resolver {
+                    pool: &pool,
+                    tenant,
+                    key: key.as_deref(),
+                    services: &services,
+                }
+                .resolve(id)
+                .await
+                .map_err(|error| error.to_string())
+            }
+        };
+        tokio::spawn(rustmation_integrations::events::run(pool.clone(), resolve))
+    };
+    let credential_jobs = credential_key.as_ref().map(|key| {
+        tokio::spawn(credential_jobs::run(
+            pool.clone(),
+            key.clone(),
+            services.clone(),
+            network.clone(),
+        ))
+    });
+    let git_jobs = tokio::spawn(git_jobs::run(
+        pool.clone(),
+        registry.clone(),
+        credential_key.clone(),
+        services.clone(),
+    ));
+    let assistant = credential_key.as_ref().map(|key| {
+        tokio::spawn(assistant::run(
+            pool.clone(),
+            key.clone(),
+            services.clone(),
+            network,
+        ))
+    });
+    let limits = Limits {
+        max_node_output_bytes: config.max_node_output_bytes,
+        parallel_slots: (config.parallel_node_slots > 0)
+            .then(|| std::sync::Arc::new(tokio::sync::Semaphore::new(config.parallel_node_slots))),
+    };
+    if config.enable_shell_node {
+        tracing::warn!("Shell Execute node enabled: flows can run commands on this host");
+    }
+
+    tracing::info!(%worker_id, version = env!("CARGO_PKG_VERSION"), build_commit = option_env!("RUSTMATION_COMPILED_COMMIT"), concurrency = config.concurrency, "worker started");
+    let registration_shutdown = CancellationToken::new();
+    let registration = tokio::spawn(registration::report(
+        pool.clone(),
+        instance_id,
+        worker_id.clone(),
+        credential_key
+            .as_ref()
+            .map(|key| key.public().id())
+            .unwrap_or_default(),
+        registration_shutdown.clone(),
+    ));
+
+    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(config.concurrency));
+    let slot_finished = std::sync::Arc::new(tokio::sync::Notify::new());
+    let poll = Duration::from_secs(config.poll_secs);
+    let mut next_recovery = tokio::time::Instant::now();
+    'worker: loop {
+        if tokio::time::Instant::now() >= next_recovery {
+            next_recovery = tokio::time::Instant::now() + Duration::from_secs(5);
+            match queue::requeue_stale(&pool, executor::STALE_AFTER_SECS, config.max_run_attempts)
+                .await
+            {
+                Ok(0) => {}
+                Ok(n) => tracing::warn!(count = n, "requeued runs of unresponsive workers"),
+                Err(err) => tracing::debug!(%err, "stale run sweep failed"),
+            }
+        }
+
+        // Drain the queue while there is capacity and work.
+        loop {
+            let permit = tokio::select! {
+                biased;
+                _ = shutdown.cancelled() => break 'worker,
+                permit = slots.clone().acquire_owned() => permit?,
+            };
+            // Transient DB errors (restarts, schema not migrated yet) must not kill the worker.
+            let run = match queue::claim_next(&pool, &worker_id).await {
+                Ok(Some(run)) => run,
+                Ok(None) => break,
+                Err(err) => {
+                    tracing::warn!(%err, "claiming a run failed, retrying");
+                    break;
+                }
+            };
+            let (pool, registry) = (pool.clone(), registry.clone());
+            let plugins = plugins.clone();
+            let credential_key = credential_key.clone();
+            let services = services.clone();
+            let slot_finished = slot_finished.clone();
+            let limits = limits.clone();
+            let span = tracing::info_span!(target: "rustmation", "run",
+                run.id = %run.id, flow.id = %run.flow_id, tenant.id = %run.tenant_id,
+                attempt = run.attempts);
+            if let Some(parent) = &run.trace_parent {
+                observability::set_parent(&span, parent);
+            }
+            tokio::spawn(
+                async move {
+                    {
+                        let _slot = observability::metrics::occupy_slot();
+                        execute(
+                            &pool,
+                            &registry,
+                            limits,
+                            run,
+                            credential_key.as_deref(),
+                            &services,
+                            &plugins,
+                        )
+                        .await;
+                    }
+                    drop(permit);
+                    slot_finished.notify_one();
+                }
+                .instrument(span),
+            );
+        }
+
+        // Waiting runs become due without a NOTIFY, so polling also covers them.
+        tokio::select! {
+            _ = shutdown.cancelled() => break,
+            _ = slot_finished.notified() => {}
+            notification = tokio::time::timeout(poll, listener.recv()) => {
+                if let Ok(Err(err)) = notification {
+                    tracing::warn!(%err, "listener error, falling back to polling");
+                }
+            }
+        }
+    }
+
+    tracing::info!("waiting for in-flight runs");
+    event_poller.abort();
+    git_jobs.abort();
+    if let Some(task) = credential_jobs {
+        task.abort();
+    }
+    if let Some(task) = assistant {
+        task.abort();
+    }
+    let _ = slots.acquire_many(config.concurrency as u32).await;
+    registration_shutdown.cancel();
+    let _ = registration.await;
+    if let Some(task) = metrics {
+        task.abort();
+    }
+    Ok(())
+}
+
+async fn execute(
+    pool: &PgPool,
+    registry: &Registry,
+    limits: Limits,
+    run: queue::ClaimedRun,
+    key: Option<&OpenKey>,
+    services: &credential_resolver::Services,
+    plugins: &rustmation_plugin_host::tenant::Catalog,
+) {
+    let run_id = run.id;
+    let claim = run.claim();
+    tracing::info!(%run_id, flow_id = %run.flow_id, attempt = run.attempts, "run started");
+    let credentials = credential_resolver::Resolver {
+        pool,
+        tenant: run.tenant_id,
+        key,
+        services,
+    };
+    let outcome = async {
+        if !run
+            .definition
+            .0
+            .nodes
+            .iter()
+            .any(|node| rustmation_plugin_host::tenant::is_qualified(&node.kind))
+        {
+            return executor::run(pool, registry, limits, run, &credentials).await;
+        }
+        let kinds = run
+            .definition
+            .0
+            .nodes
+            .iter()
+            .map(|node| node.kind.as_str())
+            .collect();
+        let registry = plugins
+            .registry(pool, run.tenant_id, registry, Some(&kinds))
+            .await?;
+        executor::run(pool, &registry, limits, run, &credentials).await
+    }
+    .await
+    .unwrap_or_else(|err| Outcome::Failed(format!("{err:#}")));
+    let finished = match &outcome {
+        Outcome::Succeeded => queue::finish(pool, claim, RunStatus::Succeeded, None).await,
+        Outcome::Failed(err) => queue::finish(pool, claim, RunStatus::Failed, Some(err)).await,
+        Outcome::Cancelled => {
+            queue::finish(pool, claim, RunStatus::Cancelled, Some("cancelled by user")).await
+        }
+        Outcome::Suspended | Outcome::Finalized => Ok(()),
+    };
+    if let Err(err) = finished {
+        tracing::error!(%run_id, %err, "failed to finish run");
+    }
+    match outcome {
+        Outcome::Succeeded => tracing::info!(%run_id, "run succeeded"),
+        Outcome::Suspended => tracing::info!(%run_id, "run waiting"),
+        Outcome::Finalized => {}
+        Outcome::Cancelled => tracing::info!(%run_id, "run cancelled"),
+        Outcome::Failed(err) => tracing::warn!(%run_id, %err, "run failed"),
+    }
+}

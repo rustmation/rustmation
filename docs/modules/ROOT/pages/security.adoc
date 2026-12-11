@@ -1,0 +1,29 @@
+= Security
+
+== Authentication
+
+The Admin UI signs in with a secure, HTTP-only `SameSite=Lax` session cookie.
+Cookie-authenticated gRPC calls require a CSRF header. CLI clients can use an
+`Authorization: Bearer` session token. The server stores hashes of session and
+API tokens. Browser cookies last seven days; bearer sessions expire seven days
+after their last use.
+Passwords are hashed with Argon2id.
+Login attempts are limited to ten per email address per five minutes on each server instance.
+
+See xref:team-access.adoc[] for tenant roles, OpenID Connect, and MCP authorization.
+
+Webhook authentication and legacy per-flow bearer secrets are described in xref:triggers.adoc[].
+Disable a published flow using the *Active* switch to stop receiving production webhooks.
+
+== Shell Execute
+
+The Shell Execute node runs arbitrary commands on the worker host with the worker's permissions.
+It is *not sandboxed*, so it is off by default.
+To enable it, set `RUSTMATION_ENABLE_SHELL_NODE=true` on the server (palette and validation) *and* on every worker (execution).
+Only enable it when the editors who build flows are trusted to run commands on the workers.
+
+== HTTP Request and private networks
+
+Set `RUSTMATION_HTTP_DENY_PRIVATE_NETWORKS=true` on workers to stop HTTP Request nodes from reaching loopback, private, link-local and similar addresses (for example cloud metadata endpoints).
+The check applies to every resolved address and to redirects.
+The Docker stack enables it; local development leaves it off so flows can call local services.

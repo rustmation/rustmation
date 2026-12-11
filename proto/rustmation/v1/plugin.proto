@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package rustmation.v1;
+
+service PluginService {
+  rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse);
+  rpc UploadPlugin(UploadPluginRequest) returns (UploadPluginResponse);
+  rpc SetPluginActivation(SetPluginActivationRequest) returns (SetPluginActivationResponse);
+  rpc DeletePlugin(DeletePluginRequest) returns (DeletePluginResponse);
+}
+
+message PluginVersion {
+  string package = 1;
+  string version = 2;
+  string digest = 3;
+  repeated string kinds = 4;
+  repeated string requested_hosts = 5;
+  repeated string approved_hosts = 6;
+  bool requests_credential = 7;
+  bool allow_credential = 8;
+  bool enabled = 9;
+}
+
+message ListPluginsRequest {}
+
+message ListPluginsResponse {
+  repeated PluginVersion plugins = 1;
+}
+
+message UploadPluginRequest {
+  string manifest_json = 1;
+  bytes component = 2;
+}
+
+message UploadPluginResponse {
+  PluginVersion plugin = 1;
+}
+
+message SetPluginActivationRequest {
+  string package = 1;
+  string version = 2;
+  bool enabled = 3;
+  repeated string hosts = 4;
+  bool allow_credential = 5;
+}
+
+message SetPluginActivationResponse {
+  PluginVersion plugin = 1;
+}
+
+message DeletePluginRequest {
+  string package = 1;
+  string version = 2;
+}
+
+message DeletePluginResponse {}

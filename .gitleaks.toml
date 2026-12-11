@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Cargo.lock dependency entries misidentified as a generic API key"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^Cargo\.lock$''']
+regexes = ['''^curve25519-dalek$''']

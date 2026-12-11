@@ -1,0 +1,236 @@
+= Integrations
+
+For integration nodes that require credentials, save a separate credential for each
+destination. Test its connection from the *Credentials* page.
+
+Nodes for a specific product show a simplified version of that product's logo, drawn in the
+same line style as the other node icons. The logos and product names are trademarks of
+their owners and are used only to show which service a node connects to.
+
+== HTTP services
+
+[cols="1,2"]
+|===
+|Node |Operations
+
+|Slack |Send message, list channels.
+|Telegram |Send message using a Telegram Bot credential with origin `https://api.telegram.org`.
+|Discord |Send to a channel. Use an HTTP Header credential for the `Authorization: Bot …` header.
+|Notion |Create or get a page, search pages.
+|Airtable |List or create records.
+|Google Sheets |Read cells or append rows. Use an OAuth 2 Authorization Code credential.
+|Gmail |List, get, or send messages. Use an OAuth 2 Authorization Code credential.
+|GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests.
+|GraphQL |Send a JSON operation to a configured endpoint. The credential is optional.
+|===
+
+Use the service's JSON request body for write operations. For example, the Slack
+*Send message* body is `{"channel":"C123","text":"Hello"}`. Expressions can fill
+path parameters and request fields. List operations return one page, including
+the upstream body and headers. Pass the next cursor or token using *Query parameters*
+(or the JSON body for Notion Search).
+
+For Telegram and GitLab inbound events, configure the provider to call an active
+*Webhook* trigger. Use a *Webhook Header* credential with `X-Telegram-Bot-Api-Secret-Token`
+or `X-Gitlab-Token`. For Slack, GitHub and Forgejo, put a signature-verifying ingress
+in front of the webhook and require a shared ingress header in Rustmation. The
+ingress must remove any caller-supplied copy of that header before setting it.
+For Slack's URL verification, return the authenticated request's `challenge`
+from the ingress or from a *Respond to Webhook* node.
+
+== Data and files
+
+* *PostgreSQL*, *MySQL*, and *MariaDB*: run SQL, select rows, insert, or upsert.
+  MariaDB uses the MySQL credential type. See <<database-nodes>>.
+* *Redis / Valkey*: get, set, or delete string keys. Set can apply a TTL.
+* *S3 Storage* and *SFTP*: download, upload, or delete. A download returns
+  `binary.id` and `binary.size`; the bytes stay in PostgreSQL, in chunks associated
+  with the originating run. Use `{{ $json.binary.id }}` when uploading the item
+  to another destination. Objects are limited to 64 MiB and expire when the
+  owning run is deleted. SFTP uploads use a temporary name before renaming.
+  For SFTP, enter the destination's SHA256 SSH host-key fingerprint when creating
+  the credential, or leave it blank and select *Test* in *Credentials*. Compare
+  the displayed fingerprint with the one from your server administrator, then
+  select *Trust host key and retest*. Rustmation saves the approved fingerprint
+  and authenticates only when the server presents a matching key. If the server
+  key changes, create a new credential with the verified fingerprint.
+* *Send Email*: sends plain-text messages via SMTP using verified STARTTLS or
+  implicit TLS.
+
+[[database-nodes]]
+== Database nodes
+
+Connect *Start* to a PostgreSQL, MySQL, or MariaDB node and select a saved credential.
+Choose *Run SQL (return rows)* for a statement that produces rows, or
+*Run SQL (affected rows)* to receive a `rowsAffected` count. Paste one statement and
+select *Run through this node*. The editor runs it against the real database.
+Use `$1`, `$2`, … in PostgreSQL and `?` in MySQL or MariaDB. Enter bound values as a
+JSON array, for example `["{{ $json.email }}"]`. Use parameters for values and keep
+the SQL statement literal.
+
+New SQL nodes run once by default, using the first incoming item for `$json`.
+Choose *For each input item* to run the statement separately for every item.
+Rows are returned as objects keyed by column name. Use unique aliases for columns with
+the same name. Exact decimals are returned as strings, and binary data as
+`{"base64":"…"}` objects (MySQL-compatible `BINARY` and `VARBINARY` values that
+contain valid UTF-8 are returned as strings). For unsupported result types, cast the
+column to text or omit it. MySQL's native JSON type is returned as JSON;
+MariaDB's JSON alias can arrive as text. Older nodes retain their per-item behavior and
+legacy PostgreSQL subquery conversion. To opt in on an existing node, select
+*Enable direct SQL*. The node still runs for each input item until you change *Run*.
+
+To read a table without writing SQL, choose *Select Rows*:
+
+. Browse or enter a PostgreSQL *Schema* (within the credential's database) or a MySQL
+  or MariaDB *Database*, then choose a table or view. The catalog lists objects visible
+  to the credential. You can enter names manually if discovery is unavailable.
+. Leave *Columns* empty for all columns, or add specific columns. Add filters and
+  choose whether to match all or any. You can map filter values from input; use a
+  JSON array or an expression returning an array for *In list*.
+. Add one or more sort columns in priority order, then set the row limit (100 by
+  default, up to 1,000). Turn on *Paginate results* for one page per invocation.
+  The primary key is added to the sort to break ties. If there is no primary key,
+  provide a sort and mark it unique, or use a limited read without pagination.
+. Read the rows from `main`. For a paginated read, the `page` output has a single
+  item with `rowsReturned`, `hasMore`, and `nextOffset`. Map `nextOffset` into the
+  next invocation's *Offset* when `hasMore` is true. It is null on the last page,
+  including empty pages.
+  Changes to the table between invocations can shift offsets.
+
+*Insert row* and *Upsert row* take a table and a JSON object keyed by column name.
+MySQL and MariaDB upserts use the database's unique constraints. All operations use
+the selected database account's grants. A SQL statement that returns rows can still
+write, and database changes can repeat if a flow retries. Some statements require
+running outside a transaction and are unavailable here; MySQL and MariaDB can
+implicitly commit DDL. Each node execution has a 30-second timeout and returns at most
+10,000 row items or 8 MiB.
+
+For MCP, use `begin_database_catalog` and `get_database_catalog` to discover names
+using a saved credential. Continue a catalog search with its `next_offset`. The
+node descriptors expose the same operations used in the editor.
+
+== RSS Feed Read
+
+Use *RSS Feed Read* as a step in an existing flow, for example
+*Start → RSS Feed Read → Filter*. Set *Feed URL* to a public HTTP(S) feed URL or
+map it from the input with `{{ $json.feedUrl }}`. The node fetches the feed once
+per incoming item and emits one item per entry in feed order. Each run reads the
+current entries, including ones returned by earlier runs. A valid empty feed
+returns zero items. To start a new run for each newly discovered entry, use the
+*RSS Feed* trigger described below.
+
+The node detects RSS 0.91, 0.92, 1.0 (RDF), and 2.0, Atom 1.0, and JSON Feed 1.0
+and 1.1 from the response body. Each feed entry contains `id`, `title`, `summary`,
+`content`, `contentType`, `contentUrl`, `published`, `updated`, `links`, `authors`,
+and `categories`. Missing scalar fields are `null`; missing lists are empty.
+Dates use RFC 3339 UTC. RSS `description` is the summary, and inline content
+keeps its markup as text. An Atom `contentUrl` is the reference supplied by the
+publisher and may be relative. IDs derived by the parser can change if the feed
+provides no entry ID. Linked pages and attachments are not downloaded.
+
+Each request allows up to five redirects to public HTTP(S) URLs and has a
+30-second download timeout. A feed may contain up to 2 MiB and 1,000 entries.
+A node execution fails if its feed output exceeds 10,000 entries or 8 MiB. The
+worker's configured node-output limit also applies.
+
+== Event sources
+
+Enable the flow to register the trigger. Workers claim due polls in PostgreSQL;
+enqueue and duplicate suppression or cursor advancement commit together.
+
+[cols="1,2"]
+|===
+|Trigger |Delivery rules
+
+|RSS Feed |Starts once per entry ID for the lifetime of the registration.
+Use a public HTTP(S) URL. The feed is limited to 2 MiB and 1,000 entries.
+To test before enabling the flow, select the RSS Feed node and choose
+*Run through this node* with the default run input (`{}`). The run outputs one
+entry, chosen by publication date (or update date if no publication date is set),
+with feed order breaking ties or selecting the first entry if dates are absent.
+Pinned output and supplied sample items take precedence. Testing does not mark
+entries as delivered.
+|File |Starts when a regular file appears or changes size or modification time.
+Set `RUSTMATION_EVENT_FILE_ROOT` on the workers and mount each tenant's files
+below `<root>/<tenant UUID>/<directory>`. The trigger emits metadata rather than
+the file contents. Write files into the directory by atomic rename if consumers
+should see only completed writes.
+|IMAP |Starts for new mail after the first poll, using the mailbox UID and UID
+validity as its cursor. Uses implicit TLS and emits message metadata without
+marking messages as read.
+|Kafka |Consumes the selected topic and partition from the earliest retained
+offset, then advances the offset in PostgreSQL. Configure one trigger per
+partition when you need all partitions.
+|MQTT |Uses a durable broker session and QoS 1. Publish JSON objects with a unique
+string `id` per topic. Commits before acknowledging; a broker redelivery with
+the same topic and ID does not enqueue a second run.
+|===
+
+Changing the source configuration or deactivating the trigger discards the
+registration. Enabling it again starts a new cursor or deduplication history.
+Use *MQTT Publish* and *Kafka Produce* to send messages from flows.
+
+== MQTT protocol versions
+
+Choose or edit *Protocol version* on the MQTT credential. *MQTT Publish*, *MQTT Trigger*,
+and the credential's *Test* action all use that version. Choose *3.1* for legacy
+brokers, *3.1.1* for the previous behavior, or *5.0* for MQTT 5 brokers.
+Existing credentials continue to use 3.1.1. If your broker rejects the selected
+version, Rustmation reports a connection error without trying another version.
+The credential test checks connection and login; topic permissions are checked
+when the workflow publishes or subscribes. MQTT 3.x acknowledgements cannot
+always report a broker authorization failure for a publish.
+
+A blank *TLS* setting uses verified TLS, even if the port is explicitly set
+to `1883`. For a broker listener that uses plain MQTT over TCP, create a
+credential with the listener's port and *TLS* set to `disable`.
+
+An MQTT 5.0 trigger requests seven days of broker session expiry. Brokers can
+enforce shorter retention or queue limits. If the broker has dropped the
+session, the trigger subscribes again, but messages previously queued in that
+session cannot be recovered. MQTT 3.1 reissues its subscription on reconnect.
+Retained messages can therefore be replayed; use a stable `id` so the same
+trigger registration does not start duplicate runs.
+
+Changing the version on an existing credential takes effect on the next
+connection without editing or republishing flows. Active triggers open new
+broker sessions but keep the same deduplication history. Broker-side messages
+queued for the old session do not transfer. For an active trigger, stop or
+coordinate publishers and let the old trigger drain before saving the version
+change.
+Clean up the old session on the broker after the cutover if it has no expiry.
+Upgrade all workers before selecting 3.1 or 5.0; older workers only use 3.1.1.
+Before rolling back workers, switch affected credentials to a tested 3.1.1
+connection if the broker supports it.
+
+== Mailbox automation
+
+The *IMAP Trigger* emits `mailbox`, `uid`, `uidValidity`, and basic metadata.
+Connect *IMAP Email* with the same credential and choose *Fetch message* to
+get decoded sender, recipient and subject headers, `text` and `html` parts,
+and `attachments`. Each attachment has its filename, content type, content
+ID, and `binary` reference. Enable *Keep original EML file* to also return
+the complete original file at `binary.id`. The fetch uses a read-only
+mailbox and does not mark the message as read.
+
+Fetch verifies UID validity and the advertised message size before accepting
+the message. Limits are 8 MiB per original message, 64 MiB per node execution,
+1 MiB for decoded text and HTML together, and up to 32 attachments of up to
+4 MiB each. Attachment and original-file references are stored together after
+the message has been validated.
+
+Use *Move message* with the source `mailbox`, `uid`, and `uidValidity` and an
+explicit destination, such as `Junk`. The server must support IMAP `UID MOVE`.
+If the source UID is already absent, the operation returns `source_missing`;
+that status does not establish where the message went. When the connection
+fails during a move, check the source and destination before retrying. Fetch
+and move both reject a stale UID validity.
+
+Use *Save draft* to append a draft using a plain-text body, an HTML body, or
+both. Set the destination drafts folder and a stable idempotency key, for
+example a value derived from the source mailbox, UID validity and UID.
+The node searches for its deterministic Message-ID before appending.
+Reusing a key for the same mailbox account returns `already_present` while
+the draft is still there; it does not edit the existing draft. If the
+connection fails during append, check that Message-ID and reuse the same
+key on retry. Drafts are not sent; use *Send Email* for delivery.

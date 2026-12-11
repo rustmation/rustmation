@@ -1,0 +1,69 @@
+= Sub-flows
+
+Use *Execute Flow* to call a saved flow in the same tenant. The target needs a *Sub-flow*
+trigger. Manual runs use the child's saved draft. Production runs use the child's
+published version, even if the child's own production triggers are inactive.
+
+== Describe the input
+
+The Sub-flow trigger accepts an optional description and a JSON object schema. The supported
+schema has `properties` and `required`; property types are `string`, `number`, `integer`,
+`boolean`, `object`, and `array`. This checks top-level field types and required keys, and
+allows additional keys.
+
+[source,json]
+----
+{
+  "type": "object",
+  "properties": {
+    "orderId": { "type": "integer", "description": "Order reference" }
+  },
+  "required": ["orderId"]
+}
+----
+
+== Call it from another flow
+
+. Add *Execute Flow* and select the target.
+. Leave mapping empty to pass items through, or map fields from the caller using expressions
+  such as `\{{ $json.id }}`. Mapping produces a new object for each input item.
+. Choose *Once with all items*, or *Once per item* to launch separate child runs.
+. Leave *Wait for completion* on to return the last successful node's output from each child.
+  The parent releases its worker slot and resumes when the batch finishes. Results are ordered
+  by the original calls. A failed child is a node error, so the caller's retry and error policy
+  applies. Turn waiting off to return run IDs immediately.
+
+The limit is 1,000 child calls per node and a depth of 10. Normal node byte limits apply to
+inputs and collected outputs. A waiting call uses the configured node and run deadlines,
+with a default upper limit of one day if neither is set. Stopping a parent also stops children
+that it waits for; detached children continue.
+
+The parent execution's *Child runs* section links to the child execution. The child links
+back with *Called by*. A manual run also keeps child data for debugging. For other executions,
+the child's data policy applies, while the parent can still read the result it is waiting for.
+
+== Process items in serial batches
+
+Select *Serial batches* to pass the incoming items to the sub-flow in order,
+one batch at a time. Set *Items per batch* from 1 to 1,000 (default 100).
+The node accepts up to 100,000 items and 1,000 batches per run. Use an Edit
+Fields node before Execute Flow if the child needs a different item shape.
+With no incoming items, Execute Flow is skipped.
+
+The parent waits without occupying a worker slot, so a child can use *Wait*
+for pacing. The first batch pins the target flow version for every batch.
+The execution records each child and its batch position before releasing
+the parent claim. After a worker loss, a replacement uses those records to
+resume without creating a second child for the same batch.
+
+*On failed batch* can stop the run or continue with the next batch. Keep the
+standard *On error* setting at *Stop the run* and leave *Retry on failure*
+off in serial mode. Use the child's own retries for its recoverable steps.
+The parent's timeout covers the whole iteration, with a one-day default
+when no shorter deadline is configured.
+
+On completion, the main output contains one object with `items`, `batches`,
+`succeeded`, and `failed` counts. With *Collect child results* enabled, the
+object also contains a `results` array with the last output of each
+successful child in batch order. Input batches and the collected summary
+are subject to the worker's node byte limit.

@@ -1,0 +1,71 @@
+# Start with `just bench`; all host ports are loopback-only and allocated by Docker.
+x-rust-env: &rust-env
+  DATABASE_URL: postgres://bench:bench@postgres:5432/bench
+  RUST_LOG: warn
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${BENCH_OTLP_ENDPOINT:-}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    cpus: 2
+    command: ["postgres", "-c", "max_connections=${BENCH_PG_MAX_CONNECTIONS:-100}"]
+    environment:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    ports: ["127.0.0.1::5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "bench", "-d", "bench"]
+      interval: 1s
+      retries: 30
+
+  mock:
+    image: nginx:1.28-alpine
+    cpus: 1
+    volumes: ["./mock.conf:/etc/nginx/conf.d/default.conf:ro"]
+
+  delayed-mock:
+    profiles: [fork]
+    image: python:3.13-alpine
+    cpus: 1
+    init: true
+    volumes: ["./delayed-mock.py:/fixture.py:ro"]
+    command: ["python", "/fixture.py"]
+
+  server:
+    profiles: [bench]
+    image: rustmation-bench-server:local
+    build: { context: .., dockerfile: docker/Dockerfile, target: server }
+    cpus: 2
+    environment:
+      <<: *rust-env
+      RUSTMATION_BOOTSTRAP_ADMIN_EMAIL: bench@example.invalid
+      RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD: local-bench-password
+      RUSTMATION_EDITOR_TRACE_DETAIL: ${RUSTMATION_EDITOR_TRACE_DETAIL:-false}
+    ports: ["127.0.0.1::8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      mock: { condition: service_started }
+
+  worker:
+    profiles: [bench]
+    image: rustmation-bench-worker:local
+    build: { context: .., dockerfile: docker/Dockerfile, target: worker }
+    cpus: 2
+    entrypoint: ["/bin/sh", "-ec", "exec /usr/local/bin/rustmation-worker --worker-id \"$$(hostname)\""]
+    environment:
+      <<: *rust-env
+      RUSTMATION_WORKER_CONCURRENCY: "4"
+      RUSTMATION_WORKER_PARALLEL_NODE_SLOTS: "${BENCH_PARALLEL_NODE_SLOTS:-1}"
+      RUSTMATION_WORKER_POLL_SECS: "1"
+      RUSTMATION_WORKER_METRICS_LISTEN: "0.0.0.0:9091"
+    ports: ["127.0.0.1::9091"]
+    deploy:
+      replicas: 2
+    depends_on:
+      server: { condition: service_started }
+
+  jaeger:
+    profiles: [observability]
+    image: jaegertracing/jaeger:2.13.0
+    ports: ["127.0.0.1::16686"]

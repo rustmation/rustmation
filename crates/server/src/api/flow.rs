@@ -1,0 +1,770 @@
+use prost::Message;
+use rustmation_app::{flow_directory as directory, flows as application};
+use rustmation_auth::Scope;
+use rustmation_db::triggers;
+use rustmation_db::{
+    Uuid, event_triggers::Outcome, flow_directory::TargetStatus, flow_list_views, flows,
+};
+use sha2::{Digest, Sha256};
+use tonic::{Request, Response, Status};
+
+use super::convert::{
+    definition_from_pb, flow_list_to_pb, flow_to_pb, folder_to_pb, node_type_to_pb,
+    settings_from_pb,
+};
+use super::pb::{self, flow_service_server::FlowService};
+use super::{app_err, db_err, parse_id};
+use crate::{AppState, auth};
+
+pub struct FlowApi {
+    state: AppState,
+}
+
+impl FlowApi {
+    pub fn new(state: AppState) -> Self {
+        Self { state }
+    }
+}
+
+fn optional_id(value: &str) -> Result<Option<Uuid>, Status> {
+    (!value.is_empty()).then(|| parse_id(value)).transpose()
+}
+
+fn version_view(value: i32) -> Result<directory::VersionView, Status> {
+    match pb::FlowVersionView::try_from(value) {
+        Ok(pb::FlowVersionView::Unspecified | pb::FlowVersionView::Draft) => {
+            Ok(directory::VersionView::Draft)
+        }
+        Ok(pb::FlowVersionView::Published) => Ok(directory::VersionView::Published),
+        Err(_) => Err(Status::invalid_argument("invalid flow version view")),
+    }
+}
+
+fn directory_filters(input: pb::FlowDirectoryFilters) -> Result<directory::Filters, Status> {
+    let subflow_role = match pb::SubflowRole::try_from(input.subflow_role) {
+        Ok(pb::SubflowRole::Unspecified) => directory::SubflowRole::Any,
+        Ok(pb::SubflowRole::Caller) => directory::SubflowRole::Caller,
+        Ok(pb::SubflowRole::Callable) => directory::SubflowRole::Callable,
+        Err(_) => return Err(Status::invalid_argument("invalid sub-flow role")),
+    };
+    let activity = match pb::FlowActivityFilter::try_from(input.activity) {
+        Ok(pb::FlowActivityFilter::Unspecified) => directory::ActivityFilter::Any,
+        Ok(pb::FlowActivityFilter::Never) => directory::ActivityFilter::Never,
+        Ok(pb::FlowActivityFilter::Idle) => directory::ActivityFilter::Idle,
+        Err(_) => return Err(Status::invalid_argument("invalid activity filter")),
+    };
+    Ok(directory::Filters {
+        search: input.search,
+        folder_id: (!input.folder_id.is_empty()).then_some(input.folder_id),
+        include_subfolders: input.include_subfolders,
+        unfiled: input.unfiled,
+        active: input.active,
+        tags: input.tags,
+        untagged: input.untagged,
+        subflow_role,
+        version: version_view(input.version)?,
+        activity,
+        idle_days: (input.idle_days != 0).then_some(input.idle_days),
+        production_only: input.production_only,
+        include_activity: input.include_activity,
+    })
+}
+
+fn flow_list_owner<T>(req: &Request<T>) -> Result<(Uuid, Uuid), Status> {
+    let principal = auth::principal(req)?;
+    let user = principal
+        .session_user()
+        .ok_or_else(|| Status::permission_denied("flow list views require a user session"))?;
+    Ok((principal.tenant_id, user))
+}
+
+fn checked_list_state(state: Option<pb::FlowListState>) -> Result<pb::FlowListState, Status> {
+    let state = state.ok_or_else(|| Status::invalid_argument("provide a flow list state"))?;
+    if state.encoded_len() > 8192 {
+        return Err(Status::invalid_argument(
+            "the flow list state exceeds 8 KiB",
+        ));
+    }
+    directory_filters(state.filters.clone().unwrap_or_default())?
+        .checked_selection()
+        .map_err(app_err)?;
+    Ok(state)
+}
+
+#[tonic::async_trait]
+impl FlowService for FlowApi {
+    async fn list_published_fleet(
+        &self,
+        req: Request<pb::ListPublishedFleetRequest>,
+    ) -> Result<Response<pb::ListPublishedFleetResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let input = req.into_inner();
+        let page = rustmation_app::published_fleet::list(
+            &self.state.pool,
+            tenant,
+            rustmation_app::published_fleet::Query {
+                after: optional_id(&input.after_flow_id)?,
+                flow: optional_id(&input.flow_id)?,
+                limit: (input.limit > 0).then_some(input.limit),
+                detail_offset: input.detail_offset,
+            },
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(super::published_fleet::page(page)))
+    }
+
+    async fn list_flows(
+        &self,
+        req: Request<pb::ListFlowsRequest>,
+    ) -> Result<Response<pb::ListFlowsResponse>, Status> {
+        let principal = auth::principal(&req)?.clone();
+        let filters = req
+            .into_inner()
+            .filters
+            .map(directory_filters)
+            .transpose()?;
+        if filters
+            .as_ref()
+            .is_some_and(directory::Filters::needs_activity)
+            && !principal.allows(Scope::RunsRead)
+        {
+            return Err(Status::permission_denied(
+                "execution read permission is required for activity filters",
+            ));
+        }
+        let rows = directory::list(&self.state.pool, principal.tenant_id, filters.as_ref())
+            .await
+            .map_err(app_err)?;
+        Ok(Response::new(pb::ListFlowsResponse {
+            flows: rows.into_iter().map(flow_list_to_pb).collect(),
+        }))
+    }
+
+    async fn get_flow_list_views(
+        &self,
+        req: Request<pb::GetFlowListViewsRequest>,
+    ) -> Result<Response<pb::GetFlowListViewsResponse>, Status> {
+        let (tenant, user) = flow_list_owner(&req)?;
+        let rows = flow_list_views::list(&self.state.pool, tenant, user)
+            .await
+            .map_err(db_err)?;
+        let mut response = pb::GetFlowListViewsResponse::default();
+        for row in rows {
+            let state = Some(
+                pb::FlowListState::decode(row.state.as_slice()).map_err(|error| {
+                    tracing::error!(%error, "could not decode stored flow list view");
+                    Status::internal("could not load flow list views")
+                })?,
+            );
+            if let Some(name) = row.name {
+                response.views.push(pb::SavedFlowListView {
+                    id: row.id.to_string(),
+                    name,
+                    state,
+                });
+            } else {
+                response.last = state;
+            }
+        }
+        Ok(Response::new(response))
+    }
+
+    async fn remember_flow_list_view(
+        &self,
+        req: Request<pb::RememberFlowListViewRequest>,
+    ) -> Result<Response<pb::RememberFlowListViewResponse>, Status> {
+        let (tenant, user) = flow_list_owner(&req)?;
+        let state = checked_list_state(req.into_inner().state)?;
+        flow_list_views::remember(&self.state.pool, tenant, user, &state.encode_to_vec())
+            .await
+            .map_err(db_err)?;
+        Ok(Response::new(pb::RememberFlowListViewResponse {}))
+    }
+
+    async fn create_flow_list_view(
+        &self,
+        req: Request<pb::CreateFlowListViewRequest>,
+    ) -> Result<Response<pb::CreateFlowListViewResponse>, Status> {
+        let (tenant, user) = flow_list_owner(&req)?;
+        let input = req.into_inner();
+        let name = input.name.trim();
+        if name.is_empty() || name.chars().count() > 80 {
+            return Err(Status::invalid_argument(
+                "provide a view name up to 80 characters",
+            ));
+        }
+        let state = checked_list_state(input.state)?;
+        let id =
+            flow_list_views::create(&self.state.pool, tenant, user, name, &state.encode_to_vec())
+                .await
+                .map_err(|error| {
+                    if error.is_unique_violation() {
+                        Status::already_exists("a saved view with that name already exists")
+                    } else {
+                        db_err(error)
+                    }
+                })?
+                .ok_or_else(|| {
+                    Status::resource_exhausted("you can save up to 50 views per tenant")
+                })?;
+        Ok(Response::new(pb::CreateFlowListViewResponse {
+            view: Some(pb::SavedFlowListView {
+                id: id.to_string(),
+                name: name.into(),
+                state: Some(state),
+            }),
+        }))
+    }
+
+    async fn update_flow_list_view(
+        &self,
+        req: Request<pb::UpdateFlowListViewRequest>,
+    ) -> Result<Response<pb::UpdateFlowListViewResponse>, Status> {
+        let (tenant, user) = flow_list_owner(&req)?;
+        let input = req.into_inner();
+        let id = parse_id(&input.id)?;
+        let state = checked_list_state(input.state)?;
+        let expected = checked_list_state(input.expected_state)?;
+        let name = flow_list_views::update(
+            &self.state.pool,
+            tenant,
+            user,
+            id,
+            &state.encode_to_vec(),
+            &expected.encode_to_vec(),
+        )
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| Status::failed_precondition("the saved view changed or was deleted"))?;
+        Ok(Response::new(pb::UpdateFlowListViewResponse {
+            view: Some(pb::SavedFlowListView {
+                id: id.to_string(),
+                name,
+                state: Some(state),
+            }),
+        }))
+    }
+
+    async fn delete_flow_list_view(
+        &self,
+        req: Request<pb::DeleteFlowListViewRequest>,
+    ) -> Result<Response<pb::DeleteFlowListViewResponse>, Status> {
+        let (tenant, user) = flow_list_owner(&req)?;
+        let id = parse_id(&req.get_ref().id)?;
+        if !flow_list_views::delete(&self.state.pool, tenant, user, id)
+            .await
+            .map_err(db_err)?
+        {
+            return Err(Status::not_found("saved view not found"));
+        }
+        Ok(Response::new(pb::DeleteFlowListViewResponse {}))
+    }
+
+    async fn list_flow_folders(
+        &self,
+        req: Request<pb::ListFlowFoldersRequest>,
+    ) -> Result<Response<pb::ListFlowFoldersResponse>, Status> {
+        let (folders, tags) = directory::folders(&self.state.pool, auth::tenant(&req)?)
+            .await
+            .map_err(app_err)?;
+        Ok(Response::new(pb::ListFlowFoldersResponse {
+            folders: folders.into_iter().map(folder_to_pb).collect(),
+            tags,
+        }))
+    }
+
+    async fn save_flow_folder(
+        &self,
+        req: Request<pb::SaveFlowFolderRequest>,
+    ) -> Result<Response<pb::SaveFlowFolderResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let input = req.into_inner();
+        let folder = directory::save_folder(
+            &self.state.pool,
+            tenant,
+            optional_id(&input.id)?,
+            optional_id(&input.parent_id)?,
+            (!input.keep_name).then_some(input.name.as_str()),
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::SaveFlowFolderResponse {
+            folder: Some(folder_to_pb(folder)),
+        }))
+    }
+
+    async fn delete_flow_folder(
+        &self,
+        req: Request<pb::DeleteFlowFolderRequest>,
+    ) -> Result<Response<pb::DeleteFlowFolderResponse>, Status> {
+        directory::delete_folder(
+            &self.state.pool,
+            auth::tenant(&req)?,
+            parse_id(&req.get_ref().id)?,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::DeleteFlowFolderResponse {}))
+    }
+
+    async fn move_flow(
+        &self,
+        req: Request<pb::MoveFlowRequest>,
+    ) -> Result<Response<pb::MoveFlowResponse>, Status> {
+        let input = req.get_ref();
+        directory::move_flow(
+            &self.state.pool,
+            auth::tenant(&req)?,
+            parse_id(&input.id)?,
+            optional_id(&input.folder_id)?,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::MoveFlowResponse {}))
+    }
+
+    async fn update_flow_tags(
+        &self,
+        req: Request<pb::UpdateFlowTagsRequest>,
+    ) -> Result<Response<pb::UpdateFlowTagsResponse>, Status> {
+        let principal = auth::principal(&req)?;
+        let input = req.get_ref();
+        directory::update_tags(
+            &self.state.pool,
+            principal.tenant_id,
+            parse_id(&input.id)?,
+            input.expected_draft_version,
+            &input.tags,
+            principal.user_id,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::UpdateFlowTagsResponse {}))
+    }
+
+    async fn list_flow_subflows(
+        &self,
+        req: Request<pb::ListFlowSubflowsRequest>,
+    ) -> Result<Response<pb::ListFlowSubflowsResponse>, Status> {
+        let input = req.get_ref();
+        let (rows, next_offset) = directory::subflows(
+            &self.state.pool,
+            auth::tenant(&req)?,
+            parse_id(&input.id)?,
+            version_view(input.version)?,
+            input.offset,
+            input.limit,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::ListFlowSubflowsResponse {
+            subflows: rows
+                .into_iter()
+                .map(|row| pb::FlowSubflow {
+                    id: row.id.map(|id| id.to_string()).unwrap_or_default(),
+                    name: row.name.unwrap_or_default(),
+                    folder_path: row.folder_path,
+                    status: match row.status {
+                        TargetStatus::Available => pb::SubflowTargetStatus::Available,
+                        TargetStatus::Unavailable => pb::SubflowTargetStatus::Unavailable,
+                        TargetStatus::Unpublished => pb::SubflowTargetStatus::Unpublished,
+                        TargetStatus::MissingTrigger => pb::SubflowTargetStatus::MissingTrigger,
+                    }
+                    .into(),
+                    call_sites: u32::try_from(row.call_sites).unwrap_or(u32::MAX),
+                    subflow_count: u32::try_from(row.subflow_count).unwrap_or(u32::MAX),
+                })
+                .collect(),
+            next_offset,
+        }))
+    }
+
+    async fn get_flow(
+        &self,
+        req: Request<pb::GetFlowRequest>,
+    ) -> Result<Response<pb::GetFlowResponse>, Status> {
+        let principal = auth::principal(&req)?;
+        let id = parse_id(&req.get_ref().id)?;
+        let mut row = application::get(&self.state.pool, principal.tenant_id, id)
+            .await
+            .map_err(app_err)?;
+        if !principal.allows(rustmation_auth::Scope::RunsRead) {
+            for node in &mut row.definition.0.nodes {
+                node.pin_data = Default::default();
+            }
+        }
+        let mut flow = flow_to_pb(row);
+        if let Some(folder) = rustmation_db::flow_directory::folder_for_flow(
+            &self.state.pool,
+            principal.tenant_id,
+            id,
+        )
+        .await
+        .map_err(db_err)?
+        {
+            flow.folder_id = folder.id.to_string();
+            flow.folder_path = folder.path;
+        }
+        Ok(Response::new(pb::GetFlowResponse { flow: Some(flow) }))
+    }
+
+    async fn create_flow(
+        &self,
+        req: Request<pb::CreateFlowRequest>,
+    ) -> Result<Response<pb::CreateFlowResponse>, Status> {
+        let principal = auth::principal(&req)?.clone();
+        let tenant = principal.tenant_id;
+        let name = req.get_ref().name.trim();
+        let name = if name.is_empty() {
+            "Untitled flow"
+        } else {
+            name
+        };
+        let row = application::save_version(
+            &self.state.pool,
+            &self.state.registry,
+            tenant,
+            application::Save {
+                id: None,
+                name,
+                definition: &application::default_definition(),
+                enabled: true,
+                settings: None,
+                expected_updated_at: None,
+            },
+            rustmation_db::versions::Edit {
+                actor: principal.user_id,
+                message: "Create flow",
+                folder: Some(optional_id(&req.get_ref().folder_id)?),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::CreateFlowResponse {
+            flow: Some(flow_to_pb(row)),
+        }))
+    }
+
+    async fn save_flow(
+        &self,
+        req: Request<pb::SaveFlowRequest>,
+    ) -> Result<Response<pb::SaveFlowResponse>, Status> {
+        let principal = auth::principal(&req)?.clone();
+        let tenant = principal.tenant_id;
+        let input = req.into_inner();
+        let flow = input
+            .flow
+            .ok_or_else(|| Status::invalid_argument("flow is required"))?;
+        let definition = definition_from_pb(&flow)?;
+        let kinds = definition
+            .nodes
+            .iter()
+            .map(|node| node.kind.as_str())
+            .collect();
+        let registry = self.state.tenant_nodes(tenant, Some(&kinds)).await?;
+        let id = (!flow.id.is_empty())
+            .then(|| parse_id(&flow.id))
+            .transpose()?;
+        let mut incoming_settings = flow.settings;
+        if (id.is_some() || input.folder_id.is_some())
+            && let Some(settings) = &mut incoming_settings
+        {
+            settings.folder.clear();
+        }
+        let settings = incoming_settings
+            .as_ref()
+            .map(settings_from_pb)
+            .transpose()?;
+        if id.is_some() && input.folder_id.is_some() {
+            return Err(Status::invalid_argument(
+                "use MoveFlow to change an existing flow's folder",
+            ));
+        }
+        if id.is_none() && flow.enabled && !principal.allows(rustmation_auth::publish_scope()) {
+            return Err(Status::permission_denied(
+                "publishing requires a tenant administrator",
+            ));
+        }
+        let row = application::save_version(
+            &self.state.pool,
+            &registry,
+            tenant,
+            application::Save {
+                id,
+                name: flow.name.trim(),
+                definition: &definition,
+                enabled: flow.enabled,
+                settings: settings.as_ref(),
+                expected_updated_at: None,
+            },
+            rustmation_db::versions::Edit {
+                actor: principal.user_id,
+                message: &input.message,
+                expected_version: (input.expected_draft_version != 0)
+                    .then_some(input.expected_draft_version),
+                folder: input.folder_id.as_deref().map(optional_id).transpose()?,
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::SaveFlowResponse {
+            flow: Some(flow_to_pb(row)),
+        }))
+    }
+
+    async fn delete_flow(
+        &self,
+        req: Request<pb::DeleteFlowRequest>,
+    ) -> Result<Response<pb::DeleteFlowResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let id = parse_id(&req.get_ref().id)?;
+        application::delete(&self.state.pool, tenant, id)
+            .await
+            .map_err(app_err)?;
+        Ok(Response::new(pb::DeleteFlowResponse {}))
+    }
+
+    async fn list_node_types(
+        &self,
+        req: Request<pb::ListNodeTypesRequest>,
+    ) -> Result<Response<pb::ListNodeTypesResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let registry = self.state.tenant_nodes(tenant, None).await?;
+        Ok(Response::new(pb::ListNodeTypesResponse {
+            types: registry
+                .descriptors()
+                .into_iter()
+                .map(node_type_to_pb)
+                .collect(),
+        }))
+    }
+
+    async fn inspect_node_ports(
+        &self,
+        req: Request<pb::InspectNodePortsRequest>,
+    ) -> Result<Response<pb::InspectNodePortsResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let input = req.into_inner();
+        let kinds = [input.r#type.as_str()].into_iter().collect();
+        let registry = self.state.tenant_nodes(tenant, Some(&kinds)).await?;
+        let node = registry
+            .get(&input.r#type)
+            .ok_or_else(|| Status::not_found("unknown node type"))?;
+        if input.config_json.len() > 1024 * 1024 {
+            return Err(Status::invalid_argument("node configuration exceeds 1 MiB"));
+        }
+        let config = if input.config_json.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_str(&input.config_json).map_err(|error| {
+                Status::invalid_argument(format!("invalid config JSON: {error}"))
+            })?
+        };
+        let permit = self
+            .state
+            .node_preview_slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Status::resource_exhausted("too many node port requests"))?;
+        let ports = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            pb::InspectNodePortsResponse {
+                inputs: node.input_ports(&config),
+                outputs: node.output_ports(&config),
+            }
+        })
+        .await
+        .map_err(|_| Status::internal("could not inspect node ports"))?;
+        Ok(Response::new(ports))
+    }
+
+    async fn rotate_legacy_webhook_secret(
+        &self,
+        req: Request<pb::RotateLegacyWebhookSecretRequest>,
+    ) -> Result<Response<pb::RotateLegacyWebhookSecretResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let flow = parse_id(&req.get_ref().flow_id)?;
+        let secret = hex::encode(rand::random::<[u8; 32]>());
+        let digest = Sha256::digest(secret.as_bytes());
+        if !triggers::rotate_legacy_secret(&self.state.pool, tenant, flow, &digest)
+            .await
+            .map_err(db_err)?
+        {
+            return Err(Status::not_found("flow not found"));
+        }
+        Ok(Response::new(pb::RotateLegacyWebhookSecretResponse {
+            secret,
+        }))
+    }
+
+    async fn get_flow_triggers(
+        &self,
+        req: Request<pb::GetFlowTriggersRequest>,
+    ) -> Result<Response<pb::GetFlowTriggersResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let flow = parse_id(&req.get_ref().flow_id)?;
+        let pool = &self.state.pool;
+        let status = application::trigger_status(pool, tenant, flow)
+            .await
+            .map_err(app_err)?;
+        let slug = triggers::tenant_slug(pool, tenant)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| Status::not_found("tenant not found"))?;
+        let registrations = status
+            .registrations
+            .into_iter()
+            .map(|r| pb::TriggerRegistration {
+                node_id: r.node_id,
+                path: if r.kind == "webhook" {
+                    r.key
+                } else {
+                    String::new()
+                },
+                kind: r.kind,
+                next_fire_at: super::convert::time(r.next_fire_at),
+                poll_health: r.is_poll.then(|| pb::EventPollHealth {
+                    outcome: match r.poll.outcome {
+                        None => pb::EventPollOutcome::Unspecified,
+                        Some(Outcome::NoRuns) => pb::EventPollOutcome::NoRuns,
+                        Some(Outcome::RunsEnqueued) => pb::EventPollOutcome::RunsEnqueued,
+                        Some(Outcome::SourceError) => pb::EventPollOutcome::SourceError,
+                        Some(Outcome::TimedOut) => pb::EventPollOutcome::TimedOut,
+                    } as i32,
+                    last_attempt_at: super::convert::time(r.poll.last_attempt_at),
+                    last_success_at: super::convert::time(r.poll.last_success_at),
+                    next_poll_at: super::convert::time(r.poll.next_poll_at),
+                    in_progress: r.poll.in_progress,
+                    overdue: r.poll.overdue,
+                    previously_polled: r.poll.previously_polled,
+                }),
+            })
+            .collect();
+        Ok(Response::new(pb::GetFlowTriggersResponse {
+            tenant_slug: slug,
+            registrations,
+            active: status.active,
+        }))
+    }
+
+    async fn listen_for_webhook(
+        &self,
+        req: Request<pb::ListenForWebhookRequest>,
+    ) -> Result<Response<pb::ListenForWebhookResponse>, Status> {
+        let caller = auth::principal(&req)?;
+        let (tenant, user) = (caller.tenant_id, auth::session_user(&req)?);
+        let req = req.into_inner();
+        let flow = parse_id(&req.flow_id)?;
+        let draft = req
+            .draft
+            .ok_or_else(|| Status::invalid_argument("draft is required"))?;
+        let definition = definition_from_pb(&draft)?;
+        let settings = draft.settings.as_ref().map(settings_from_pb).transpose()?;
+        let kinds = definition
+            .nodes
+            .iter()
+            .map(|node| node.kind.as_str())
+            .collect();
+        let registry = self.state.tenant_nodes(tenant, Some(&kinds)).await?;
+        application::validate(&registry, &definition).map_err(app_err)?;
+        let node = definition
+            .select_trigger(&registry, Some(&req.node_id))
+            .map_err(|error| Status::invalid_argument(error.to_string()))?;
+        if node.kind != rustmation_triggers::WEBHOOK {
+            return Err(Status::invalid_argument("select a Webhook trigger"));
+        }
+        let config = rustmation_triggers::Webhook::parse(&node.config)
+            .map_err(|error| Status::invalid_argument(error.to_string()))?;
+        let pool = &self.state.pool;
+        flows::validate_error_flow(pool, tenant, Some(flow), settings.as_ref())
+            .await
+            .map_err(db_err)?;
+        let slug = triggers::tenant_slug(pool, tenant)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| Status::not_found("tenant not found"))?;
+        let token = hex::encode(rand::random::<[u8; 32]>());
+        let hash = Sha256::digest(token.as_bytes());
+        let id = triggers::listen(
+            pool,
+            triggers::Listen {
+                tenant,
+                user,
+                flow,
+                node: &node.id,
+                config: &config,
+                token_hash: &hash,
+                definition: &definition,
+                settings: settings.as_ref(),
+            },
+        )
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| Status::not_found("flow not found"))?;
+        Ok(Response::new(pb::ListenForWebhookResponse {
+            listener_id: id.to_string(),
+            path: format!("/webhook-test/{slug}/{token}/{}", config.path),
+        }))
+    }
+
+    async fn get_webhook_listener(
+        &self,
+        req: Request<pb::GetWebhookListenerRequest>,
+    ) -> Result<Response<pb::GetWebhookListenerResponse>, Status> {
+        let caller = auth::principal(&req)?;
+        let id = parse_id(&req.get_ref().listener_id)?;
+        let run = triggers::listener_status(
+            &self.state.pool,
+            caller.tenant_id,
+            auth::session_user(&req)?,
+            id,
+        )
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| Status::not_found("webhook listener expired"))?;
+        Ok(Response::new(pb::GetWebhookListenerResponse {
+            run_id: run.map(|id| id.to_string()).unwrap_or_default(),
+        }))
+    }
+
+    async fn cancel_webhook_listener(
+        &self,
+        req: Request<pb::CancelWebhookListenerRequest>,
+    ) -> Result<Response<pb::CancelWebhookListenerResponse>, Status> {
+        let caller = auth::principal(&req)?;
+        let id = parse_id(&req.get_ref().listener_id)?;
+        triggers::cancel_listener(
+            &self.state.pool,
+            caller.tenant_id,
+            auth::session_user(&req)?,
+            id,
+        )
+        .await
+        .map_err(db_err)?;
+        Ok(Response::new(pb::CancelWebhookListenerResponse {}))
+    }
+
+    async fn list_expression_functions(
+        &self,
+        req: Request<pb::ListExpressionFunctionsRequest>,
+    ) -> Result<Response<pb::ListExpressionFunctionsResponse>, Status> {
+        auth::principal(&req)?;
+        Ok(Response::new(super::expressions::catalog()))
+    }
+
+    async fn preview_expression(
+        &self,
+        req: Request<pb::PreviewExpressionRequest>,
+    ) -> Result<Response<pb::PreviewExpressionResponse>, Status> {
+        if !req.get_ref().run_id.is_empty() {
+            auth::require_scope(&req, rustmation_auth::Scope::RunsRead)?;
+        }
+        let tenant = auth::tenant(&req)?;
+        super::expressions::preview(&self.state.pool, tenant, req.into_inner())
+            .await
+            .map(Response::new)
+    }
+}

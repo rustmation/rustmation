@@ -1,0 +1,13 @@
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE
+  ignore_only:
+    FILE_NO_DELETE:
+      # The experimental workflow import service was retired.
+      - proto/rustmation/v1/import.proto

@@ -1,0 +1,100 @@
+{
+  "nodes": [
+    { "id": "start", "type": "trigger.start" },
+    {
+      "id": "source-bookmarks", "type": "core.splitOut",
+      "config": { "field": "source", "outputField": "bookmark" }
+    },
+    {
+      "id": "destination-bookmarks", "type": "core.splitOut",
+      "config": { "field": "destination", "outputField": "bookmark" }
+    },
+    {
+      "id": "normalize-source", "type": "core.set",
+      "config": {
+        "keepOnlySet": true,
+        "assignments": [
+          { "name": "url", "type": "auto", "value": "{{ $json.bookmark.url }}" },
+          { "name": "title", "type": "auto", "value": "{{ $json.bookmark.title }}" }
+        ]
+      }
+    },
+    {
+      "id": "normalize-destination", "type": "core.set",
+      "config": {
+        "keepOnlySet": true,
+        "assignments": [
+          { "name": "url", "type": "auto", "value": "{{ $json.bookmark.url }}" },
+          { "name": "title", "type": "auto", "value": "{{ $json.bookmark.title }}" }
+        ]
+      }
+    },
+    {
+      "id": "compare", "type": "core.compareDatasets",
+      "config": { "keys": [{ "name": "url", "value": "url" }] }
+    },
+    {
+      "id": "plan-creates", "type": "core.set",
+      "config": {
+        "keepOnlySet": true,
+        "assignments": [
+          { "name": "action", "type": "auto", "value": "{{ { operation: 'create', bookmark: $json, sourceId: $('source-bookmarks').linked().bookmark.id } }}" }
+        ]
+      }
+    },
+    {
+      "id": "audit-matches", "type": "core.set",
+      "config": {
+        "keepOnlySet": true,
+        "assignments": [
+          { "name": "match", "type": "auto", "value": "{{ { url: $json.url, sourceId: $('source-bookmarks').linked().bookmark.id, destinationId: $('destination-bookmarks').linked().bookmark.id } }}" }
+        ]
+      }
+    },
+    {
+      "id": "audit-changes", "type": "core.set",
+      "config": {
+        "keepOnlySet": true,
+        "assignments": [
+          { "name": "url", "type": "auto", "value": "{{ $('source-bookmarks').linked().bookmark.url }}" }
+        ]
+      }
+    },
+    {
+      "id": "sort-changes", "type": "core.sort",
+      "config": { "field": "left.url" }
+    },
+    {
+      "id": "plan-updates", "type": "core.set",
+      "config": {
+        "keepOnlySet": true,
+        "assignments": [
+          { "name": "action", "type": "auto", "value": "{{ { operation: 'update', bookmark: $json.left, sourceId: $('source-bookmarks').linked().bookmark.id, destinationId: $('destination-bookmarks').linked().bookmark.id } }}" }
+        ]
+      }
+    },
+    {
+      "id": "plan-reviews", "type": "core.set",
+      "config": {
+        "keepOnlySet": true,
+        "assignments": [
+          { "name": "action", "type": "auto", "value": "{{ { operation: 'review', bookmark: $json, destinationId: $('destination-bookmarks').linked().bookmark.id } }}" }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "from": "start", "to": "source-bookmarks" },
+    { "from": "start", "to": "destination-bookmarks" },
+    { "from": "source-bookmarks", "to": "normalize-source" },
+    { "from": "destination-bookmarks", "to": "normalize-destination" },
+    { "from": "normalize-source", "to": "compare", "to_port": "input1" },
+    { "from": "normalize-destination", "to": "compare", "to_port": "input2" },
+    { "from": "compare", "to": "plan-creates", "from_port": "leftOnly" },
+    { "from": "compare", "to": "audit-matches", "from_port": "equal" },
+    { "from": "compare", "to": "audit-changes", "from_port": "changed" },
+    { "from": "compare", "to": "sort-changes", "from_port": "changed" },
+    { "from": "sort-changes", "to": "plan-updates" },
+    { "from": "compare", "to": "plan-reviews", "from_port": "rightOnly" }
+  ]
+}

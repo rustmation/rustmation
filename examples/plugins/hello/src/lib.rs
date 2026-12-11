@@ -1,0 +1,107 @@
+#[cfg(target_arch = "wasm32")]
+mod component {
+    use rustmation_plugin_sdk::guest::{self, Context, Descriptor, NodeError, NodeResult};
+    use serde_json::{Value, json};
+
+    struct Hello;
+
+    impl guest::exports::rustmation::node::node::Guest for Hello {
+        fn descriptors() -> Vec<Descriptor> {
+            vec![Descriptor {
+                kind: "example.hello".into(),
+                display_name: "Hello Plugin".into(),
+                category: "Examples".into(),
+                description: "Adds a greeting to each incoming item.".into(),
+                icon: "message-square".into(),
+                inputs: vec!["main".into()],
+                outputs: vec!["main".into()],
+                dynamic_outputs: true,
+                config_schema: json!({
+                    "fields": [
+                        {"name": "greeting", "label": "Greeting", "type": "string", "default": "Hello"},
+                        {"name": "port", "label": "Output port", "type": "string", "default": "main"}
+                    ]
+                }).to_string(),
+            }]
+        }
+
+        fn output_ports(_: String, config: String) -> Vec<String> {
+            let config = serde_json::from_str(&config).unwrap_or(Value::Null);
+            vec![port(&config).into()]
+        }
+
+        fn execute(_: String, ctx: Context) -> Result<NodeResult, NodeError> {
+            let config = guest::parse_config(&ctx)?;
+            #[cfg(feature = "contract-fixture")]
+            if let Some(result) = exercise(&config, ctx.resumed)? {
+                return Ok(result);
+            }
+            let greeting = config
+                .get("greeting")
+                .and_then(Value::as_str)
+                .unwrap_or("Hello");
+            let mut items: Vec<Value> = match ctx.inputs.iter().find(|port| port.port == "main") {
+                Some(port) => serde_json::from_str(&port.items)
+                    .map_err(|error| NodeError::Execution(error.to_string()))?,
+                None => Vec::new(),
+            };
+            for item in &mut items {
+                let object = item
+                    .as_object_mut()
+                    .ok_or_else(|| NodeError::Execution("expected an object item".into()))?;
+                object.insert("greeting".into(), json!(greeting));
+            }
+            Ok(NodeResult::Output(vec![guest::PortItems {
+                port: port(&config).into(),
+                items: Value::Array(items).to_string(),
+            }]))
+        }
+    }
+
+    fn port(config: &Value) -> &str {
+        config.get("port").and_then(Value::as_str).unwrap_or("main")
+    }
+
+    #[cfg(feature = "contract-fixture")]
+    fn exercise(config: &Value, resumed: bool) -> Result<Option<NodeResult>, NodeError> {
+        match config.get("exercise").and_then(Value::as_str) {
+            Some("fuel") => loop {
+                std::hint::black_box(42);
+            },
+            Some("trap") => core::arch::wasm32::unreachable(),
+            Some("memory") => {
+                let mut allocation = Vec::<u8>::new();
+                allocation
+                    .try_reserve_exact(512 * 1024 * 1024)
+                    .map_err(|error| NodeError::Execution(error.to_string()))?;
+                Err(NodeError::Execution(
+                    "guest reserved more than its memory limit".into(),
+                ))
+            }
+            Some("output") => {
+                guest::main(vec![json!({"large": "x".repeat(2 * 1024 * 1024)})]).map(Some)
+            }
+            Some("suspend") if !resumed => {
+                Ok(Some(NodeResult::Suspend("2000-01-01T00:00:00Z".into())))
+            }
+            Some("http") => {
+                let url = config["url"]
+                    .as_str()
+                    .ok_or_else(|| NodeError::Config("missing URL".into()))?;
+                let response = guest::rustmation::node::host::http_fetch(
+                    &guest::rustmation::node::host::HttpRequest {
+                        method: "GET".into(),
+                        url: url.into(),
+                        headers: vec![],
+                        body: None,
+                    },
+                )
+                .map_err(NodeError::Execution)?;
+                guest::main(vec![json!({"status": response.status})]).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    guest::export!(Hello with_types_in guest);
+}

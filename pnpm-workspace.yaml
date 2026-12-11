@@ -1,0 +1,8 @@
+packages:
+  - admin-ui
+  - docs
+
+# Dependencies allowed to run install scripts.
+allowBuilds:
+  '@bufbuild/buf': true
+  vue-demi: false

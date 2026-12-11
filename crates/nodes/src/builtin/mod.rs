@@ -1,0 +1,150 @@
+//! Built-in nodes.
+
+mod agent;
+mod ai;
+mod approval;
+mod basic;
+mod compare_datasets;
+mod conditional;
+mod document_chunks;
+mod document_transform;
+mod faker;
+mod http;
+pub(crate) mod http_auth;
+mod lorem_ipsum;
+mod merge;
+mod parsers;
+mod set;
+mod shell;
+mod subflow;
+mod text_file;
+mod transform;
+mod triggers;
+mod vector;
+mod wait;
+
+use std::sync::Arc;
+
+use serde_json::Value;
+
+pub use http::HttpOptions;
+pub use shell::SHELL_KIND;
+
+use crate::{BuiltinOptions, MAIN, NodeDescriptor, Registry};
+
+pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
+    registry.register(Arc::new(basic::Start));
+    registry.register(Arc::new(triggers::Webhook));
+    registry.register(Arc::new(triggers::Cron));
+    registry.register(Arc::new(triggers::ErrorTrigger));
+    registry.register(Arc::new(triggers::Respond));
+    registry.register(Arc::new(subflow::Start));
+    registry.register(Arc::new(subflow::Execute));
+    registry.register(Arc::new(basic::NoOp));
+    registry.register(Arc::new(basic::Note));
+    registry.register(Arc::new(basic::Log));
+    registry.register(Arc::new(set::Set));
+    registry.register(Arc::new(conditional::If));
+    registry.register(Arc::new(conditional::Filter));
+    registry.register(Arc::new(conditional::Switch));
+    registry.register(Arc::new(merge::Merge));
+    registry.register(Arc::new(compare_datasets::CompareDatasets));
+    registry.register(Arc::new(transform::SplitOut));
+    registry.register(Arc::new(transform::Aggregate));
+    registry.register(Arc::new(transform::Sort));
+    registry.register(Arc::new(transform::Limit));
+    registry.register(Arc::new(transform::Deduplicate));
+    registry.register(Arc::new(transform::DateTime));
+    registry.register(Arc::new(faker::Faker));
+    registry.register(Arc::new(lorem_ipsum::LoremIpsum));
+    parsers::register(registry);
+    document_transform::register(registry);
+    registry.register(Arc::new(document_chunks::DocumentChunks));
+    registry.register(Arc::new(wait::Wait));
+    registry.register(Arc::new(approval::Approval));
+    registry.register(Arc::new(http::HttpRequest::new(
+        &options.http,
+        options.binary_store.clone(),
+    )));
+    registry.register(Arc::new(text_file::TextFile(options.binary_store.clone())));
+    ai::register(registry, &options.http);
+    agent::register(registry, &options.http);
+    if options.enable_vector_store {
+        registry.register(Arc::new(vector::VectorStore));
+    }
+    if options.enable_shell {
+        registry.register(Arc::new(shell::Shell));
+    } else {
+        registry.disable(
+            SHELL_KIND,
+            "the Shell Execute node is disabled on this installation \
+             (set RUSTMATION_ENABLE_SHELL_NODE=true on the server and workers)",
+        );
+    }
+}
+
+/// Descriptor with one `main` input and output; adjust fields as needed.
+fn descriptor(
+    kind: &'static str,
+    display_name: &'static str,
+    category: &'static str,
+    description: &'static str,
+    icon: &'static str,
+    config_schema: Value,
+) -> NodeDescriptor {
+    NodeDescriptor {
+        kind: kind.into(),
+        display_name: display_name.into(),
+        category: category.into(),
+        description: description.into(),
+        icon: icon.into(),
+        inputs: vec![MAIN.into()],
+        outputs: vec![MAIN.into()],
+        dynamic_outputs: false,
+        trigger: false,
+        config_schema,
+        credentials: &[],
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use serde_json::Value;
+
+    use crate::{Items, NodeContext, PortItems, RunInfo};
+
+    pub static RUN_INPUT: Value = Value::Null;
+
+    pub fn ctx<'a>(config: &'a Value, main: Items) -> NodeContext<'a> {
+        ctx_ports(config, PortItems::from([(crate::MAIN.to_owned(), main)]))
+    }
+
+    pub fn ctx_ports<'a>(config: &'a Value, inputs: PortItems) -> NodeContext<'a> {
+        NodeContext {
+            node_id: "n",
+            config,
+            inputs,
+            run: RunInfo {
+                tenant_id: None,
+                run_id: "run",
+                manual: true,
+                input: &RUN_INPUT,
+                variables: &RUN_INPUT,
+            },
+            resumed: false,
+            credentials: &rustmation_credentials::NoCredentials,
+            collect_item_errors: false,
+            cancellation: Default::default(),
+            node_outputs: None,
+            lineage: None,
+            ai: None,
+        }
+    }
+
+    pub fn port(result: crate::NodeResult, port: &str) -> Items {
+        match result {
+            crate::NodeResult::Output(mut ports) => ports.remove(port).unwrap_or_default(),
+            other => panic!("expected output, got {other:?}"),
+        }
+    }
+}

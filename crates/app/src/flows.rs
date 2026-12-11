@@ -1,0 +1,471 @@
+use chrono::{DateTime, Utc};
+use rustmation_db::{PgPool, Uuid, flows as store, retention::FlowSettings, triggers, versions};
+use rustmation_engine::{Edge, FlowDefinition, Node, NodeSettings, Position};
+use rustmation_nodes::Registry;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::{Error, Result};
+
+pub async fn get(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<store::FlowRow> {
+    store::get(pool, tenant, id)
+        .await?
+        .ok_or(Error::NotFound("flow"))
+}
+
+pub struct TriggerStatus {
+    pub active: bool,
+    pub registrations: Vec<triggers::SavedTrigger>,
+}
+
+pub async fn trigger_status(pool: &PgPool, tenant: Uuid, flow: Uuid) -> Result<TriggerStatus> {
+    let active = get(pool, tenant, flow).await?.enabled;
+    let registrations = triggers::list(pool, tenant, flow).await?;
+    Ok(TriggerStatus {
+        active,
+        registrations,
+    })
+}
+
+pub async fn list_page(
+    pool: &PgPool,
+    tenant: Uuid,
+    offset: i64,
+    limit: i64,
+) -> Result<Vec<store::Brief>> {
+    Ok(store::list_page(pool, tenant, offset, limit).await?)
+}
+
+pub async fn delete(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<()> {
+    if store::delete(pool, tenant, id).await? {
+        Ok(())
+    } else {
+        Err(Error::NotFound("flow"))
+    }
+}
+
+pub fn validate(registry: &Registry, definition: &FlowDefinition) -> Result<()> {
+    definition
+        .validate(registry)
+        .map(|_| ())
+        .map_err(|error| Error::Invalid(error.to_string()))
+}
+
+pub struct Save<'a> {
+    pub id: Option<Uuid>,
+    pub name: &'a str,
+    pub enabled: bool,
+    pub definition: &'a FlowDefinition,
+    pub settings: Option<&'a FlowSettings>,
+    pub expected_updated_at: Option<DateTime<Utc>>,
+}
+
+pub async fn save_version(
+    pool: &PgPool,
+    registry: &Registry,
+    tenant: Uuid,
+    flow: Save<'_>,
+    mut edit: versions::Edit<'_>,
+) -> Result<store::FlowRow> {
+    let name = flow.name.trim();
+    let prepared = prepare(registry, name, flow.definition, flow.settings)?;
+    if edit.message.len() > 512 {
+        return Err(Error::Invalid(
+            "version messages are limited to 512 bytes".into(),
+        ));
+    }
+    edit.expected_updated_at = flow.expected_updated_at;
+    let guarded = edit.expected_version.is_some() || edit.expected_updated_at.is_some();
+    store::save_version(
+        pool,
+        tenant,
+        store::Save {
+            id: flow.id,
+            name,
+            enabled: flow.enabled,
+            definition: flow.definition,
+            settings: flow.settings,
+            credentials: &prepared.credentials,
+            registrations: &prepared.registrations,
+        },
+        edit,
+    )
+    .await?
+    .ok_or(if guarded {
+        Error::Conflict("flow changed while applying the edit; reload and try again")
+    } else {
+        Error::NotFound("flow")
+    })
+}
+
+pub struct Prepared {
+    pub credentials: Vec<rustmation_credentials::Reference>,
+    pub registrations: Vec<rustmation_triggers::Registration>,
+}
+
+pub fn prepare(
+    registry: &Registry,
+    name: &str,
+    definition: &FlowDefinition,
+    settings: Option<&FlowSettings>,
+) -> Result<Prepared> {
+    if name.trim().is_empty() {
+        return Err(Error::Invalid("name is required".into()));
+    }
+    if let Some(environment) = settings.and_then(|settings| settings.environment.as_deref()) {
+        crate::environments::validate_name(environment)?;
+    }
+    validate(registry, definition)?;
+    let credentials = registry
+        .credential_references(definition)
+        .map_err(Error::Invalid)?;
+    let registrations = rustmation_triggers::registrations(definition)
+        .map_err(|error| Error::Invalid(error.to_string()))?;
+    Ok(Prepared {
+        credentials,
+        registrations,
+    })
+}
+
+pub fn default_definition() -> FlowDefinition {
+    FlowDefinition {
+        nodes: vec![Node {
+            id: "start".into(),
+            kind: rustmation_triggers::MANUAL.into(),
+            name: String::new(),
+            pin_data: Default::default(),
+            config: Value::Null,
+            disabled: false,
+            settings: NodeSettings::default(),
+            position: Some(Position { x: 100.0, y: 200.0 }),
+        }],
+        edges: Vec::new(),
+    }
+}
+
+pub async fn publish(
+    pool: &PgPool,
+    registry: &Registry,
+    draft: &store::FlowRow,
+    actor: Option<Uuid>,
+) -> Result<store::FlowRow> {
+    let prepared = prepare(
+        registry,
+        &draft.name,
+        &draft.definition.0,
+        Some(&draft.settings.0),
+    )?;
+    versions::publish(
+        pool,
+        draft.tenant_id,
+        versions::Publish {
+            flow: draft.id,
+            draft_version: draft.draft_version,
+            published_version: draft.published_version,
+            actor,
+            registrations: &prepared.registrations,
+            credentials: &prepared.credentials,
+        },
+    )
+    .await?
+    .ok_or(Error::Conflict(
+        "the draft or published version changed; reload and review the diff",
+    ))
+}
+
+pub async fn set_active(
+    pool: &PgPool,
+    registry: &Registry,
+    draft: &store::FlowRow,
+    actor: Option<Uuid>,
+    enabled: bool,
+) -> Result<store::FlowRow> {
+    let registrations = if enabled {
+        let version = draft.published_version.ok_or(Error::Conflict(
+            "publish a version before activating the flow",
+        ))?;
+        let published = versions::get(pool, draft.tenant_id, draft.id, version)
+            .await?
+            .ok_or(Error::NotFound("published version"))?;
+        prepare(
+            registry,
+            &published.entry.name,
+            &published.definition.0,
+            Some(&published.settings.0),
+        )?
+        .registrations
+    } else {
+        Vec::new()
+    };
+    versions::set_active(pool, draft, actor, enabled, &registrations)
+        .await?
+        .ok_or(Error::Conflict(
+            "flow activation or publication changed; reload and try again",
+        ))
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Patch {
+    AddNode {
+        #[serde(rename = "type")]
+        kind: String,
+        id: Option<String>,
+        #[serde(default)]
+        config: Value,
+        position: Option<Coordinates>,
+        /// Connect the given node's main output to the added node.
+        after: Option<String>,
+    },
+    RemoveNode {
+        node: String,
+    },
+    SetConfig {
+        node: String,
+        /// Object keys or array indices. An empty path replaces the whole config.
+        #[serde(default)]
+        path: Vec<String>,
+        value: Value,
+    },
+    SetNodeDisabled {
+        node: String,
+        disabled: bool,
+    },
+    Connect {
+        from: String,
+        to: String,
+        from_port: Option<String>,
+        to_port: Option<String>,
+    },
+    Disconnect {
+        from: String,
+        to: String,
+        from_port: Option<String>,
+        to_port: Option<String>,
+    },
+    Rename {
+        name: String,
+    },
+    Move {
+        node: String,
+        position: Coordinates,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+pub struct Coordinates {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl From<Coordinates> for Position {
+    fn from(value: Coordinates) -> Self {
+        Self {
+            x: value.x,
+            y: value.y,
+        }
+    }
+}
+
+pub async fn patch(
+    pool: &PgPool,
+    registry: &Registry,
+    tenant: Uuid,
+    id: Uuid,
+    updates: Vec<Patch>,
+    parallel_nodes: Option<bool>,
+    actor: Option<Uuid>,
+) -> Result<store::FlowRow> {
+    let mut original = get(pool, tenant, id).await?;
+    apply(&mut original.name, &mut original.definition.0, updates)?;
+    if let Some(enabled) = parallel_nodes {
+        original.settings.0.parallel_nodes = enabled;
+    }
+    save_version(
+        pool,
+        registry,
+        tenant,
+        Save {
+            id: Some(id),
+            name: &original.name,
+            enabled: original.enabled,
+            definition: &original.definition.0,
+            settings: parallel_nodes.map(|_| &original.settings.0),
+            expected_updated_at: Some(original.updated_at),
+        },
+        versions::Edit {
+            actor,
+            message: "MCP graph edit",
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+/// Apply ordered edits to a private draft. The save operation validates the
+/// resulting graph and writes it only if its revision is still current.
+pub fn apply(
+    name: &mut String,
+    definition: &mut FlowDefinition,
+    updates: Vec<Patch>,
+) -> Result<()> {
+    if updates.len() > 100 {
+        return Err(Error::Invalid(
+            "a patch can apply at most 100 operations".into(),
+        ));
+    }
+    for edit in updates {
+        match edit {
+            Patch::AddNode {
+                kind,
+                id,
+                config,
+                position,
+                after,
+            } => {
+                let id = id.unwrap_or_else(|| new_node_id(&kind, definition));
+                if id.trim().is_empty() || definition.node(&id).is_some() {
+                    return Err(Error::Invalid(format!(
+                        "node ID `{id}` must be nonempty and unique"
+                    )));
+                }
+                let next_position = if let Some(after) = after {
+                    let position = definition
+                        .node(&after)
+                        .ok_or_else(|| missing(&after))?
+                        .position;
+                    definition.edges.push(Edge::new(after, id.clone()));
+                    position.map(|previous| Position {
+                        x: previous.x + 300.0,
+                        y: previous.y,
+                    })
+                } else {
+                    None
+                };
+                let position = position
+                    .map(Position::from)
+                    .or(next_position)
+                    .unwrap_or(Position {
+                        x: 100.0,
+                        y: 100.0 + definition.nodes.len() as f64 * 150.0,
+                    });
+                definition.nodes.push(Node {
+                    id,
+                    kind,
+                    name: String::new(),
+                    pin_data: Default::default(),
+                    config,
+                    disabled: false,
+                    settings: NodeSettings::default(),
+                    position: Some(position),
+                });
+            }
+            Patch::RemoveNode { node } => {
+                let index = definition
+                    .nodes
+                    .iter()
+                    .position(|existing| existing.id == node)
+                    .ok_or_else(|| missing(&node))?;
+                definition.nodes.remove(index);
+                definition
+                    .edges
+                    .retain(|edge| edge.from != node && edge.to != node);
+            }
+            Patch::SetConfig { node, path, value } => {
+                let config = &mut node_mut(definition, &node)?.config;
+                let mut target = config;
+                for part in path {
+                    if target.is_null() {
+                        *target = json!({});
+                    }
+                    target = match target {
+                        Value::Object(object) => object.entry(part).or_insert(Value::Null),
+                        Value::Array(items) => part
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|index| items.get_mut(index))
+                            .ok_or_else(|| {
+                                Error::Invalid(format!(
+                                    "invalid array index `{part}` in node `{node}`"
+                                ))
+                            })?,
+                        _ => {
+                            return Err(Error::Invalid(format!(
+                                "config path `{part}` cannot select a field in node `{node}`"
+                            )));
+                        }
+                    }
+                }
+                *target = value;
+            }
+            Patch::SetNodeDisabled { node, disabled } => {
+                node_mut(definition, &node)?.disabled = disabled;
+            }
+            Patch::Connect {
+                from,
+                to,
+                from_port,
+                to_port,
+            } => definition.edges.push(edge(from, to, from_port, to_port)),
+            Patch::Disconnect {
+                from,
+                to,
+                from_port,
+                to_port,
+            } => {
+                let edge = edge(from, to, from_port, to_port);
+                let index = definition
+                    .edges
+                    .iter()
+                    .position(|candidate| candidate == &edge)
+                    .ok_or_else(|| {
+                        Error::Invalid(format!(
+                            "connection from `{}` to `{}` not found",
+                            edge.from, edge.to
+                        ))
+                    })?;
+                definition.edges.remove(index);
+            }
+            Patch::Rename { name: replacement } => *name = replacement,
+            Patch::Move { node, position } => {
+                node_mut(definition, &node)?.position = Some(position.into())
+            }
+        }
+    }
+    Ok(())
+}
+
+fn edge(from: String, to: String, source: Option<String>, target: Option<String>) -> Edge {
+    let source = source
+        .filter(|port| !port.is_empty())
+        .unwrap_or_else(|| rustmation_engine::MAIN_PORT.into());
+    let target = target
+        .filter(|port| !port.is_empty())
+        .unwrap_or_else(|| rustmation_engine::MAIN_PORT.into());
+    Edge::new(from, to).ports(&source, &target)
+}
+
+fn new_node_id(kind: &str, definition: &FlowDefinition) -> String {
+    let name = kind
+        .rsplit('.')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or("node");
+    (1..)
+        .map(|suffix| format!("{name}{suffix}"))
+        .find(|id| definition.node(id).is_none())
+        .expect("finite graph")
+}
+
+fn missing(id: &str) -> Error {
+    Error::Invalid(format!("node `{id}` not found"))
+}
+
+fn node_mut<'a>(definition: &'a mut FlowDefinition, id: &str) -> Result<&'a mut Node> {
+    definition
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == id)
+        .ok_or_else(|| missing(id))
+}

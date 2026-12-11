@@ -1,0 +1,111 @@
+= Node execution order
+
+Rustmation follows the connections between nodes. By default, it runs one node at a time
+within each run. Flows can opt into overlapping independent nodes; connected nodes still
+wait for their upstream outputs.
+
+== Example: Fetch a price and a shipping quote
+
+*Fetch price* and *Fetch shipping* both receive the item from *Start*. *Format price* only
+needs the price. *Merge* needs the formatted price and the shipping quote.
+
+.The connections define what each node waits for
+[mermaid]
+----
+flowchart LR
+  Start --> Price["Fetch price"]
+  Start --> Shipping["Fetch shipping"]
+  Price --> Format["Format price"]
+  Format -->|input1| Merge["Merge: Append"]
+  Shipping -->|input2| Merge
+----
+
+=== Ordered execution (default)
+
+Rustmation picks a deterministic order from the saved graph. When a node makes several
+successors ready at once, the last of those connections in the saved edge list goes first.
+Here, if *Start → Fetch shipping* is saved after *Start → Fetch price*, *Fetch shipping*
+runs first. *Fetch price* waits even though the two fetches are independent. Moving nodes
+around the canvas does not change the order.
+
+.One node at a time
+[mermaid]
+----
+flowchart LR
+  S["1. Start"] --> B["2. Fetch shipping"] --> A["3. Fetch price"] --> C["4. Format price"] --> M["5. Merge"]
+----
+
+=== Parallel execution (opt-in)
+
+When a worker has an extra slot, the two fetches can overlap. As soon as *Fetch price*
+has committed its output, *Format price* can start while shipping is still running.
+*Merge* starts after both inputs have been resolved. In this example, *Merge: Append*
+still returns price items before shipping items, even if shipping finishes first.
+
+.A fast branch can advance while its sibling is still running
+[mermaid]
+----
+sequenceDiagram
+  participant W as Worker
+  participant P as Price branch
+  participant S as Shipping branch
+  participant M as Merge
+  Note over W: Start output is ready
+  W->>+S: Start Fetch shipping
+  W->>+P: Start Fetch price
+  P-->>-W: Price output committed
+  W->>+P: Start Format price
+  P-->>-W: Formatted price committed
+  S-->>-W: Shipping output committed
+  W->>M: Run with price on input1 and shipping on input2
+----
+
+This is one possible timeline. Independent nodes have no guaranteed start or finish
+order. Use a connection to enforce an order that matters, such as creating a record
+before notifying another system about it. Moving a node higher on the canvas is a
+layout change.
+
+== Example: A branch sends no items
+
+An *If* node routes items to `true` or `false`. If all items go to `true`, *Notify team*
+is skipped because its input is empty. The join waits for the skipped branch to resolve,
+then runs with the items it received. If both inputs are empty, the join is also skipped.
+This works the same way in ordered and parallel execution.
+
+.An empty branch resolves without running its next node
+[mermaid]
+----
+flowchart LR
+  Check["If: approved?"] -->|true: items| Approved["Record approval"]
+  Check -.->|false: no items| Notify["Notify team: skipped"]
+  Approved -->|input1: items| Join["Merge: runs with input1 items"]
+  Notify -.->|input2: empty| Join
+----
+
+A disabled node can be marked *Skipped* and still forward items. Check its output in the
+execution view to distinguish pass-through from an empty branch.
+
+== Enable parallel execution
+
+. An administrator enables extra worker slots as described in xref:deployment.adoc#parallel-node-slots[].
+. In the editor, open *Flow settings* and enable *Run independent nodes in parallel*.
+. Apply the setting to the draft. Save and publish the flow to use it for production triggers.
+
+With MCP, pass `parallel_nodes: true` and `operations: []` to `patch_flow` to change only
+this setting in a draft.
+
+An eligible run can have up to two active nodes, sharing extra slots with other runs.
+Nodes with large inputs run alone within their run. Existing flows stay ordered unless
+enabled explicitly.
+
+The initial release supports Start, Webhook, Schedule, and Sub-flow triggers and a small set
+of built-in steps including HTTP Request without a stored credential, Edit Fields, If, Switch,
+Filter, Merge, Sort, Split Out, and Compare Datasets. A run stays ordered if it uses an unsupported node, retries, an
+expression that reads another branch, an editor run up to a node, a webhook that returns
+the flow result, or a sub-flow whose caller waits for its result. The worker logs the
+reason when an opted-in run falls back.
+
+If a node fails with *Stop*, the worker stops starting new nodes and cancels in-flight
+siblings. A request already sent to another system may still take effect. On worker
+recovery, previously committed outputs are reused; interrupted work may run again.
+See xref:error-handling.adoc[] for the other error policies.

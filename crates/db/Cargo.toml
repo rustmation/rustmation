@@ -1,0 +1,27 @@
+[package]
+name = "rustmation-db"
+description = "Postgres access: pool, migrations, repositories and the job queue"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustmation-engine.workspace = true
+rustmation-expr.workspace = true
+rustmation-credentials.workspace = true
+rustmation-triggers.workspace = true
+rustmation-ai.workspace = true
+rustmation-observability.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

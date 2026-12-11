@@ -1,0 +1,13 @@
+<link rel="stylesheet" href="{{{uiRootPath}}}/css/site.css">
+<link rel="stylesheet" href="{{{uiRootPath}}}/css/muench-dev.css">
+<link rel="icon" type="image/svg+xml" href="{{{uiRootPath}}}/img/muench-dev-logo.svg">
+<script>
+  (() => {
+    try {
+      const saved = localStorage.getItem('muench-docs-theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const theme = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+    } catch (_) {}
+  })();
+</script>

@@ -1,0 +1,497 @@
+use std::{collections::HashSet, time::Duration};
+
+use reqwest::{Method, RequestBuilder, StatusCode, Url, header};
+use rustmation_credentials::{
+    Resolved,
+    descriptor::{OPENROUTER_API, OPPER_API},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use zeroize::Zeroizing;
+
+use crate::{
+    Chat, ChatModel, Completion, Embedding, EmbeddingModel, Error, MAX_OUTPUT_TOKENS,
+    MAX_RESPONSE_BYTES, Message, ModelPurpose, ToolCall, Usage,
+};
+
+const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+const MAX_MODELS: usize = 200;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Provider {
+    Anthropic,
+    Compatible,
+    Opper,
+    OpenRouter,
+}
+
+pub struct Client {
+    http: reqwest::Client,
+    provider: Provider,
+    base: Url,
+    key: Option<Zeroizing<String>>,
+    default_model: Option<String>,
+    rates: Option<(f64, f64)>,
+}
+
+impl Client {
+    /// Use a pooled authenticated client with redirects and environment proxies disabled.
+    pub fn from_credential(http: reqwest::Client, credential: &Resolved) -> Result<Self, Error> {
+        let (provider, default) = match credential.kind.as_str() {
+            "anthropicApi" => (Provider::Anthropic, "https://api.anthropic.com/v1/"),
+            "openAiApi" => (Provider::Compatible, "https://api.openai.com/v1/"),
+            "ollama" => (Provider::Compatible, "http://127.0.0.1:11434/v1/"),
+            OPPER_API => (Provider::Opper, "https://api.opper.ai/v3/compat/"),
+            OPENROUTER_API => (Provider::OpenRouter, "https://openrouter.ai/api/v1/"),
+            _ => return Err(Error::Credential),
+        };
+        let key = credential
+            .secrets
+            .get("apiKey")
+            .map(|key| Zeroizing::new(key.to_owned()));
+        if key.is_none() && credential.kind != "ollama" {
+            return Err(Error::Credential);
+        }
+        let configured = match provider {
+            Provider::Opper | Provider::OpenRouter => None,
+            _ => credential
+                .public
+                .get("baseUrl")
+                .filter(|url| !url.is_empty()),
+        };
+        let mut base =
+            Url::parse(configured.map_or(default, String::as_str)).map_err(|_| Error::Endpoint)?;
+        if !matches!(base.scheme(), "http" | "https")
+            || base.host().is_none()
+            || base.query().is_some()
+            || base.fragment().is_some()
+            || !base.username().is_empty()
+            || base.password().is_some()
+        {
+            return Err(Error::Endpoint);
+        }
+        if credential.kind == "ollama" && base.path() == "/" {
+            base.set_path("/v1/");
+        }
+        if !base.path().ends_with('/') {
+            base.path_segments_mut()
+                .map_err(|_| Error::Endpoint)?
+                .push("");
+        }
+        Ok(Self {
+            http,
+            provider,
+            base,
+            key,
+            default_model: credential
+                .public
+                .get("model")
+                .filter(|name| !name.is_empty())
+                .cloned(),
+            rates: rate(credential, "inputPricePerMillion")
+                .zip(rate(credential, "outputPricePerMillion")),
+        })
+    }
+
+    pub fn base_url(&self) -> &Url {
+        &self.base
+    }
+
+    pub fn default_model(&self) -> Option<&str> {
+        self.default_model.as_deref()
+    }
+
+    fn estimate_cost(&self, usage: &mut Usage) {
+        usage.cost_micros = self.rates.map(|(input, output)| {
+            (input * usage.input_tokens as f64 + output * usage.output_tokens as f64).round() as u64
+        });
+    }
+
+    pub async fn models(&self, purpose: Option<ModelPurpose>) -> Result<Vec<String>, Error> {
+        let path = match (self.provider, purpose) {
+            (Provider::Opper, Some(ModelPurpose::Embedding)) => "models?view=all",
+            (Provider::OpenRouter, Some(ModelPurpose::Embedding)) => "embeddings/models",
+            _ => "models",
+        };
+        let response = self.send(Method::GET, path, None).await?;
+        let choices = response["data"]
+            .as_array()
+            .ok_or(Error::Response("model list is missing"))?;
+        let is_route = |model: &Value| model["opper"]["kind"] == "dynamic_route";
+        let opper_chat =
+            self.provider == Provider::Opper && purpose != Some(ModelPurpose::Embedding);
+        let routes = choices.iter().filter(|model| opper_chat && is_route(model));
+        let models = choices.iter().filter(|model| match self.provider {
+            Provider::Opper if opper_chat => !is_route(model) && model["opper"]["type"] == "llm",
+            Provider::Opper => model["opper"]["type"] == "embedding",
+            _ => true,
+        });
+        let mut seen = HashSet::new();
+        Ok(routes
+            .chain(models)
+            .filter_map(|choice| choice["id"].as_str())
+            .filter(|id| !id.is_empty() && id.len() <= 200 && seen.insert(*id))
+            .take(MAX_MODELS)
+            .map(str::to_owned)
+            .collect())
+    }
+
+    fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, Error> {
+        let url = self.base.join(path).map_err(|_| Error::Endpoint)?;
+        if url.origin() != self.base.origin() || !url.path().starts_with(self.base.path()) {
+            return Err(Error::Endpoint);
+        }
+        let mut request = self
+            .http
+            .request(method, url)
+            .timeout(Duration::from_secs(60));
+        if let Some(key) = &self.key {
+            request = match self.provider {
+                Provider::Anthropic => {
+                    let mut value =
+                        header::HeaderValue::from_str(key).map_err(|_| Error::Credential)?;
+                    value.set_sensitive(true);
+                    request
+                        .header("x-api-key", value)
+                        .header("anthropic-version", "2023-06-01")
+                }
+                _ => request.bearer_auth(key.as_str()),
+            };
+        }
+        Ok(request)
+    }
+
+    async fn send(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, Error> {
+        let body = body.map(|body| serde_json::to_vec(&body).expect("JSON value serializes"));
+        if body
+            .as_ref()
+            .is_some_and(|body| body.len() > MAX_REQUEST_BYTES)
+        {
+            return Err(Error::RequestSize);
+        }
+        let mut request = self.request(method, path)?;
+        if let Some(body) = body {
+            request = request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body);
+        }
+        let mut response = match request.try_clone() {
+            Some(first) => {
+                let result = first.send().await.map_err(|_| Error::Transport)?;
+                let wait = result
+                    .headers()
+                    .get(header::RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.parse::<u64>().ok());
+                if result.status() == StatusCode::TOO_MANY_REQUESTS
+                    && wait.is_some_and(|seconds| seconds <= 5)
+                {
+                    drop(result);
+                    tokio::time::sleep(Duration::from_secs(wait.unwrap_or_default())).await;
+                    request.send().await.map_err(|_| Error::Transport)?
+                } else {
+                    result
+                }
+            }
+            None => request.send().await.map_err(|_| Error::Transport)?,
+        };
+        if !response.status().is_success() {
+            return Err(Error::Http(response.status().as_u16()));
+        }
+        let mut buffer = Vec::new();
+        while let Some(bytes) = response.chunk().await.map_err(|_| Error::Transport)? {
+            if buffer.len() + bytes.len() > MAX_RESPONSE_BYTES {
+                return Err(Error::ResponseSize);
+            }
+            buffer.extend_from_slice(&bytes);
+        }
+        let value: Value =
+            serde_json::from_slice(&buffer).map_err(|_| Error::Response("invalid JSON"))?;
+        if let Some(key) = &self.key {
+            // Avoid returning raw credentials even if the configured provider echoes its header.
+            if contains_secret(&value, key) {
+                return Err(Error::Response("response contained credential material"));
+            }
+        }
+        if self.provider == Provider::OpenRouter
+            && let Some(error) = openrouter_error(&value)
+        {
+            return Err(error);
+        }
+        Ok(value)
+    }
+}
+
+fn openrouter_error(response: &Value) -> Option<Error> {
+    let choice = &response["choices"][0];
+    let error = [&response["error"], &choice["error"]]
+        .into_iter()
+        .find(|error| !error.is_null());
+    if error.is_none() && choice["finish_reason"] != "error" {
+        return None;
+    }
+    let reason = match error.and_then(|error| error["code"].as_u64()) {
+        Some(400) => "the request or model options are invalid",
+        Some(401) => "the API key is invalid",
+        Some(402) => "the provider account has insufficient credits",
+        Some(403) => "access to the model was denied",
+        Some(404) => "no compatible model endpoint is available",
+        Some(429) => "the provider rate limit was reached",
+        Some(500..=599) => "the upstream provider is unavailable",
+        _ => "the completion failed",
+    };
+    Some(Error::Upstream(reason))
+}
+
+fn rate(credential: &Resolved, field: &str) -> Option<f64> {
+    credential
+        .public
+        .get(field)?
+        .parse::<f64>()
+        .ok()
+        .filter(|rate| rate.is_finite() && *rate >= 0.0)
+}
+
+fn contains_secret(value: &Value, key: &str) -> bool {
+    match value {
+        Value::String(text) => text.contains(key),
+        Value::Array(values) => values.iter().any(|value| contains_secret(value, key)),
+        Value::Object(object) => object
+            .iter()
+            .any(|(name, value)| name.contains(key) || contains_secret(value, key)),
+        _ => false,
+    }
+}
+
+#[async_trait::async_trait]
+impl ChatModel for Client {
+    async fn complete(&self, request: Chat<'_>) -> Result<Completion, Error> {
+        let anthropic = self.provider == Provider::Anthropic;
+        let mut messages = Vec::with_capacity(request.messages.len() + 1);
+        if !anthropic && !request.system.is_empty() {
+            messages.push(json!({"role": "system", "content": request.system}));
+        }
+        for message in request.messages {
+            if anthropic {
+                anthropic_message(&mut messages, message);
+            } else {
+                messages.push(compatible_message(message));
+            }
+        }
+        let mut body = json!({
+            "model": request.model, "messages": messages,
+            "max_tokens": request.max_tokens.clamp(1, MAX_OUTPUT_TOKENS),
+        });
+        if anthropic && !request.system.is_empty() {
+            body["system"] = json!(request.system);
+        }
+        if let Some(temperature) = request.temperature {
+            body["temperature"] = json!(temperature);
+        }
+        if !request.tools.is_empty() {
+            body["tools"] = json!(request.tools.iter().map(|tool| {
+                if anthropic {
+                    json!({"name": tool.name, "description": tool.description, "input_schema": tool.schema})
+                } else {
+                    json!({"type": "function", "function": {
+                        "name": tool.name, "description": tool.description, "parameters": tool.schema,
+                    }})
+                }
+            }).collect::<Vec<_>>());
+        }
+        if let Some(schema) = request.schema {
+            if anthropic {
+                body["output_config"] =
+                    json!({"format": {"type": "json_schema", "schema": schema}});
+            } else {
+                body["response_format"] = json!({"type": "json_schema", "json_schema": {
+                    "name": "result", "schema": schema,
+                }});
+            }
+        }
+        if self.provider == Provider::OpenRouter
+            && (!request.tools.is_empty() || request.schema.is_some())
+        {
+            body["provider"] = json!({"require_parameters": true});
+        }
+        let path = if anthropic {
+            "messages"
+        } else {
+            "chat/completions"
+        };
+        let response = self.send(Method::POST, path, Some(body)).await?;
+        let mut completion = parse_completion(response, request.model, anthropic)?;
+        self.estimate_cost(&mut completion.usage);
+        Ok(completion)
+    }
+}
+
+fn anthropic_message(messages: &mut Vec<Value>, message: &Message) {
+    match message {
+        Message::User { text } => messages.push(json!({"role": "user", "content": text})),
+        Message::Assistant { text, calls } => {
+            let mut blocks = Vec::new();
+            if !text.is_empty() {
+                blocks.push(json!({"type": "text", "text": text}));
+            }
+            blocks.extend(calls.iter().map(|call| json!({"type": "tool_use", "id": call.id, "name": call.name, "input": call.arguments})));
+            messages.push(json!({"role": "assistant", "content": blocks}));
+        }
+        Message::Tool { id, content } => {
+            let block = json!({"type": "tool_result", "tool_use_id": id, "content": content});
+            // Anthropic requires consecutive results for parallel calls in one user message.
+            if let Some(blocks) = messages
+                .last_mut()
+                .filter(|last| last["role"] == "user")
+                .and_then(|last| last["content"].as_array_mut())
+            {
+                blocks.push(block);
+            } else {
+                messages.push(json!({"role": "user", "content": [block]}));
+            }
+        }
+    }
+}
+
+fn compatible_message(message: &Message) -> Value {
+    match message {
+        Message::User { text } => json!({"role": "user", "content": text}),
+        Message::Tool { id, content } => {
+            json!({"role": "tool", "tool_call_id": id, "content": content})
+        }
+        Message::Assistant { text, calls } => {
+            let mut message = json!({"role": "assistant", "content": text});
+            if !calls.is_empty() {
+                message["tool_calls"] = json!(calls.iter().map(|call| json!({
+                    "type": "function", "id": call.id,
+                    "function": {"name": call.name, "arguments": call.arguments.to_string()},
+                })).collect::<Vec<_>>());
+            }
+            message
+        }
+    }
+}
+
+fn parse_completion(response: Value, model: &str, anthropic: bool) -> Result<Completion, Error> {
+    let mut text = String::new();
+    let mut calls = Vec::new();
+    let usage = &response["usage"];
+    let (input, output) = if anthropic {
+        for block in response["content"]
+            .as_array()
+            .ok_or(Error::Response("content is missing"))?
+        {
+            match block["type"].as_str() {
+                Some("text") => text.push_str(block["text"].as_str().unwrap_or_default()),
+                Some("tool_use") => calls.push(ToolCall {
+                    id: tool_string(&block["id"])?,
+                    name: tool_string(&block["name"])?,
+                    arguments: block["input"].clone(),
+                }),
+                _ => {}
+            }
+        }
+        ("input_tokens", "output_tokens")
+    } else {
+        let message = response
+            .pointer("/choices/0/message")
+            .ok_or(Error::Response("message is missing"))?;
+        text.push_str(message["content"].as_str().unwrap_or_default());
+        if let Some(results) = message["tool_calls"].as_array() {
+            for call in results {
+                let function = &call["function"];
+                let arguments = function["arguments"]
+                    .as_str()
+                    .ok_or(Error::Response("tool arguments are missing"))?;
+                calls.push(ToolCall {
+                    id: tool_string(&call["id"])?,
+                    name: tool_string(&function["name"])?,
+                    arguments: serde_json::from_str(arguments)
+                        .map_err(|_| Error::Response("tool arguments must be JSON"))?,
+                });
+            }
+        }
+        ("prompt_tokens", "completion_tokens")
+    };
+    if text.is_empty() && calls.is_empty() {
+        return Err(Error::Response("no text or tool calls"));
+    }
+    Ok(Completion {
+        text,
+        calls,
+        usage: Usage {
+            model: model.to_owned(),
+            input_tokens: usage[input].as_u64().unwrap_or_default(),
+            output_tokens: usage[output].as_u64().unwrap_or_default(),
+            cost_micros: None,
+        },
+    })
+}
+
+fn tool_string(value: &Value) -> Result<String, Error> {
+    value
+        .as_str()
+        .filter(|value| !value.is_empty() && value.len() <= 200)
+        .map(str::to_owned)
+        .ok_or(Error::Response("invalid tool name or ID"))
+}
+
+#[derive(Deserialize)]
+struct EmbeddingResult {
+    index: usize,
+    embedding: Vec<f32>,
+}
+
+#[derive(Deserialize)]
+struct EmbeddingResponse {
+    data: Vec<EmbeddingResult>,
+    #[serde(default)]
+    usage: EmbeddingUsage,
+}
+
+#[derive(Default, Deserialize)]
+struct EmbeddingUsage {
+    #[serde(default)]
+    prompt_tokens: u64,
+}
+
+#[async_trait::async_trait]
+impl EmbeddingModel for Client {
+    async fn embed(&self, model: &str, input: &[String]) -> Result<Embedding, Error> {
+        if self.provider == Provider::Anthropic {
+            return Err(Error::NoEmbeddings);
+        }
+        let mut body = json!({"model": model, "input": input});
+        if matches!(self.provider, Provider::Opper | Provider::OpenRouter) {
+            body["encoding_format"] = json!("float");
+        }
+        let response = self.send(Method::POST, "embeddings", Some(body)).await?;
+        let mut response: EmbeddingResponse = serde_json::from_value(response)
+            .map_err(|_| Error::Response("embeddings are missing or invalid"))?;
+        response.data.sort_unstable_by_key(|row| row.index);
+        if response.data.len() != input.len()
+            || response.data.iter().enumerate().any(|(index, row)| {
+                index != row.index
+                    || row.embedding.is_empty()
+                    || row.embedding.iter().any(|value| !value.is_finite())
+            })
+        {
+            return Err(Error::Response(
+                "embedding count, index, or values are invalid",
+            ));
+        }
+        let mut usage = Usage {
+            model: model.to_owned(),
+            input_tokens: response.usage.prompt_tokens,
+            ..Usage::default()
+        };
+        self.estimate_cost(&mut usage);
+        Ok(Embedding {
+            vectors: response.data.into_iter().map(|row| row.embedding).collect(),
+            usage,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,620 @@
+//! Bounded expressions for node configuration.
+//!
+//! * Templates interpolate `{{ … }}` placeholders: `"Hi {{ $json.user.name }}"`.
+//!   A string that is exactly one placeholder keeps the JSON type of the value.
+//! * Placeholders support paths, operators, literals and a fixed function
+//!   library. They cannot call arbitrary code.
+//! * Conditions are structured data ([`ConditionGroup`]) rather than text, so
+//!   the UI can render them as forms.
+
+mod condition;
+mod eval;
+mod functions;
+pub use functions::call as call_function;
+mod parser;
+
+pub use condition::{Combinator, Condition, ConditionGroup, Operator};
+pub use functions::{FUNCTIONS, compare, date, format_date, shift_days};
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::Value;
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum ExprError {
+    #[error("unclosed `{{{{` in template")]
+    Unclosed,
+    #[error("invalid expression `{0}`")]
+    Syntax(String),
+    #[error("unknown variable `{0}` (use $json, $input, $run, $vars, $now or $itemIndex)")]
+    UnknownRoot(String),
+    #[error("invalid regular expression: {0}")]
+    Regex(String),
+    #[error("{0}")]
+    Evaluation(String),
+    #[error("expression limit exceeded: {0}")]
+    Limit(&'static str),
+}
+
+/// One item in a node's persisted output. The surrounding map keys by node ID.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ItemOrigin(pub String, pub usize);
+
+/// A missing entry means unavailable; `None` means more than one origin.
+pub type ItemLineage = BTreeMap<String, Option<ItemOrigin>>;
+pub type LinkedOutputs = BTreeMap<String, BTreeMap<String, Vec<Value>>>;
+
+#[derive(Debug, Clone, Copy)]
+pub struct LinkedItems<'a> {
+    pub lineage: &'a [ItemLineage],
+    pub outputs: &'a LinkedOutputs,
+}
+
+/// Values a template can reference while processing one item.
+#[derive(Debug, Clone, Copy)]
+pub struct Scope<'a> {
+    /// The current item.
+    pub json: &'a Value,
+    /// All items of the node's input.
+    pub input: &'a [Value],
+    pub item_index: usize,
+    pub run_id: &'a str,
+    pub run_input: &'a Value,
+    pub variables: &'a Value,
+    /// Only referenced, bounded output from this execution.
+    pub node_outputs: Option<&'a BTreeMap<String, Vec<Value>>>,
+    pub linked_items: Option<LinkedItems<'a>>,
+}
+
+impl<'a> Scope<'a> {
+    /// Scope for nodes that do not iterate over items.
+    pub fn bare(run_id: &'a str, run_input: &'a Value) -> Self {
+        static NULL: Value = Value::Null;
+        Self {
+            json: &NULL,
+            input: &[],
+            item_index: 0,
+            run_id,
+            run_input,
+            variables: &NULL,
+            node_outputs: None,
+            linked_items: None,
+        }
+    }
+
+    pub fn item(self, json: &'a Value, input: &'a [Value], item_index: usize) -> Self {
+        Self {
+            json,
+            input,
+            item_index,
+            ..self
+        }
+    }
+
+    fn node_items(&self, id: &str) -> Result<&'a [Value], ExprError> {
+        self.node_outputs
+            .and_then(|nodes| nodes.get(id))
+            .map(Vec::as_slice)
+            .ok_or_else(|| ExprError::Evaluation(format!("output of node `{id}` is unavailable")))
+    }
+
+    fn node_item(&self, id: &str) -> Result<&'a Value, ExprError> {
+        let items = self.node_items(id)?;
+        Ok(match items {
+            [only] => only,
+            items => items.get(self.item_index).unwrap_or(&Value::Null),
+        })
+    }
+
+    fn linked_item(&self, id: &str) -> Result<&'a Value, ExprError> {
+        let unavailable =
+            || ExprError::Evaluation(format!("linked item from node `{id}` is unavailable"));
+        if self.input.get(self.item_index).is_none() {
+            return Err(unavailable());
+        }
+        let linked = self.linked_items.ok_or_else(unavailable)?;
+        let origin = linked
+            .lineage
+            .get(self.item_index)
+            .and_then(|row| row.get(id))
+            .ok_or_else(unavailable)?;
+        let ItemOrigin(port, index) = origin.as_ref().ok_or_else(|| {
+            ExprError::Evaluation(format!("linked item from node `{id}` is ambiguous"))
+        })?;
+        linked
+            .outputs
+            .get(id)
+            .and_then(|ports| ports.get(port))
+            .and_then(|items| items.get(*index))
+            .ok_or_else(unavailable)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Accessor {
+    Key(String),
+    Index(usize),
+}
+
+/// Whether `s` contains a placeholder.
+pub fn is_template(s: &str) -> bool {
+    s.contains("{{")
+}
+
+/// Renders a template. A template consisting of a single placeholder (and
+/// surrounding whitespace) returns the referenced value with its JSON type;
+/// otherwise the result is a string.
+pub fn render(template: &str, scope: &Scope) -> Result<Value, ExprError> {
+    let trimmed = template.trim();
+    if !is_template(template) {
+        return Ok(Value::String(template.to_owned()));
+    }
+    if let Some(inner) = trimmed.strip_prefix("{{") {
+        let end = placeholder_end(inner).ok_or(ExprError::Unclosed)?;
+        if end + 2 == inner.len() {
+            return evaluate(&inner[..end], scope);
+        }
+    }
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    let mut count = 0;
+    while let Some(start) = rest.find("{{") {
+        count += 1;
+        if count > 128 {
+            return Err(ExprError::Limit("template placeholder count"));
+        }
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let end = placeholder_end(after).ok_or(ExprError::Unclosed)?;
+        let value = evaluate(&after[..end], scope)?;
+        functions::value_size(&value)?;
+        push_display(&mut out, &value);
+        if out.len() > functions::MAX_BYTES {
+            return Err(ExprError::Limit("rendered text size"));
+        }
+        rest = &after[end + 2..];
+    }
+    if out.len().saturating_add(rest.len()) > functions::MAX_BYTES {
+        return Err(ExprError::Limit("rendered text size"));
+    }
+    out.push_str(rest);
+    Ok(Value::String(out))
+}
+
+fn placeholder_end(input: &str) -> Option<usize> {
+    let mut quote = None;
+    let mut escape = false;
+    let mut braces = 0usize;
+    let mut chars = input.char_indices().peekable();
+    while let Some((offset, ch)) = chars.next() {
+        if let Some(delimiter) = quote {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == delimiter {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '{' => braces += 1,
+            '}' if braces == 0 && chars.peek().is_some_and(|(_, next)| *next == '}') => {
+                return Some(offset);
+            }
+            '}' => braces = braces.saturating_sub(1),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Rewrite expressions inside templates without evaluating them.
+pub fn map_templates(
+    source: &str,
+    mut map: impl FnMut(&str) -> String,
+) -> Result<String, ExprError> {
+    let mut output = String::new();
+    let mut remaining = source;
+    while let Some(start) = remaining.find("{{") {
+        output.push_str(&remaining[..start + 2]);
+        let inner = &remaining[start + 2..];
+        let end = placeholder_end(inner).ok_or(ExprError::Unclosed)?;
+        output.push_str(&map(&inner[..end]));
+        output.push_str("}}");
+        remaining = &inner[end + 2..];
+    }
+    output.push_str(remaining);
+    Ok(output)
+}
+
+pub fn check_syntax(expression: &str) -> Result<(), ExprError> {
+    parser::parse(expression).map(|_| ())
+}
+
+/// Finds literal node IDs in reference expressions across a node's configuration.
+pub fn referenced_nodes(config: &Value) -> BTreeSet<String> {
+    let references = node_references(config);
+    references
+        .positional
+        .into_iter()
+        .chain(references.linked)
+        .collect()
+}
+
+#[derive(Default)]
+pub struct NodeReferences {
+    pub positional: BTreeSet<String>,
+    pub linked: BTreeSet<String>,
+}
+
+pub fn node_references(config: &Value) -> NodeReferences {
+    fn visit(config: &Value, nodes: &mut NodeReferences) {
+        match config {
+            Value::String(template) if template.contains('$') && template.contains('(') => {
+                let mut rest = template.as_str();
+                while let Some((_, after)) = rest.split_once("{{") {
+                    let Some(end) = placeholder_end(after) else {
+                        break;
+                    };
+                    // Report syntax errors at evaluation time, under the node's error policy.
+                    let _ = eval::collect_refs(after[..end].trim(), nodes);
+                    rest = &after[end + 2..];
+                }
+            }
+            Value::Array(values) => values.iter().for_each(|value| visit(value, nodes)),
+            Value::Object(values) => values.values().for_each(|value| visit(value, nodes)),
+            _ => {}
+        }
+    }
+    let mut nodes = NodeReferences::default();
+    visit(config, &mut nodes);
+    nodes
+}
+
+#[cfg(test)]
+#[test]
+fn linked_items_distinguish_ancestry_from_position() {
+    use serde_json::json;
+
+    let rows = vec![json!({"n": 1}), json!({"n": 2})];
+    let lineage = [
+        ItemLineage::from([("source".into(), Some(ItemOrigin("true".into(), 1)))]),
+        ItemLineage::from([("source".into(), None)]),
+    ];
+    let outputs = LinkedOutputs::from([(
+        "source".into(),
+        BTreeMap::from([("true".into(), rows.clone())]),
+    )]);
+    let positional = BTreeMap::from([("source".into(), rows.clone())]);
+    let mut scope = Scope::bare("test", &Value::Null);
+    scope.node_outputs = Some(&positional);
+    scope.linked_items = Some(LinkedItems {
+        lineage: &lineage,
+        outputs: &outputs,
+    });
+    let link = "{{ $('source').linked().n }}";
+    assert_eq!(render(link, &scope.item(&rows[0], &rows, 0)).unwrap(), 2);
+    assert_eq!(
+        render("{{ $('source').item.n }}", &scope.item(&rows[0], &rows, 0)).unwrap(),
+        1
+    );
+    assert!(
+        render(link, &scope)
+            .unwrap_err()
+            .to_string()
+            .contains("unavailable")
+    );
+    assert!(
+        render(link, &scope.item(&rows[1], &rows, 1))
+            .unwrap_err()
+            .to_string()
+            .contains("ambiguous")
+    );
+    let refs = node_references(&json!([link, "{{ $('other').all() }}"]));
+    assert_eq!(refs.linked, BTreeSet::from(["source".into()]));
+    assert_eq!(refs.positional, BTreeSet::from(["other".into()]));
+}
+
+#[cfg(test)]
+#[test]
+fn endpoint_selectors_leave_position_and_unavailable_output_semantics_intact() {
+    use serde_json::json;
+
+    let rows = [json!({"n": 1}), json!({"n": 2}), json!({"n": 3})];
+    let outputs = BTreeMap::from([
+        ("rows".into(), rows.to_vec()),
+        ("single".into(), vec![rows[0].clone()]),
+        ("empty".into(), vec![]),
+    ]);
+    let mut scope = Scope::bare("test", &Value::Null);
+    scope.node_outputs = Some(&outputs);
+    let selected = scope.item(&rows[1], &rows, 1);
+    for (expression, expected) in [
+        ("$input.first().n", json!(1)),
+        ("$input.last().n", json!(3)),
+        ("$input[1].n", json!(2)),
+        ("$('rows').first().n", json!(1)),
+        ("$('rows').last().n", json!(3)),
+        ("$('rows').item.n", json!(2)),
+        ("$('single').item.n", json!(1)),
+        ("$('single').last().n", json!(1)),
+        ("$('empty').first()", Value::Null),
+        ("$('empty').last()", Value::Null),
+    ] {
+        assert_eq!(
+            evaluate(expression, &selected).unwrap(),
+            expected,
+            "{expression}"
+        );
+    }
+    assert_eq!(evaluate("$input.first()", &scope).unwrap(), Value::Null);
+    assert_eq!(evaluate("$input.last()", &scope).unwrap(), Value::Null);
+    assert_eq!(
+        evaluate("$('missing').first()", &scope).unwrap_err(),
+        ExprError::Evaluation("output of node `missing` is unavailable".into())
+    );
+    assert!(evaluate("$('rows').last(1)", &scope).is_err());
+    assert!(evaluate("$input.first(1)", &scope).is_err());
+
+    let mut large = vec![Value::Null; functions::MAX_ITEMS + 1];
+    large[0] = json!("begin");
+    *large.last_mut().unwrap() = json!("end");
+    let scope = scope.item(&large[0], &large, 0);
+    assert_eq!(
+        evaluate("first($input)", &scope).unwrap_err(),
+        ExprError::Limit("collection size")
+    );
+    assert_eq!(evaluate("$input.first()", &scope).unwrap(), "begin");
+    assert_eq!(evaluate("$input.last()", &scope).unwrap(), "end");
+}
+
+/// Renders a template and converts the result to text.
+pub fn render_string(template: &str, scope: &Scope) -> Result<String, ExprError> {
+    Ok(to_text(&render(template, scope)?))
+}
+
+/// Renders every string inside a JSON value.
+pub fn render_value(value: &Value, scope: &Scope) -> Result<Value, ExprError> {
+    Ok(match value {
+        Value::String(s) if is_template(s) => render(s, scope)?,
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|v| render_value(v, scope))
+                .collect::<Result<_, _>>()?,
+        ),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(k, v)| Ok((k.clone(), render_value(v, scope)?)))
+                .collect::<Result<_, ExprError>>()?,
+        ),
+        other => other.clone(),
+    })
+}
+
+/// Text form used when a value is interpolated: strings verbatim, null as
+/// empty, everything else as JSON.
+pub fn to_text(value: &Value) -> String {
+    let mut out = String::new();
+    push_display(&mut out, value);
+    out
+}
+
+fn push_display(out: &mut String, value: &Value) {
+    match value {
+        Value::Null => {}
+        Value::String(s) => out.push_str(s),
+        other => out.push_str(&other.to_string()),
+    }
+}
+
+pub fn evaluate(expr: &str, scope: &Scope) -> Result<Value, ExprError> {
+    let expr = expr.trim();
+    if expr.len() > parser::EXPRESSION_LIMIT {
+        return Err(ExprError::Limit("expression length"));
+    }
+    // Keep the most common expression allocation-free until the final value.
+    if let Some(tail) = expr.strip_prefix("$json.") {
+        let mut value = Some(scope.json);
+        let simple = tail.split('.').all(|field| {
+            if field.is_empty() || !field.chars().all(parser::identifier_char) {
+                return false;
+            }
+            value = value.and_then(|value| value.get(field));
+            true
+        });
+        if simple {
+            return Ok(value.cloned().unwrap_or(Value::Null));
+        }
+    }
+    let Ok((root, accessors)) = parse_path(expr) else {
+        return eval::evaluate(expr, scope);
+    };
+    let mut path = accessors.iter();
+    match root.as_str() {
+        "$json" => Ok(lookup(scope.json, path).cloned().unwrap_or(Value::Null)),
+        "$vars" => Ok(lookup(scope.variables, path)
+            .cloned()
+            .unwrap_or(Value::Null)),
+        "$input" => match path.next() {
+            None => Ok(Value::Array(scope.input.to_vec())),
+            Some(Accessor::Index(i)) => Ok(scope
+                .input
+                .get(*i)
+                .and_then(|item| lookup(item, path))
+                .cloned()
+                .unwrap_or(Value::Null)),
+            Some(Accessor::Key(k)) if k == "length" => Ok(scope.input.len().into()),
+            Some(Accessor::Key(_)) => Err(ExprError::Syntax(expr.into())),
+        },
+        "$run" => match path.next() {
+            Some(Accessor::Key(k)) if k == "input" => Ok(lookup(scope.run_input, path)
+                .cloned()
+                .unwrap_or(Value::Null)),
+            Some(Accessor::Key(k)) if k == "id" => Ok(scope.run_id.into()),
+            _ => Err(ExprError::Syntax(expr.into())),
+        },
+        "$now" => Ok(chrono::Utc::now().to_rfc3339().into()),
+        "$itemIndex" => Ok(scope.item_index.into()),
+        other => Err(ExprError::UnknownRoot(other.into())),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn variables_work_in_paths_and_composed_expressions() {
+    let variables = serde_json::json!({"service-url":"https://example.invalid","tries":2});
+    let mut scope = Scope::bare("test", &Value::Null);
+    scope.variables = &variables;
+    assert_eq!(
+        render("{{ $vars['service-url'] }}", &scope).unwrap(),
+        variables["service-url"]
+    );
+    assert_eq!(render("{{ $vars.tries + 1 }}", &scope).unwrap(), 3);
+    assert!(render("{{ $vars.missing }}", &scope).unwrap().is_null());
+}
+
+fn lookup<'v, 'p>(
+    mut value: &'v Value,
+    path: impl Iterator<Item = &'p Accessor>,
+) -> Option<&'v Value> {
+    for accessor in path {
+        value = match accessor {
+            Accessor::Key(k) => value.get(k.as_str())?,
+            Accessor::Index(i) => value.get(*i)?,
+        };
+    }
+    Some(value)
+}
+
+fn parse_path(expr: &str) -> Result<(String, Vec<Accessor>), ExprError> {
+    let syntax = || ExprError::Syntax(expr.to_owned());
+    let chars: Vec<char> = expr.chars().collect();
+    let mut i = 0;
+    let ident = |i: &mut usize| {
+        let start = *i;
+        while *i < chars.len()
+            && (chars[*i].is_alphanumeric() || chars[*i] == '_' || chars[*i] == '$')
+        {
+            *i += 1;
+        }
+        chars[start..*i].iter().collect::<String>()
+    };
+    if chars.first() != Some(&'$') {
+        return Err(syntax());
+    }
+    let root = ident(&mut i);
+    let mut accessors = Vec::new();
+    while i < chars.len() {
+        match chars[i] {
+            '.' => {
+                i += 1;
+                let key = ident(&mut i);
+                if key.is_empty() {
+                    return Err(syntax());
+                }
+                accessors.push(Accessor::Key(key));
+            }
+            '[' => {
+                i += 1;
+                let close = chars[i..]
+                    .iter()
+                    .position(|c| *c == ']')
+                    .ok_or_else(syntax)?
+                    + i;
+                let inner: String = chars[i..close].iter().collect::<String>();
+                let inner = inner.trim();
+                let quoted = inner
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix('"'))
+                    .or_else(|| inner.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')));
+                accessors.push(match quoted {
+                    Some(key) => Accessor::Key(key.to_owned()),
+                    None => Accessor::Index(inner.parse().map_err(|_| syntax())?),
+                });
+                i = close + 1;
+            }
+            c if c.is_whitespace() => i += 1,
+            _ => return Err(syntax()),
+        }
+    }
+    Ok((root, accessors))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn with<T>(json: Value, f: impl FnOnce(&Scope) -> T) -> T {
+        let input = vec![json.clone(), json!({ "n": 2 })];
+        let run_input = json!({ "token": "abc" });
+        let scope = Scope::bare("run-1", &run_input).item(&input[0], &input, 0);
+        f(&scope)
+    }
+
+    #[test]
+    fn single_placeholder_keeps_type() {
+        with(json!({ "user": { "age": 42, "tags": ["a", "b"] } }), |s| {
+            assert_eq!(render("{{ $json.user.age }}", s).unwrap(), json!(42));
+            assert_eq!(render(" {{$json.user.tags[1]}} ", s).unwrap(), json!("b"));
+            assert_eq!(
+                render("{{ $json[\"user\"]['age'] }}", s).unwrap(),
+                json!(42)
+            );
+            assert_eq!(render("{{ $json.missing.deep }}", s).unwrap(), Value::Null);
+        });
+    }
+
+    #[test]
+    fn interpolates_text() {
+        with(json!({ "name": "Ada", "n": 3, "o": { "a": 1 } }), |s| {
+            assert_eq!(
+                render_string(
+                    "Hi {{ $json.name }} ({{ $json.n }}) {{ $json.o }}{{ $json.x }}!",
+                    s
+                )
+                .unwrap(),
+                r#"Hi Ada (3) {"a":1}!"#
+            );
+            assert_eq!(render("plain", s).unwrap(), json!("plain"));
+        });
+    }
+
+    #[test]
+    fn other_roots() {
+        with(json!({}), |s| {
+            assert_eq!(render("{{ $run.input.token }}", s).unwrap(), json!("abc"));
+            assert_eq!(render("{{ $run.id }}", s).unwrap(), json!("run-1"));
+            assert_eq!(render("{{ $input[1].n }}", s).unwrap(), json!(2));
+            assert_eq!(render("{{ $input.length }}", s).unwrap(), json!(2));
+            assert_eq!(render("{{ $itemIndex }}", s).unwrap(), json!(0));
+            assert!(render("{{ $now }}", s).unwrap().is_string());
+        });
+    }
+
+    #[test]
+    fn rejects_bad_syntax() {
+        with(json!({}), |s| {
+            assert_eq!(
+                render("{{ $env.SECRET }}", s).unwrap_err(),
+                ExprError::UnknownRoot("$env".into())
+            );
+            assert!(matches!(render("{{ 1 + }}", s), Err(ExprError::Syntax(_))));
+            assert_eq!(render("a {{ $json.x", s).unwrap_err(), ExprError::Unclosed);
+        });
+    }
+
+    #[test]
+    fn renders_nested_values() {
+        with(json!({ "id": 7 }), |s| {
+            assert_eq!(
+                render_value(&json!({ "q": ["{{ $json.id }}", "x-{{ $json.id }}"] }), s).unwrap(),
+                json!({ "q": [7, "x-7"] })
+            );
+        });
+    }
+}

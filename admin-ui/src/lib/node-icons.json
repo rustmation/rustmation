@@ -1,0 +1,362 @@
+[
+  {
+    "category": "AI",
+    "icon": "bot",
+    "kind": "ai.agent"
+  },
+  {
+    "category": "AI",
+    "icon": "message-square-text",
+    "kind": "ai.chat"
+  },
+  {
+    "category": "AI",
+    "icon": "tags",
+    "kind": "ai.classify"
+  },
+  {
+    "category": "AI",
+    "icon": "files",
+    "kind": "ai.documentChunks"
+  },
+  {
+    "category": "AI",
+    "icon": "binary",
+    "kind": "ai.embed"
+  },
+  {
+    "category": "AI",
+    "icon": "scan-text",
+    "kind": "ai.extract"
+  },
+  {
+    "category": "AI",
+    "icon": "database-search",
+    "kind": "ai.vectorStore"
+  },
+  {
+    "category": "Data",
+    "icon": "layers",
+    "kind": "core.aggregate"
+  },
+  {
+    "category": "Flow",
+    "icon": "clipboard-check",
+    "kind": "core.approval"
+  },
+  {
+    "category": "Data",
+    "icon": "diff",
+    "kind": "core.compareDatasets"
+  },
+  {
+    "category": "Data",
+    "icon": "calendar-cog",
+    "kind": "core.dateTime"
+  },
+  {
+    "category": "Data",
+    "icon": "copy-minus",
+    "kind": "core.deduplicate"
+  },
+  {
+    "category": "Utility",
+    "icon": "workflow",
+    "kind": "core.executeFlow"
+  },
+  {
+    "category": "Data",
+    "icon": "list-filter",
+    "kind": "core.extractHtml"
+  },
+  {
+    "category": "Data",
+    "icon": "shuffle",
+    "kind": "core.faker"
+  },
+  {
+    "category": "Flow",
+    "icon": "filter",
+    "kind": "core.filter"
+  },
+  {
+    "category": "Data",
+    "icon": "book-text",
+    "kind": "core.htmlToMarkdown"
+  },
+  {
+    "category": "Network",
+    "icon": "globe",
+    "kind": "core.http"
+  },
+  {
+    "category": "Flow",
+    "icon": "split",
+    "kind": "core.if"
+  },
+  {
+    "category": "Data",
+    "icon": "list-end",
+    "kind": "core.limit"
+  },
+  {
+    "category": "Utility",
+    "icon": "scroll-text",
+    "kind": "core.log"
+  },
+  {
+    "category": "Data",
+    "icon": "file-text",
+    "kind": "core.loremIpsum"
+  },
+  {
+    "category": "Flow",
+    "icon": "merge",
+    "kind": "core.merge"
+  },
+  {
+    "category": "Utility",
+    "icon": "move-right",
+    "kind": "core.noop"
+  },
+  {
+    "category": "Utility",
+    "icon": "sticky-note",
+    "kind": "core.note"
+  },
+  {
+    "category": "Data",
+    "icon": "paintbrush",
+    "kind": "core.parseCss"
+  },
+  {
+    "category": "Data",
+    "icon": "file-code",
+    "kind": "core.parseHtml"
+  },
+  {
+    "category": "Data",
+    "icon": "file-json",
+    "kind": "core.parseJson"
+  },
+  {
+    "category": "Data",
+    "icon": "code-xml",
+    "kind": "core.parseXml"
+  },
+  {
+    "category": "Data",
+    "icon": "list-tree",
+    "kind": "core.parseYaml"
+  },
+  {
+    "category": "Data",
+    "icon": "file-spreadsheet",
+    "kind": "core.readCsv"
+  },
+  {
+    "category": "Network",
+    "icon": "reply",
+    "kind": "core.respond"
+  },
+  {
+    "category": "Data",
+    "icon": "pencil-line",
+    "kind": "core.set"
+  },
+  {
+    "category": "Advanced",
+    "icon": "square-terminal",
+    "kind": "core.shell"
+  },
+  {
+    "category": "Data",
+    "icon": "arrow-down-wide-narrow",
+    "kind": "core.sort"
+  },
+  {
+    "category": "Data",
+    "icon": "ungroup",
+    "kind": "core.splitOut"
+  },
+  {
+    "category": "Flow",
+    "icon": "signpost",
+    "kind": "core.switch"
+  },
+  {
+    "category": "Data",
+    "icon": "file",
+    "kind": "core.textFile"
+  },
+  {
+    "category": "Flow",
+    "icon": "hourglass",
+    "kind": "core.wait"
+  },
+  {
+    "category": "Data",
+    "icon": "file-output",
+    "kind": "core.writeCsv"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:airtable",
+    "kind": "integration.airtable"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:discord",
+    "kind": "integration.discord"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:forgejo",
+    "kind": "integration.forgejo"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:github",
+    "kind": "integration.github"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:gitlab",
+    "kind": "integration.gitlab"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:gmail",
+    "kind": "integration.gmail"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:graphql",
+    "kind": "integration.graphql"
+  },
+  {
+    "category": "Integrations",
+    "icon": "mail",
+    "kind": "integration.imap"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:kafka",
+    "kind": "integration.kafka"
+  },
+  {
+    "category": "Integrations",
+    "icon": "database",
+    "kind": "integration.mariadb"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:mqtt",
+    "kind": "integration.mqtt"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:mysql",
+    "kind": "integration.mysql"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:notion",
+    "kind": "integration.notion"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:postgresql",
+    "kind": "integration.postgres"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:redis",
+    "kind": "integration.redis"
+  },
+  {
+    "category": "Integrations",
+    "icon": "rss",
+    "kind": "integration.rss"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:s3",
+    "kind": "integration.s3"
+  },
+  {
+    "category": "Integrations",
+    "icon": "folder-lock",
+    "kind": "integration.sftp"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:google-sheets",
+    "kind": "integration.sheets"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:slack",
+    "kind": "integration.slack"
+  },
+  {
+    "category": "Integrations",
+    "icon": "send",
+    "kind": "integration.smtp"
+  },
+  {
+    "category": "Integrations",
+    "icon": "brand:telegram",
+    "kind": "integration.telegram"
+  },
+  {
+    "category": "Triggers",
+    "icon": "alarm-clock",
+    "kind": "trigger.cron"
+  },
+  {
+    "category": "Triggers",
+    "icon": "triangle-alert",
+    "kind": "trigger.error"
+  },
+  {
+    "category": "Triggers",
+    "icon": "folder-search",
+    "kind": "trigger.file"
+  },
+  {
+    "category": "Triggers",
+    "icon": "inbox",
+    "kind": "trigger.imap"
+  },
+  {
+    "category": "Triggers",
+    "icon": "brand:kafka",
+    "kind": "trigger.kafka"
+  },
+  {
+    "category": "Triggers",
+    "icon": "brand:mqtt",
+    "kind": "trigger.mqtt"
+  },
+  {
+    "category": "Triggers",
+    "icon": "rss",
+    "kind": "trigger.rss"
+  },
+  {
+    "category": "Triggers",
+    "icon": "circle-play",
+    "kind": "trigger.start"
+  },
+  {
+    "category": "Triggers",
+    "icon": "log-in",
+    "kind": "trigger.subflow"
+  },
+  {
+    "category": "Triggers",
+    "icon": "webhook",
+    "kind": "trigger.webhook"
+  }
+]

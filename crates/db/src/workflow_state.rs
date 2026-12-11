@@ -1,0 +1,129 @@
+use sqlx::{Postgres, Transaction};
+
+use crate::{PgPool, Result, Uuid, queue::Claim};
+
+pub const NODE_KEY_LIMIT: i64 = 10_000;
+pub const TENANT_KEY_LIMIT: i64 = 100_000;
+
+pub struct DedupScope<'a> {
+    pub tenant: Uuid,
+    pub flow: Uuid,
+    pub claim: Claim,
+    pub node: &'a str,
+    pub generation: i32,
+}
+
+pub enum DedupClaim {
+    Accepted(Vec<i32>),
+    NodeQuota,
+    TenantQuota,
+    LostClaim,
+}
+
+/// Claim first occurrences, returning their zero-based input positions. The
+/// caller commits the node's output in this same transaction.
+pub async fn claim_keys(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: DedupScope<'_>,
+    ttl_seconds: i32,
+    keys: &[String],
+) -> Result<DedupClaim> {
+    // The tenant lock serializes quota accounting across its node scopes. Lock
+    // the flow before the run, matching the order used by flow deletion.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('rustmation.workflow_dedup:' || $1::uuid::text, 0))")
+        .bind(scope.tenant)
+        .execute(&mut **tx)
+        .await?;
+    let flow: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM flows WHERE tenant_id = $1 AND id = $2 FOR KEY SHARE")
+            .bind(scope.tenant)
+            .bind(scope.flow)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if flow.is_none() {
+        return Ok(DedupClaim::LostClaim);
+    }
+    let manual: Option<bool> = sqlx::query_scalar(
+        "SELECT mode = 'manual' FROM runs WHERE tenant_id = $1 AND flow_id = $2
+            AND id = $3 AND attempts = $4 AND status = 'running' AND NOT cancel_requested
+         FOR NO KEY UPDATE",
+    )
+    .bind(scope.tenant)
+    .bind(scope.flow)
+    .bind(scope.claim.id)
+    .bind(scope.claim.attempt)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(manual) = manual else {
+        return Ok(DedupClaim::LostClaim);
+    };
+
+    sqlx::query("DELETE FROM workflow_dedup_keys WHERE tenant_id = $1 AND expires_at <= statement_timestamp()")
+        .bind(scope.tenant)
+        .execute(&mut **tx)
+        .await?;
+    let (positions, node_full, tenant_full): (Vec<i32>, bool, bool) = sqlx::query_as(
+        "WITH candidates AS (
+             SELECT sha256(convert_to(key, 'UTF8')) AS digest, (min(ordinal) - 1)::int AS position
+             FROM unnest($6::text[]) WITH ORDINALITY AS input(key, ordinal)
+             GROUP BY digest
+         ), fresh AS MATERIALIZED (
+             SELECT c.* FROM candidates c WHERE NOT EXISTS (
+                 SELECT 1 FROM workflow_dedup_keys k WHERE k.tenant_id = $1
+                     AND k.flow_id = $2 AND k.node_id = $3 AND k.manual = $4
+                     AND k.generation = $5 AND k.digest = c.digest
+             )
+         ), budget AS (
+             SELECT CASE WHEN count(*) = 0 THEN false ELSE count(*) + (
+                 SELECT count(*) FROM workflow_dedup_keys WHERE tenant_id = $1 AND flow_id = $2
+                     AND node_id = $3 AND manual = $4 AND generation = $5
+             ) > $8 END AS node_full,
+             CASE WHEN count(*) = 0 THEN false ELSE count(*) + (
+                 SELECT count(*) FROM workflow_dedup_keys WHERE tenant_id = $1
+             ) > $9 END AS tenant_full
+             FROM fresh
+         ), written AS (
+             INSERT INTO workflow_dedup_keys (tenant_id, flow_id, node_id, manual, generation, digest, expires_at)
+             SELECT $1, $2, $3, $4, $5, f.digest, statement_timestamp() + make_interval(secs => $7)
+             FROM fresh f CROSS JOIN budget b WHERE NOT b.node_full AND NOT b.tenant_full
+             RETURNING digest
+         )
+         SELECT ARRAY(SELECT f.position FROM fresh f JOIN written w USING (digest) ORDER BY f.position),
+                node_full, tenant_full FROM budget",
+    )
+    .bind(scope.tenant)
+    .bind(scope.flow)
+    .bind(scope.node)
+    .bind(manual)
+    .bind(scope.generation)
+    .bind(keys)
+    .bind(f64::from(ttl_seconds))
+    .bind(NODE_KEY_LIMIT)
+    .bind(TENANT_KEY_LIMIT)
+    .fetch_one(&mut **tx)
+    .await?;
+    if node_full {
+        Ok(DedupClaim::NodeQuota)
+    } else if tenant_full {
+        Ok(DedupClaim::TenantQuota)
+    } else {
+        Ok(DedupClaim::Accepted(positions))
+    }
+}
+
+pub async fn prune_expired(pool: &PgPool, limit: i64) -> Result<u64> {
+    Ok(sqlx::query(
+        "WITH expired AS MATERIALIZED (
+             SELECT tenant_id, flow_id, node_id, manual, generation, digest
+             FROM workflow_dedup_keys WHERE expires_at <= statement_timestamp()
+             ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM workflow_dedup_keys k USING expired e
+         WHERE (k.tenant_id, k.flow_id, k.node_id, k.manual, k.generation, k.digest)
+             = (e.tenant_id, e.flow_id, e.node_id, e.manual, e.generation, e.digest)",
+    )
+    .bind(limit)
+    .execute(pool)
+    .await?
+    .rows_affected())
+}

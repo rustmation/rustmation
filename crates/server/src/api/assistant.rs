@@ -1,0 +1,554 @@
+use std::time::Duration;
+
+use rustmation_app::{flows, run_trace, runs};
+use rustmation_assistant::{self as plan, Purpose};
+use rustmation_auth::Scope;
+use rustmation_credentials::Address;
+use rustmation_db::{Uuid, assistant as jobs, credentials};
+use rustmation_engine::FlowDefinition;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+use tonic::{Request, Response, Status};
+
+use super::{
+    app_err,
+    convert::{definition_from_pb, definition_to_pb},
+    db_err, parse_id,
+    pb::{self, assistant_service_server::AssistantService},
+};
+use crate::{AppState, auth};
+
+pub struct AssistantApi {
+    state: AppState,
+}
+
+impl AssistantApi {
+    pub fn new(state: AppState) -> Self {
+        Self { state }
+    }
+
+    async fn run_context(
+        &self,
+        tenant: Uuid,
+        flow: Uuid,
+        input: &pb::ChatRequest,
+        include_data: bool,
+        explain: bool,
+    ) -> Result<(Option<Value>, Vec<pb::AssistantTraceNode>), Status> {
+        if input.run_id.is_empty() {
+            return Ok((None, Vec::new()));
+        }
+        let run = parse_id(&input.run_id)?;
+        let Some((run, nodes)) = runs::state(&self.state.pool, tenant, run)
+            .await
+            .map_err(app_err)?
+            .filter(|(run, _)| run.flow_id == flow)
+        else {
+            return Err(Status::not_found("execution not found for this flow"));
+        };
+        let focus = if input.node_id.is_empty() {
+            nodes
+                .iter()
+                .find(|node| node.status == rustmation_db::RunStatus::Failed)
+                .map(|node| node.node_id.as_str())
+        } else {
+            Some(input.node_id.as_str())
+        };
+        let (trace, evidence) = if explain {
+            let page = run_trace::list(&self.state.pool, tenant, run.id, "", 4, focus)
+                .await
+                .map_err(app_err)?;
+            trace_context(page)
+        } else {
+            (Value::Null, Vec::new())
+        };
+        let sample = if let Some(node) = focus.filter(|_| include_data) {
+            let page = runs::node_data(
+                &self.state.pool,
+                &self.state.registry,
+                tenant,
+                runs::Page {
+                    run: run.id,
+                    node,
+                    side: runs::Side::Input,
+                    source: "",
+                    port: "",
+                    offset: 0,
+                    limit: 1,
+                    max_item_bytes: Some(2048),
+                },
+            )
+            .await
+            .map_err(app_err)?;
+            page.items
+        } else {
+            Value::Null
+        };
+        let node_statuses: Vec<_> = nodes
+            .iter()
+            .take(100)
+            .map(|node| {
+                json!({
+                    "id": node.node_id,
+                    "status": node.status.as_str(),
+                    "error": node.error.as_deref().map(|message| clip(message, 512)),
+                })
+            })
+            .collect();
+        Ok((
+            Some(json!({
+                "status": run.status.as_str(), "error": run.error.as_deref().map(|message| clip(message, 512)),
+                "nodes": node_statuses, "focus": focus, "input_sample": sample, "trace": trace,
+            })),
+            evidence,
+        ))
+    }
+}
+
+fn trace_context(mut page: run_trace::Page) -> (Value, Vec<pb::AssistantTraceNode>) {
+    let mut evidence = Vec::<pb::AssistantTraceNode>::new();
+    let mut include = |id: &str, name: &str| {
+        if !evidence.iter().any(|entry| entry.node_id == id) {
+            evidence.push(pb::AssistantTraceNode {
+                node_id: id.into(),
+                name: name.into(),
+            });
+        }
+    };
+    for rank in page.slowest.iter().chain(&page.slowest_delays) {
+        include(&rank.node_id, &rank.name);
+    }
+    for node in &mut page.nodes {
+        if node.elapsed.is_some() || !node.segments.is_empty() {
+            include(&node.node_id, &node.name);
+        }
+        node.segments_truncated |= node.segments.len() > 4;
+        node.segments.truncate(4);
+        node.output_items = None;
+    }
+    (
+        json!({
+            "queue": page.queue, "elapsed_ms": page.elapsed_ms, "active": page.active,
+            "detailed": page.detailed, "incomplete": page.incomplete, "truncated": page.truncated,
+            "nodes": page.nodes, "more_nodes": page.next_cursor.is_some() || page.previous_cursor.is_some(),
+            "slowest_work": page.slowest, "longest_delays": page.slowest_delays,
+        }),
+        evidence,
+    )
+}
+
+fn clip(text: &str, chars: usize) -> String {
+    text.chars().take(chars).collect()
+}
+
+fn settings(row: jobs::Settings) -> pb::AssistantSettings {
+    pb::AssistantSettings {
+        credential_id: row
+            .credential_id
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
+        model: row.model,
+        include_run_data: row.include_run_data,
+    }
+}
+
+fn snapshot_hash(name: &str, draft: &FlowDefinition) -> sha2::digest::Output<Sha256> {
+    Sha256::digest(serde_json::to_vec(&(name, draft)).expect("flow serializes"))
+}
+
+fn proposed_draft(
+    registry: &rustmation_nodes::Registry,
+    mut base: pb::Flow,
+    draft: &FlowDefinition,
+    operations: Vec<flows::Patch>,
+) -> Result<Option<pb::Flow>, plan::Error> {
+    let (name, graph) = plan::proposal(registry, &base.name, draft, operations)?;
+    if name == base.name && graph == *draft {
+        return Ok(None);
+    }
+    let (nodes, edges) = definition_to_pb(graph);
+    base.name = name;
+    base.nodes = nodes;
+    base.edges = edges;
+    Ok(Some(base))
+}
+
+fn decode(row: jobs::Status) -> Result<plan::Result, Status> {
+    let result = row
+        .result
+        .ok_or_else(|| Status::failed_precondition("proposal is unavailable"))?;
+    serde_json::from_value(result.0)
+        .map_err(|_| Status::internal("could not load assistant result"))
+}
+
+#[tonic::async_trait]
+impl AssistantService for AssistantApi {
+    async fn get_assistant_settings(
+        &self,
+        request: Request<pb::GetAssistantSettingsRequest>,
+    ) -> Result<Response<pb::GetAssistantSettingsResponse>, Status> {
+        auth::session_user(&request)?;
+        let tenant = auth::tenant(&request)?;
+        let row = jobs::settings(&self.state.pool, tenant)
+            .await
+            .map_err(db_err)?;
+        Ok(Response::new(pb::GetAssistantSettingsResponse {
+            settings: Some(settings(row)),
+        }))
+    }
+
+    async fn save_assistant_settings(
+        &self,
+        request: Request<pb::SaveAssistantSettingsRequest>,
+    ) -> Result<Response<pb::SaveAssistantSettingsResponse>, Status> {
+        auth::session_user(&request)?;
+        let tenant = auth::tenant(&request)?;
+        let input = request
+            .into_inner()
+            .settings
+            .ok_or_else(|| Status::invalid_argument("settings are required"))?;
+        let credential_id = if input.credential_id.is_empty() {
+            None
+        } else {
+            let credential = parse_id(&input.credential_id)?;
+            let kind = credentials::get(&self.state.pool, Address { tenant, credential })
+                .await
+                .map_err(db_err)?
+                .ok_or_else(|| Status::not_found("AI credential not found"))?
+                .kind;
+            if !rustmation_ai::CHAT_CREDENTIALS.contains(&kind.as_str()) {
+                return Err(Status::invalid_argument("select an AI provider credential"));
+            }
+            Some(credential)
+        };
+        let model = input.model.trim().to_owned();
+        if model.len() > 200 {
+            return Err(Status::invalid_argument("model name exceeds 200 bytes"));
+        }
+        let row = jobs::Settings {
+            credential_id,
+            model,
+            include_run_data: input.include_run_data,
+        };
+        jobs::save_settings(&self.state.pool, tenant, &row)
+            .await
+            .map_err(db_err)?;
+        Ok(Response::new(pb::SaveAssistantSettingsResponse {
+            settings: Some(settings(row)),
+        }))
+    }
+
+    type ChatStream = ReceiverStream<Result<pb::ChatResponse, Status>>;
+
+    async fn chat(
+        &self,
+        request: Request<pb::ChatRequest>,
+    ) -> Result<Response<Self::ChatStream>, Status> {
+        let user = auth::session_user(&request)?;
+        let tenant = auth::tenant(&request)?;
+        if !request.get_ref().run_id.is_empty()
+            && !auth::principal(&request)?.allows(Scope::RunsRead)
+        {
+            return Err(Status::permission_denied(
+                "execution inspection is not permitted",
+            ));
+        }
+        let input = request.into_inner();
+        let base = input
+            .draft
+            .as_ref()
+            .ok_or_else(|| Status::invalid_argument("draft is required"))?;
+        let flow = parse_id(&base.id)?;
+        let draft = definition_from_pb(base)?;
+        let purpose = match pb::AssistantPurpose::try_from(input.purpose) {
+            Ok(pb::AssistantPurpose::Edit) => Purpose::Edit,
+            Ok(pb::AssistantPurpose::Explain) => Purpose::Explain,
+            Ok(pb::AssistantPurpose::Expression) => Purpose::Expression,
+            Ok(pb::AssistantPurpose::Configure) => Purpose::Configure,
+            _ => return Err(Status::invalid_argument("select an assistant purpose")),
+        };
+        let allow_patch = matches!(purpose, Purpose::Edit | Purpose::Configure);
+        let pool = &self.state.pool;
+        // Verify the flow before fetching a documentation URL or queuing model work.
+        flows::get(pool, tenant, flow).await.map_err(app_err)?;
+        let settings = jobs::settings(pool, tenant).await.map_err(db_err)?;
+        let credential = settings
+            .credential_id
+            .ok_or_else(|| Status::failed_precondition("configure an assistant credential"))?;
+        if self.state.credential_key.is_none() {
+            return Err(Status::failed_precondition(
+                "encrypted credentials are unavailable",
+            ));
+        }
+        let explain = matches!(purpose, Purpose::Explain);
+        let (run, trace_evidence) = self
+            .run_context(tenant, flow, &input, settings.include_run_data, explain)
+            .await?;
+        let docs = if matches!(purpose, Purpose::Configure)
+            && !input.documentation_url.trim().is_empty()
+        {
+            Some(
+                plan::fetch_documentation(input.documentation_url.trim())
+                    .await
+                    .map_err(|error| Status::invalid_argument(error.to_string()))?,
+            )
+        } else {
+            None
+        };
+        let history = input
+            .history
+            .iter()
+            .rev()
+            .take(6)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .filter(|turn| matches!(turn.role.as_str(), "user" | "assistant"))
+            .map(|turn| json!({"role": turn.role, "text": clip(&turn.text, 2048)}))
+            .collect();
+        let draft_hash = snapshot_hash(&base.name, &draft);
+        let registry = self.state.tenant_nodes(tenant, None).await?;
+        let prompt = plan::prompt(
+            &registry,
+            &plan::Request {
+                purpose,
+                prompt: input.prompt,
+                name: base.name.clone(),
+                draft: if explain && run.is_some() {
+                    FlowDefinition::default()
+                } else {
+                    draft.clone()
+                },
+                run,
+                documentation: docs,
+                history,
+            },
+        )
+        .map_err(|error| Status::invalid_argument(error.to_string()))?;
+        let job = jobs::submit(
+            pool,
+            jobs::Submit {
+                tenant,
+                user,
+                flow,
+                credential,
+                model: &settings.model,
+                draft_hash: draft_hash.as_slice(),
+                prompt: &prompt,
+                allow_patch,
+            },
+        )
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| Status::resource_exhausted("too many pending assistant requests"))?;
+        let pool = pool.clone();
+        let base = base.clone();
+        let (sender, receiver) = mpsc::channel(4);
+        tokio::spawn(async move {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(85);
+            let mut last = String::new();
+            loop {
+                let result = match jobs::status(&pool, tenant, user, job).await {
+                    Ok(Some(row)) => {
+                        if row.status == last {
+                            None
+                        } else {
+                            last.clone_from(&row.status);
+                            Some(event(
+                                &registry,
+                                job,
+                                row,
+                                &base,
+                                &draft,
+                                allow_patch,
+                                &trace_evidence,
+                            ))
+                        }
+                    }
+                    Ok(None) => Some(Err(Status::not_found("assistant request no longer exists"))),
+                    Err(error) => Some(Err(db_err(error))),
+                };
+                if let Some(result) = result {
+                    let done = result.as_ref().map_or(true, |r| {
+                        matches!(r.status.as_str(), "succeeded" | "failed")
+                    });
+                    if sender.send(result).await.is_err() || done {
+                        return;
+                    }
+                }
+                tokio::select! {
+                    _ = sender.closed() => return,
+                    _ = tokio::time::sleep_until(deadline) => {
+                        let _ = sender.send(Err(Status::deadline_exceeded("assistant request timed out"))).await;
+                        return;
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(300)) => {}
+                }
+            }
+        });
+        Ok(Response::new(ReceiverStream::new(receiver)))
+    }
+
+    async fn apply_proposal(
+        &self,
+        request: Request<pb::ApplyProposalRequest>,
+    ) -> Result<Response<pb::ApplyProposalResponse>, Status> {
+        let user = auth::session_user(&request)?;
+        let tenant = auth::tenant(&request)?;
+        let input = request.into_inner();
+        let job = parse_id(&input.job_id)?;
+        let base = input
+            .draft
+            .ok_or_else(|| Status::invalid_argument("draft is required"))?;
+        let draft = definition_from_pb(&base)?;
+        let row = jobs::status(&self.state.pool, tenant, user, job)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| Status::not_found("assistant proposal not found"))?;
+        if row.flow_id != parse_id(&base.id)? {
+            return Err(Status::not_found(
+                "assistant proposal not found for this flow",
+            ));
+        }
+        if row.draft_hash != snapshot_hash(&base.name, &draft).as_slice() {
+            return Err(Status::failed_precondition(
+                "the draft changed; request a fresh proposal",
+            ));
+        }
+        let result = decode(row)?;
+        if result.reply.operations.is_empty() {
+            return Err(Status::failed_precondition(
+                "assistant response did not propose a change",
+            ));
+        }
+        let registry = self.state.tenant_nodes(tenant, None).await?;
+        let draft = proposed_draft(&registry, base, &draft, result.reply.operations)
+            .map_err(|error| Status::invalid_argument(error.to_string()))?
+            .ok_or_else(|| Status::failed_precondition("the proposal does not change the draft"))?;
+        Ok(Response::new(pb::ApplyProposalResponse {
+            draft: Some(draft),
+        }))
+    }
+}
+
+fn event(
+    registry: &rustmation_nodes::Registry,
+    id: Uuid,
+    row: jobs::Status,
+    base: &pb::Flow,
+    draft: &FlowDefinition,
+    allow_patch: bool,
+    trace_evidence: &[pb::AssistantTraceNode],
+) -> Result<pb::ChatResponse, Status> {
+    let mut response = pb::ChatResponse {
+        job_id: id.to_string(),
+        status: row.status.clone(),
+        message: row.error.clone().unwrap_or_default(),
+        ..Default::default()
+    };
+    if row.status == "succeeded" {
+        let result = decode(row)?;
+        response.trace_nodes = trace_evidence
+            .iter()
+            .filter(|node| result.reply.trace_node_ids.contains(&node.node_id))
+            .cloned()
+            .collect();
+        response.expression = result
+            .reply
+            .expression
+            .filter(|expression| expression.len() <= 16_384)
+            .unwrap_or_default();
+        if !allow_patch {
+            response.message = result.reply.answer;
+        } else if result.reply.operations.is_empty() {
+            response.message = "No draft changes were proposed. The canvas is unchanged.".into();
+            if let Some(question) = result.reply.question.filter(|text| !text.trim().is_empty()) {
+                response.message.push_str("\n\n");
+                response.message.push_str(&clip(question.trim(), 2048));
+            }
+        } else {
+            match proposed_draft(registry, base.clone(), draft, result.reply.operations) {
+                Ok(Some(draft)) => {
+                    response.message =
+                        "A proposal is ready. Review it and select Apply to draft to update the canvas."
+                            .into();
+                    response.proposal = Some(draft);
+                }
+                Ok(None) => {
+                    response.message =
+                        "The proposal makes no changes. The canvas is unchanged.".into();
+                }
+                Err(error) => {
+                    response.status = "failed".into();
+                    response.message = format!(
+                        "The canvas is unchanged. The proposed draft did not validate: {error}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustmation_nodes::{BuiltinOptions, Registry};
+
+    #[test]
+    fn edit_events_report_actual_draft_changes() {
+        let registry = Registry::with_builtins(&BuiltinOptions::default());
+        let (nodes, edges) = definition_to_pb(flows::default_definition());
+        let base = pb::Flow {
+            name: "Original".into(),
+            nodes,
+            edges,
+            ..Default::default()
+        };
+        let draft = definition_from_pb(&base).unwrap();
+        let event_for = |operations, allow_patch| {
+            let row = jobs::Status {
+                status: "succeeded".into(),
+                flow_id: Uuid::nil(),
+                draft_hash: vec![],
+                result: Some(sqlx::types::Json(json!({
+                    "reply": {
+                        "answer": "I added a node to the canvas.",
+                        "operations": operations,
+                    },
+                    "usage": rustmation_ai::Usage::default(),
+                }))),
+                error: None,
+            };
+            event(&registry, Uuid::nil(), row, &base, &draft, allow_patch, &[]).unwrap()
+        };
+
+        for (operations, status) in [
+            (json!([]), "succeeded"),
+            (json!([{"op": "rename", "name": "Original"}]), "succeeded"),
+            (
+                json!([{"op": "add_node", "type": "unknown", "after": "start"}]),
+                "failed",
+            ),
+        ] {
+            let response = event_for(operations, true);
+            assert_eq!(response.status, status);
+            assert!(response.proposal.is_none());
+            assert!(response.message.contains("The canvas is unchanged."));
+            assert!(!response.message.contains("I added"));
+        }
+
+        let operation =
+            json!([{"op": "add_node", "type": "core.noop", "id": "next", "after": "start"}]);
+        let response = event_for(operation.clone(), true);
+        assert!(response.message.contains("Apply to draft"));
+        let preview = response.proposal.unwrap();
+        assert!(preview.nodes.iter().any(|node| node.id == "next"));
+        assert!(preview.edges.iter().any(|edge| edge.to == "next"));
+        assert!(!base.nodes.iter().any(|node| node.id == "next"));
+
+        assert!(event_for(operation, false).proposal.is_none());
+    }
+}

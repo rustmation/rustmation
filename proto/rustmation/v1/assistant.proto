@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package rustmation.v1;
+
+import "rustmation/v1/flow.proto";
+
+service AssistantService {
+  rpc GetAssistantSettings(GetAssistantSettingsRequest) returns (GetAssistantSettingsResponse);
+  rpc SaveAssistantSettings(SaveAssistantSettingsRequest) returns (SaveAssistantSettingsResponse);
+  rpc Chat(ChatRequest) returns (stream ChatResponse);
+  rpc ApplyProposal(ApplyProposalRequest) returns (ApplyProposalResponse);
+}
+
+message AssistantSettings {
+  string credential_id = 1;
+  string model = 2;
+  bool include_run_data = 3;
+}
+
+message GetAssistantSettingsRequest {}
+
+message GetAssistantSettingsResponse {
+  AssistantSettings settings = 1;
+}
+
+message SaveAssistantSettingsRequest {
+  AssistantSettings settings = 1;
+}
+
+message SaveAssistantSettingsResponse {
+  AssistantSettings settings = 1;
+}
+
+enum AssistantPurpose {
+  ASSISTANT_PURPOSE_UNSPECIFIED = 0;
+  ASSISTANT_PURPOSE_EDIT = 1;
+  ASSISTANT_PURPOSE_EXPLAIN = 2;
+  ASSISTANT_PURPOSE_EXPRESSION = 3;
+  ASSISTANT_PURPOSE_CONFIGURE = 4;
+}
+
+message AssistantTurn {
+  string role = 1;
+  string text = 2;
+}
+
+message ChatRequest {
+  Flow draft = 1;
+  string prompt = 2;
+  AssistantPurpose purpose = 3;
+  string run_id = 4;
+  string node_id = 5;
+  string documentation_url = 6;
+  repeated AssistantTurn history = 7;
+}
+
+message ChatResponse {
+  string job_id = 1;
+  string status = 2;
+  string message = 3;
+  string expression = 4;
+  // Preview only. ApplyProposal revalidates the draft independently.
+  Flow proposal = 5;
+  repeated AssistantTraceNode trace_nodes = 6;
+}
+
+message AssistantTraceNode {
+  string node_id = 1;
+  string name = 2;
+}
+
+message ApplyProposalRequest {
+  string job_id = 1;
+  Flow draft = 2;
+}
+
+message ApplyProposalResponse {
+  Flow draft = 1;
+}

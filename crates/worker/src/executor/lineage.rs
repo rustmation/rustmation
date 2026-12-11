@@ -1,0 +1,136 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use rustmation_engine::Edge;
+use rustmation_expr::{ItemLineage, ItemOrigin};
+use rustmation_nodes::{PortItems, PortParents};
+
+use super::Execution;
+
+pub(super) type InputLineage = BTreeMap<String, Vec<ItemLineage>>;
+
+impl Execution<'_> {
+    pub(super) async fn input_lineage(
+        &self,
+        edges: &[&Edge],
+    ) -> rustmation_db::Result<InputLineage> {
+        if self.linked_sources.is_empty() {
+            return Ok(InputLineage::new());
+        }
+        let mut inputs = InputLineage::new();
+        let ports =
+            rustmation_db::lineage::input_ports(self.pool, self.tenant, self.claim.id, edges)
+                .await?;
+        for port in ports {
+            let mut rows = port.lineage.map(|value| value.0).unwrap_or_default();
+            rows.resize_with(
+                usize::try_from(port.item_count).unwrap_or_default(),
+                ItemLineage::new,
+            );
+            if self.linked_sources.contains(&port.node) {
+                for (index, row) in rows.iter_mut().enumerate() {
+                    row.insert(
+                        port.node.clone(),
+                        Some(ItemOrigin(port.port.clone(), index)),
+                    );
+                }
+            }
+            inputs.entry(port.target).or_default().extend(rows);
+        }
+        Ok(inputs)
+    }
+}
+
+pub(super) fn referenced_ports<'a>(
+    rows: &'a [ItemLineage],
+    references: &BTreeSet<String>,
+) -> BTreeSet<(&'a str, &'a str)> {
+    if references.is_empty() {
+        return BTreeSet::new();
+    }
+    rows.iter()
+        .flatten()
+        .filter_map(|(node, origin)| {
+            let origin = origin.as_ref()?;
+            references
+                .contains(node)
+                .then_some((node.as_str(), origin.0.as_str()))
+        })
+        .collect()
+}
+
+pub(super) fn serialize(
+    inputs: &InputLineage,
+    input_ports: &[String],
+    outputs: &PortItems,
+    parents: PortParents,
+    max_bytes: usize,
+) -> anyhow::Result<BTreeMap<String, String>> {
+    if parents.is_empty() || inputs.values().flatten().all(ItemLineage::is_empty) {
+        return Ok(BTreeMap::new());
+    }
+    let origin = |(port, index): (usize, usize)| {
+        input_ports
+            .get(port)
+            .and_then(|port| inputs.get(port))
+            .and_then(|rows| rows.get(index))
+    };
+    let mut encoded = BTreeMap::new();
+    let mut used = 0;
+    let empty = ItemLineage::new();
+    for (port, parents) in parents {
+        let Some(items) = outputs.get(&port) else {
+            continue;
+        };
+        let mut json = Vec::new();
+        json.push(b'[');
+        let mut nonempty = false;
+        // The worker can append error items after a node's successful rows.
+        // Those items don't have a mapping; never shift the original ordinals.
+        for index in 0..items.len() {
+            if index != 0 {
+                json.push(b',');
+            }
+            let (first, second) = parents.get(index).map_or((None, None), |(first, second)| {
+                (origin(*first), second.and_then(origin))
+            });
+            let merged;
+            let row = match (
+                first.filter(|row| !row.is_empty()),
+                second.filter(|row| !row.is_empty()),
+            ) {
+                (Some(first), Some(second)) => {
+                    merged = join(first, second);
+                    &merged
+                }
+                (Some(row), None) | (None, Some(row)) => row,
+                (None, None) => &empty,
+            };
+            nonempty |= !row.is_empty();
+            serde_json::to_writer(&mut json, row)?;
+            anyhow::ensure!(
+                used + json.len() < max_bytes,
+                "item ancestry exceeds the node output limit"
+            );
+        }
+        if nonempty {
+            json.push(b']');
+            used += json.len();
+            encoded.insert(port, String::from_utf8(json)?);
+        }
+    }
+    Ok(encoded)
+}
+
+fn join(first: &ItemLineage, second: &ItemLineage) -> ItemLineage {
+    let mut row = first.clone();
+    for (node, item) in second {
+        row.entry(node.clone())
+            .and_modify(|stored| {
+                if stored != item {
+                    *stored = None;
+                }
+            })
+            .or_insert_with(|| item.clone());
+    }
+    row
+}

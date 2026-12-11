@@ -1,0 +1,49 @@
+= Error handling and retries
+
+Open the *Settings* tab on a node to configure what happens when it fails.
+
+Stop the run:: Ends the execution with a failed status. This is the default.
+Continue on the main output:: Passes failing items through unchanged. Successful items still use the node's normal outputs.
+Send failures to the error output:: Adds an *Error* output. It receives `{error, item}` for each failing item; successful items stay on the normal outputs.
+
+The execution shows a node with handled failures as *succeeded with errors* and counts the failures.
+HTTP Request, Edit Fields, If, Filter, Switch, and per-item Shell Execute report item failures separately. When an error applies to the whole node, its handling applies to all of the input items.
+
+== Continue after an empty result
+
+When a node produces no items, connected steps normally skip execution unless
+they receive items from another input. Turn on *Emit an item on empty success*
+in the node's *Settings* tab to send one empty JSON object (`{}`) on `main`
+when the node executes successfully and all its outputs are empty.
+
+On a node with only named outputs, such as Switch, connect the downstream
+step to the `main` output that appears when the setting is enabled. If any
+usual output has items, the setting adds nothing. The synthetic item has no
+linked-item ancestry. The setting does not apply to failures, skipped or
+disabled nodes, or pinned output.
+
+== Retries and timeouts
+
+Enable *Retry on failure* to set a maximum of 1–10 attempts, including the first execution. Use fixed delays or exponential backoff capped by *Maximum delay*.
+Delays up to five seconds wait on the current worker. Longer delays suspend the run and free the worker slot.
+Retries repeat the node, including external calls it made before failing. Use idempotent operations or an idempotency key when repeated calls could create duplicate records or messages.
+
+A node timeout bounds each attempt. A run timeout, configured in *Flow settings*, starts when a worker first claims the execution and includes time spent waiting or in backoff.
+If the run has less time left than the node timeout, the worker uses the remaining run time.
+
+== Error flows
+
+. Create, publish, and activate a separate flow with an *Error Trigger*.
+. In the original flow's *Flow settings*, select that flow under *Error flow* and save.
+
+On terminal failure, the Error Trigger receives the source execution as `{run, flow, failedNode, error, url}`. `failedNode` can be `null` when the failure occurred outside a node.
+The error flow runs in the same tenant. Failures of error-triggered executions do not start another error flow.
+
+== Retry a failed execution
+
+In *Executions*, choose *Retry execution* on a failed run.
+
+* *Retry from start* reuses the original input and executes the entire graph.
+* *Retry from failed node* copies completed node states and outputs into the new run so completed nodes do not run again. If the original run discarded its node data, start from the beginning instead.
+
+The original definition is used by default. To use the current saved definition, select the option in the retry dialog. If the graph has changed, choose *Retry from start*.

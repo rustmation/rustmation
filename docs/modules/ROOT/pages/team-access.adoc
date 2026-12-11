@@ -1,0 +1,135 @@
+= Teams and sign-in
+
+A user can belong to more than one tenant. Use the tenant selector in the header
+to change the active tenant. On narrow screens, choose *Switch tenant* in the
+account menu instead. Open *Admin settings* from the account menu and select
+*Team* in the sidebar. Tenant owners and administrators can invite members.
+Copy the invitation link and share it with the intended recipient. It expires
+after seven days.
+
+[cols="1,3",options="header"]
+|===
+| Role | Access
+| Viewer | Read flow definitions without pinned items.
+| Operator | Run saved flows and inspect execution data.
+| Editor | Edit flows, run drafts, and use existing credentials.
+| Admin | Manage credentials, members, plugins, and the audit log.
+| Owner | Manage administrators and tenant sign-in policy.
+|===
+
+The *Admin settings* sidebar separates settings for the current tenant from
+settings for the whole installation. Tenant administrators and owners see
+*Team*, *Plugins*, *Environment variables*, and *Git sync*. Installation
+administrators see *System overview*, *Workers*, *Tenants*, *Deployment environment*, and *Platform appearance*
+independently of their role in the active tenant.
+
+Open *Admin settings → Installation → Tenants* to list every tenant in the installation.
+The list shows your membership role, marks the active tenant, and lets you switch directly
+to another tenant when your membership and sign-in method allow it.
+Installation administrators can enter a name and a unique slug under *Create a tenant*.
+Creating a tenant makes the creator its owner and switches the session to that tenant.
+
+The browser uses secure cookies and a CSRF header. Use HTTPS for deployed
+instances; browsers also allow secure cookies on loopback development addresses.
+CLI users can still use `AuthService.Login` to obtain a bearer session.
+
+== Appearance
+
+Open the account menu and choose *Appearance*. Choose *System* to follow your device,
+or select *Light* or *Dark* to keep that mode. Choose a separate color scheme for each
+mode. For example, you can pair Modern Pulse Light with Catppuccin Mocha. Preferences
+apply immediately and are saved in the current browser.
+
+Choose *Platform default* for either mode to use the installation's preset for that mode.
+*Reset to defaults* restores System mode and follows both platform defaults again.
+
+Installation administrators can change the presets under *Admin settings* → *Platform appearance*.
+The installation starts with Rustmation's original Default schemes. Changes apply across
+all tenants and are picked up when users next load the app, including the sign-in and
+invitation pages. Explicit browser choices still take precedence for their mode.
+
+Under *Instance logo* on the same page, choose a PNG, JPEG, or WebP file up to
+20 MiB. The *Resize logo* dialog suggests a size within 1024 × 1024 pixels.
+Adjust the longest side if needed, select *Use this size*, then select *Save logo*.
+The saved image is limited to 512 KiB.
+The logo appears in the header, on sign-in, and on invitation pages across all tenants.
+Select *Reset to default logo* to restore the built-in Rustmation artwork.
+Other open tabs pick up the change the next time they load the app.
+
+== OpenID Connect
+
+Register `/auth/oidc/callback` on `RUSTMATION_PUBLIC_BASE_URL` as a redirect URI.
+Set the following environment variables on each server replica:
+
+[cols="2,3",options="header"]
+|===
+| Variable | Value
+| `RUSTMATION_OIDC_ISSUER` | Provider issuer URL.
+| `RUSTMATION_OIDC_CLIENT_ID` | Registered OIDC client.
+| `RUSTMATION_OIDC_CLIENT_SECRET` | Client secret for a confidential client. Inject through your deployment's secret store.
+| `RUSTMATION_OIDC_TENANT` | Tenant slug. Defaults to `default`.
+| `RUSTMATION_OIDC_LABEL` | Text for the login button.
+| `RUSTMATION_OIDC_SCOPES` | Space-separated extra scopes. Defaults to `profile email`.
+| `RUSTMATION_OIDC_GROUP_CLAIM` | Array claim to read from the ID token. Defaults to `groups`.
+| `RUSTMATION_OIDC_GROUP_ROLES` | JSON mapping, for example `{"workflow-editors":"editor"}`.
+|===
+
+Rustmation provisions users by issuer and subject, with a verified email. An
+existing password account with the same email is not linked automatically. With
+no configured group rules, new users start as viewers. With group rules, at
+least one group must match; the highest matching role is used at sign-in.
+Provision an SSO user and promote that account to owner before using it to
+disable password sign-in under *Admin settings* → *Team*.
+
+== MCP authorization
+
+With `RUSTMATION_PUBLIC_BASE_URL` configured, OAuth-capable MCP clients can use
+the `/mcp` endpoint URL to discover the authorization server. The flow supports
+dynamic registration for public clients, exact HTTPS or loopback redirect URIs,
+and S256 PKCE. The consent screen shows the active tenant and scopes requested by
+the client. OAuth access tokens expire after one hour and can be revoked in
+*API tokens* in the account menu. Clients can reauthorize when the token expires.
+Manually issued API tokens remain available.
+
+== Publish workflows as MCP tools
+
+Open *Admin settings* → *MCP workflow endpoints* and create an endpoint. For
+each tool, choose an enabled flow and its published version, select a *Start*
+trigger, and choose the result node and port. Give the tool a public name,
+description, and a self-contained JSON Schema 2020-12 with an object root.
+For example:
+
+[source,json]
+----
+{
+  "type": "object",
+  "properties": {"keyword": {"type": "string", "maxLength": 40}},
+  "required": ["keyword"],
+  "additionalProperties": false
+}
+----
+
+The Start node receives the validated arguments as one item. The tool runs the
+published flow and returns only the selected port's items, up to 1,000 items
+and 32 KiB. Choose a result port that contains the data you intend to share.
+Saving a flow draft leaves the tool unchanged. Publishing another flow
+version or disabling the flow makes the tool unavailable until the endpoint
+and flow again reference the same enabled published version.
+
+Publish the endpoint, then issue a token and copy the endpoint URL. Use that
+URL as a Streamable HTTP MCP server with `Authorization: Bearer <token>`.
+Each token applies to one endpoint and can call its published tools. It has
+no access to the administration `/mcp` endpoint. Revoke a token to disconnect
+one client or unpublish the endpoint to block new calls from every client.
+
+Calls wait up to 10 seconds for a result. An unfinished call returns its
+`call_id` and status; call `get_call_status` using the original token to get
+its final status and selected items. Results are available for 15 minutes
+from the original call. An endpoint accepts up to 60 calls per minute.
+
+Administrators can also list, inspect, publish and unpublish these endpoints
+using the corresponding workflow endpoint tools on `/mcp` with `admin` scope.
+Issue and revoke endpoint tokens in the Admin UI.
+
+Open *Admin settings* → *Team* and find *Audit log* to view tenant activity
+or export it as JSON.

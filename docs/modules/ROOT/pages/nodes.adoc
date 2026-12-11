@@ -1,0 +1,400 @@
+= Nodes
+
+Nodes exchange lists of *items*; an item is a JSON object.
+A node has named input and output *ports*.
+Most nodes have one input and one output called `main`; If, Switch and Merge have more.
+
+A node runs when at least one connected input received one or more items.
+A node whose inputs all stayed empty is *skipped*, and so are its successors (unless another path reaches them).
+Items arriving on several connections to the same `main` input are concatenated.
+
+Fields with a braces button accept xref:expressions.adoc[expressions], as do field values in Edit Fields and structured conditions.
+
+[cols="1,1,3"]
+|===
+|Node |Ports (in → out) |Behaviour
+
+|Start (`trigger.start`)
+|– → `main`
+|Manual entry point. A flow can also have xref:triggers.adoc[Webhook and Schedule triggers].
+Emits the run input: a JSON array becomes one item per element, an object one item.
+The input comes from the *Run input* dialog in the editor or the API (`StartRun`).
+
+|HTTP Request (`core.http`)
+|`main` → `main`
+|Sends one request per item.
+Configure method, URL, query parameters, headers, body (JSON, form, raw) and a timeout (default 30 s).
+Outputs `{ status, headers, body }`; the body is parsed as JSON when the response is JSON (or when *Response format* is JSON).
+Non-2xx responses fail the node unless *Fail on non-2xx status* is off.
+Responses larger than 10 MiB fail the item.
+Enable *Follow next page links* to collect items from a paginated JSON API.
+
+|If (`core.if`)
+|`main` → `true`, `false`
+|Evaluates the conditions for each item and routes it to `true` or `false`.
+
+|Edit Fields (`core.set`)
+|`main` → `main`
+|Adds or overwrites fields (dot paths such as `user.name` create nested objects).
+Each field has a type: `auto` keeps what the expression produced; `string`, `number`, `boolean` and `json` convert.
+*Keep only edited fields* outputs just the fields you add or change.
+
+|Faker (`core.faker`)
+|`main` → `main`
+|Generates sample records or adds synthetic values to each input. See <<faker>>.
+
+|Lorem Ipsum (`core.loremIpsum`)
+|`main` → `main`
+|Generates placeholder paragraphs as plain text or Markdown. See <<lorem-ipsum>>.
+
+|Filter (`core.filter`)
+|`main` → `main`
+|Keeps the items that match the conditions.
+
+|Merge (`core.merge`)
+|`input1`, `input2`, … → `main`
+|Waits for the connected inputs to resolve; an input that receives nothing counts as empty.
+See <<merge-inputs>> for the available modes.
+
+|Compare Datasets (`core.compareDatasets`)
+|`input1`, `input2` → `leftOnly`, `equal`, `changed`, `rightOnly`
+|Compares two datasets by explicit key pairs. See <<compare-datasets>> for matching rules and output shapes.
+
+|Switch (`core.switch`)
+|`main` → `0`…`n`, `fallback`
+|One output per rule, plus an optional fallback for items no rule matched.
+In *First matching rule* mode an item goes to one output; in *All matching rules* mode to every matching one.
+
+|Wait (`core.wait`)
+|`main` → `main`
+|Pauses the run (seconds to at most 30 days), then passes the items on.
+Waits longer than two seconds free the worker: the run is parked as `waiting` and any worker resumes it when the time has come.
+The whole run pauses, including parallel branches that have not run yet.
+
+|Approval (`core.approval`)
+|`main` → `approved`, `rejected`, `timeout`
+|Parks the run until a named tenant member reviews it or the request expires.
+See <<approval>> for how to assign a reviewer and notify them.
+
+|Shell Execute (`core.shell`)
+|`main` → `main`
+|Runs a command with `sh -c` on the worker, once or once per item.
+Outputs `{ exitCode, stdout, stderr }` (each stream capped at 1 MiB); a non-zero exit code fails the node unless *Continue on non-zero exit code* is set.
+Disabled by default, see xref:security.adoc[].
+
+|Log, No Operation
+|`main` → `main`
+|Utility nodes that pass items through; Log writes the item count to the worker log.
+
+|Split Out (`core.splitOut`)
+|`main` → `main`
+|Expands an array field into separate items, optionally copying the other fields. The output field defaults to the input array field.
+
+|Aggregate (`core.aggregate`)
+|`main` → `main`
+|Collects all input items into an array, under `items` by default.
+
+|Sort (`core.sort`)
+|`main` → `main`
+|Sorts by a dot path, ascending or descending. Ties keep their input order; an empty path sorts whole items.
+
+|Limit (`core.limit`)
+|`main` → `main`
+|Keeps the first or the last N items in their original order.
+
+|Remove Duplicates (`core.deduplicate`)
+|`main` → `main`
+|Keeps the first item with each distinct field value. An empty field compares whole items.
+
+|Date & Time (`core.dateTime`)
+|`main` → `main`
+|Formats, shifts, or extracts parts of a date. An empty input format accepts ISO dates and timestamps. Custom formats use strftime and the time zone is an IANA name.
+
+|Parse JSON, Parse YAML, Parse XML, Parse HTML, Parse CSS
+|`main` → `main`
+|Parse text into a JSON value under `parsed`. See <<parser-nodes>> for output shapes and limits.
+
+|Read CSV, Write CSV
+|`main` → `main`
+|Turn CSV into items or export items as a CSV binary object. See <<csv-nodes>>.
+|===
+
+[#faker]
+== Faker
+
+Connect *Start* to *Faker* and select *Generate records* (the default) to create a
+test dataset. Set *Record count* to 1–10,000. Faker generates that many records
+once, even if several input items arrive. The default fields are `id` (UUID v4),
+`name` (full name), and `email` (at `example.com`). Connect *Write CSV* with those
+three columns to export the records.
+
+Choose *Enrich input* to generate the configured fields on each incoming item
+instead. The node keeps unrelated fields and item order. Generated values overwrite
+their destination; for example, `customer.name` creates a nested field and replaces
+a scalar `customer` with an object. Use 1–32 different field paths with no parent
+and child paths in the same list (such as `customer` and `customer.name`). A batch
+can enrich up to 10,000 items. Either mode fails if its JSON output exceeds 16 MiB.
+
+The generator dropdown groups the available values:
+
+* *People & work:* first, last and full names, usernames, emails, fictional phone
+  numbers, company names, and job titles.
+* *Locations:* street addresses, cities, states, postal codes, countries and
+  country codes, latitudes, and longitudes. Postal codes are five-digit strings.
+* *Commerce:* product names, SKUs, currency codes, and money. Money returns
+  `{ "amountMinor": 1299, "currency": "EUR" }` for a EUR 12.99 example.
+* *Web & IDs:* example domains and HTTPS URLs, documentation IPv4 and IPv6
+  addresses, UUIDs, and hex colors.
+* *Values:* integers, decimals, booleans, and a choice from a JSON array such as
+  `["paid", "pending", "cancelled"]`. Choices keep the original scalar type.
+  Decimals accept inclusive bounds as strings and produce JSON numbers.
+* *Date & time:* dates and UTC timestamps sampled between inclusive bounds.
+* *Text:* placeholder words and sentences. Use <<lorem-ipsum>> for longer text
+  or Markdown.
+
+Enter an optional *Seed* to repeat the generated values with the same configuration,
+input order, and Rustmation version. With a blank seed, a new run produces new
+samples, while re-execution within the same run uses the same seed. Values are
+sampled independently and may repeat. Related fields such as street, city, and
+postal code are not guaranteed to describe one real location.
+
+For agents, MCP's `describe_node_type` with type `core.faker` returns the generator
+catalog and the names, types, and defaults of its options.
+
+[#lorem-ipsum]
+== Lorem Ipsum
+
+Connect *Start* to *Lorem Ipsum* to generate sample text for a workflow. Select
+*Plain text* (the default) or *Markdown*, and choose 1 to 20 paragraphs (default
+1). Both formats separate paragraphs with blank lines. Markdown also adds a
+`# Lorem Ipsum` heading.
+
+The node returns one item per input item containing `text` and `format`
+(`plainText` or `markdown`). It generates the same text for the same settings.
+Use `{{ $json.text }}` in subsequent nodes, for example to write a `.txt` or `.md`
+file with *UTF-8 Text File*. If the combined output exceeds 16 MiB of JSON, the
+node fails.
+
+[#approval]
+== Approval
+
+Put *Approval* before the action that needs a decision. Set the approver's
+tenant member email (Operator or higher), a review prompt, and the timeout in
+seconds (1 second to 30 days, default 1 hour). Expressions in the prompt use
+the first item. The request covers the entire input batch.
+
+Connect the action only to `approved`. The node forwards the original items
+through exactly one outcome port. An explicit rejection goes to `rejected`;
+the approval deadline goes to `timeout`. Cancelling the run closes the request.
+A shorter flow-level deadline still stops the whole run.
+
+Send a link ending in `/approvals?run={{ $run.id }}` from an upstream Discord,
+Slack, SMTP, or notification sub-flow. The approver can also open *Approvals*
+from the navigation. The link still requires signing in to the right tenant
+as the assigned reviewer. If the notification arrives before the run parks,
+refresh the page. Copy only the details needed for the decision into the prompt
+or notification, since the prompt remains visible with the review history.
+
+The worker releases the run while it waits. Decisions are recorded with their
+actor and time and cannot be submitted twice. Approval nodes cannot be pinned
+or disabled, and restarting a failed run from the beginning asks again.
+
+[#merge-inputs]
+== Merge inputs
+
+*Append* joins all items in input-number order, preserving each input's item order.
+*Choose branch* forwards only the selected input's items. It still waits for the other
+connected inputs and returns no items if the selected input is empty or disconnected.
+These two modes default to two inputs and can use up to sixteen. Each named input accepts
+one connection. Reducing the input count or switching to a two-input mode disconnects
+ports that are no longer available. If this removes the selected branch, choose
+another input before saving or running the flow.
+
+*Combine by position* merges item n of Input 1 with item n of Input 2 and stops when the
+shorter input runs out. *Combine by matching field* joins on a field in each input; keep
+only matching items or all items from Input 1. Both combine modes keep two inputs.
+
+In the flow definition, `inputCount` sets the number of inputs for `append` and
+`chooseBranch`. `branch` selects a one-based input number in `chooseBranch` mode, with
+Input 1 as the default. `InspectNodePorts` returns the input and output ports for the
+supplied configuration.
+
+[#compare-datasets]
+== Compare Datasets
+
+Connect the left dataset to *Input 1* and the right dataset to *Input 2*.
+Add one to sixteen key pairs. For each pair, enter the left field path under
+*Name* and the corresponding right field path under *Value*. Dot paths such as
+`package.name` can select nested fields. Keys compare JSON strings, numbers, and
+booleans without converting their types. A row is unmatched if any key field is
+missing or null. A duplicate complete key on either side fails the node.
+
+Enter top-level field names to ignore during row equality checks, one per line.
+This does not change how keys are matched. The output ports carry:
+
+* *Left only* (`leftOnly`): unmatched left rows.
+* *Equal* (`equal`): the original left rows whose counterparts have no differences.
+* *Changed* (`changed`): `{ "left": ..., "right": ... }` for each matched pair with differences.
+* *Right only* (`rightOnly`): unmatched right rows.
+
+The first three ports preserve left-input order. *Right only* preserves right-input order.
+An input that resolves without items is treated as an empty dataset.
+
+== HTTP pagination
+
+Enable *Follow next page links* on a GET request with no body. Set *Next link*
+and *Items* to JSON pointers into each page: for `{"links":{"next":"?page=2"},
+"results":[{"id":1}]}`, use `/links/next` and `/results`. An empty *Items*
+pointer selects the entire JSON array. A missing, null, or blank next link ends
+the request, even if a page has zero items. A non-string next link or a missing
+or non-array items value fails the input item.
+
+The node returns one response per input item. Its `status` and `headers` come
+from the first page; `body` contains the collected array in page order. Use
+*Split Out* on `body` to process the collected items individually.
+
+Relative links resolve against the current page URL. The configured query
+parameters apply to the first request only; subsequent requests follow the
+URL supplied by the API. All pages must use the first request's scheme, host,
+and port and pass the HTTP network policy. Redirects fail, and credentials are
+applied through the normal origin check for each request.
+
+The default budget for the entire node execution is 10 pages, 10,000 collected
+items, and 10 MiB of decoded response bodies. Configure up to 100 pages,
+100,000 items, and 10 MiB. The timeout covers each input item's complete
+page chain. Repeated links, non-2xx responses, and exceeded limits fail the
+input item without returning a partial array.
+
+== HTTP file transfer and UTF-8 text
+
+Set HTTP Request's *Response format* to *Binary reference* to stream a file into
+run-scoped storage. The result contains `status`, `headers`, and
+`binary: { id, size }`; `size` is in bytes. Pass `{{ $json.binary.id }}` to
+*S3 Storage*, *SFTP*, *Read CSV*, or another node that accepts a binary reference.
+
+To send a file as an HTTP request body, set *Body* to *Binary reference* and
+choose its binary object ID. HTTP Request streams the bytes as the raw body.
+The default content type is `application/octet-stream`; set *Content type*
+or a `Content-Type` header if the endpoint expects a different MIME type.
+Binary requests and responses do not follow redirects. Downloads fail on
+non-2xx or `206 Partial Content` responses, interrupted streams, and files over
+64 MiB. An incomplete download does not create a usable reference.
+
+*UTF-8 Text File* reads a binary reference into `text` or writes a string to a new
+binary reference. It accepts files up to 1 MiB, strips an optional UTF-8 byte
+order mark on read, and rejects invalid UTF-8. Use the CSV nodes for structured
+CSV rows.
+
+== HTML extraction and Markdown
+
+*Extract HTML* takes HTML text (by default, `{{ $json.body }}`) and a CSS selector,
+such as `main > article.newsletter h1`. Choose *Text*, *Outer HTML*, or *Attribute*.
+The node returns a `matches` array in document order. No matches gives `[]`; an
+element missing the requested attribute yields `null`.
+
+For links, set *Source URL* to the page's actual URL. Extracted `href` and `src`
+attributes then resolve relative to it; invalid or unsupported URLs yield
+`null`. The output also preserves `sourceUrl`. Outer HTML preserves the
+original attribute values.
+
+*HTML to Markdown* converts a document or fragment into `markdown`. To convert
+just the first selected article, map `{{ $json.matches[0] }}` into *HTML* and
+`{{ $json.sourceUrl }}` into *Source URL*. Relative links and images are resolved
+against that source. The nodes do not execute scripts or load any referenced
+resources. Outer HTML is returned as document data and is not sanitized for
+rendering.
+
+Each document is limited to 1 MiB and 64 levels of nesting. Extraction accepts up
+to 1,000 matches and 2 MiB of match data per input; conversion accepts up to
+2 MiB of Markdown per input.
+
+== Remove Duplicates across runs
+
+*Remove Duplicates* defaults to *Current run*. To suppress repeated alerts
+across executions, choose *Across runs* and map a stable key, for example
+`{{ $json.alertId }}`. The key must evaluate to a non-empty string, number,
+or boolean of at most 1,024 encoded bytes. The node forwards the first item
+for each new key, in input order. Keys are type-sensitive: `42` and `"42"`
+are distinct.
+
+Set *Expiry* from 1 second to 30 days (default 1 hour). A repeat does not
+extend the expiry. The next occurrence after expiry can pass again, even if
+the previous execution's data has already been deleted.
+
+Keys belong to a tenant, flow, node ID, and *State generation*. Manual runs
+and triggered runs use separate keyspaces. To reset suppression, choose an
+unused generation (normally increment it) and publish the change for
+triggered runs. Older generations remain until expiry; deleting the flow
+removes all its state. Each execution accepts at most 10,000 input items.
+The limits are 10,000 live keys per node, generation, and mode, and 100,000
+per tenant across keyspaces. A new claim over either quota fails the node;
+it does not evict an active key.
+
+The worker commits accepted keys with the node output. A worker reclaim
+reuses the committed checkpoint, and a retry that resumes from completed
+nodes can reuse that output. A retry from the beginning checks the keys
+again. Across-run mode requires *On error* set to *Stop the run* and
+*Retry on failure* off. If a downstream operation fails after the claim,
+the key stays claimed; use the downstream service's idempotency key when
+you need protection against repeating an external operation.
+
+[#csv-nodes]
+== CSV nodes
+
+*Read CSV* accepts UTF-8 text or a binary reference from an earlier node, such as
+S3 Storage or SFTP. Select the delimiter and, for files without a header row,
+enter the column names one per line. Each data row becomes one item. Values
+stay strings so leading zeros and empty fields are preserved. A malformed file
+follows the node's error policy as a single input item.
+
+*Write CSV* takes column names in the desired order, one per line, and writes a
+header and one row per item. Missing or null fields become empty cells; numbers,
+booleans, arrays, and objects use their JSON text. The output has `binary.id`
+and `binary.size` and can go directly to an S3 or SFTP upload.
+
+Both nodes support comma, semicolon, tab, and pipe delimiters. CSV files are
+limited to 8 MiB and 256 columns. A node execution processes up to 100,000 rows;
+*Read CSV* also limits the combined output to 16 MiB.
+
+[#parser-nodes]
+== Parser nodes
+
+Set *Text* to a document or map a string such as `{{ $json.body }}` from an upstream item.
+To pass a document containing literal expression delimiters such as `{{ name }}`, map it from an item so the document itself is read verbatim.
+For HTTP responses, set HTTP Request's *Response format* to *Text*.
+Each successful input produces one item, `{ "parsed": ... }`, in input order.
+The source item is not copied into that result. Use *Split Out* with array field `parsed` to emit the elements of a parsed array separately.
+
+[cols="1,3"]
+|===
+|Node |Value under `parsed`
+
+|Parse JSON (`core.parseJson`)
+|One JSON value, including arrays, scalars and `null`. The last value wins for duplicate object keys. Trailing data is rejected.
+
+|Parse YAML (`core.parseYaml`)
+|One YAML 1.2 Core document as JSON. Empty documents are `null`. Mapping keys must be strings and unique. Aliases, custom tags, non-finite numbers and multiple documents are rejected; `<<` is an ordinary key.
+
+|Parse XML (`core.parseXml`)
+|The root element of an XML 1.0 document. Elements have `type: "element"`, `name` (local name), `namespace` (URI or `null`), `attributes` (`{ name, namespace, value }`), and ordered `children`. Text and CDATA have `{ type: "text", value }`. Namespace declarations resolve names and are omitted from the result. `DOCTYPE` is rejected.
+
+|Parse HTML (`core.parseHtml`)
+|An HTML5 document as `{ "children": [...] }`, using the same element and text shapes as XML. HTML error recovery can insert `html`, `head` or `body` elements. Comments and doctypes are omitted. Script text remains data.
+
+|Parse CSS (`core.parseCss`)
+|A stylesheet as `{ "rules": [...] }`. Style rules have `type: "style"`, `selector`, and ordered `entries`. Declarations have `type: "declaration"`, `name`, `value` and `important`. At-rules have `type: "atRule"`, `name`, `prelude`, and `block`. A statement has a `null` block; supported blocks such as `@media` and `@font-face` contain ordered entries, and other blocks contain their raw text. Structural errors are rejected; property values are not validated.
+|===
+
+Each UTF-8 document is limited to 1 MiB, 64 levels of nesting, and 50,000 structural entries.
+The total text in a parsed XML or HTML tree is limited to 16 MiB, including repeated namespace names and attributes.
+A missing or non-string expression result, malformed content, or a document limit breach follows the normal node error policy.
+The parser limits successful output to 16 MiB per execution, and the worker's configured output limits also apply.
+Parsing does not follow links, load external resources, or execute scripts.
+
+== Conditions
+
+If, Filter and Switch use the same condition editor.
+Each condition compares a *left* value (usually `{{ $json.field }}`) with a *right* value using an operator:
+equality, contains, starts/ends with, regex, `>`, `≥`, `<`, `≤`, is empty, is true/false, exists.
+Numbers compare numerically, also when one side is a string holding a number (`"18"`).
+Several conditions are combined with *All (AND)* or *Any (OR)*.

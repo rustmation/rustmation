@@ -1,0 +1,513 @@
+use rmcp::{
+    ServiceExt,
+    model::CallToolRequestParams,
+    transport::{
+        StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
+    },
+};
+use rustmation_app::events::RunEvents;
+use rustmation_auth::{Principal, Scope, api_tokens};
+use rustmation_db::{PgPool, RunStatus, Uuid, queue};
+use rustmation_nodes::{BuiltinOptions, Registry};
+use serde_json::{Value, json};
+
+mod published_fleet;
+mod workflow_endpoints;
+
+async fn user(pool: &PgPool, tenant: &str) -> Principal {
+    let email = format!("{tenant}@example.invalid");
+    let password = "test password for Rustmation";
+    rustmation_auth::create_user(pool, tenant, &email, tenant, password)
+        .await
+        .unwrap();
+    rustmation_auth::login(pool, &email, password)
+        .await
+        .unwrap()
+        .unwrap()
+        .1
+}
+
+fn tool(name: &'static str, args: Value) -> CallToolRequestParams {
+    CallToolRequestParams::new(name).with_arguments(args.as_object().unwrap().clone())
+}
+
+#[sqlx::test(migrator = "rustmation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn scoped_mcp_roundtrip(pool: PgPool) {
+    sqlx::query("INSERT INTO tenants (slug, name) VALUES ('other', 'Other')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let owner = user(&pool, "default").await;
+    let other = user(&pool, "other").await;
+    let (writer, issued) = api_tokens::issue(
+        &pool,
+        &owner,
+        "writer",
+        false,
+        [
+            Scope::FlowsRead,
+            Scope::FlowsWrite,
+            Scope::RunsRead,
+            Scope::RunsExecute,
+        ]
+        .into(),
+        None,
+    )
+    .await
+    .unwrap();
+    let (reader, _) = api_tokens::issue(
+        &pool,
+        &other,
+        "service reader",
+        true,
+        [Scope::FlowsRead].into(),
+        None,
+    )
+    .await
+    .unwrap();
+    let router = rustmation_mcp::router(
+        pool.clone(),
+        Registry::with_builtins(&BuiltinOptions::default()),
+        RunEvents::start(pool.clone()),
+        vec![],
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let transport = |token: String| {
+        StreamableHttpClientTransport::with_client(
+            reqwest::Client::new(),
+            StreamableHttpClientTransportConfig::with_uri(url.clone()).auth_header(token),
+        )
+    };
+    let writer_client = ().serve(transport(writer.clone())).await.unwrap();
+    let reader_client = ().serve(transport(reader)).await.unwrap();
+    let nonexistent = rustmation_db::Uuid::new_v4();
+    for (name, args) in [
+        (
+            "begin_database_catalog",
+            json!({"credential_id": nonexistent}),
+        ),
+        ("get_database_catalog", json!({"id": nonexistent})),
+    ] {
+        // The flow writer deliberately has no credential access.
+        let error = writer_client.call_tool(tool(name, args)).await.unwrap_err();
+        assert!(error.to_string().contains("credentials:read"), "{error}");
+    }
+    let catalog = writer_client
+        .call_tool(tool("list_node_types", json!({})))
+        .await
+        .unwrap();
+    let catalog = serde_json::to_value(catalog).unwrap();
+    let node_types = catalog["structuredContent"]["node_types"]
+        .as_array()
+        .unwrap();
+    assert!(node_types.iter().any(|entry| entry["type"] == "core.faker"));
+    let faker = writer_client
+        .call_tool(tool("describe_node_type", json!({"type": "core.faker"})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    let fields = faker["configSchema"]["fields"].as_array().unwrap();
+    let generators = fields
+        .iter()
+        .find(|field| field["name"] == "fields")
+        .unwrap()["generators"]
+        .as_array()
+        .unwrap();
+    assert_eq!(generators.len(), 34);
+    for kind in [
+        "core.parseJson",
+        "core.parseYaml",
+        "core.parseXml",
+        "core.parseHtml",
+        "core.parseCss",
+    ] {
+        let entry = node_types
+            .iter()
+            .find(|entry| entry["type"] == kind)
+            .unwrap();
+        assert_eq!(entry["category"], "Data");
+        let details = writer_client
+            .call_tool(tool("describe_node_type", json!({"type": kind})))
+            .await
+            .unwrap();
+        let details = serde_json::to_value(details).unwrap();
+        let text = &details["structuredContent"]["configSchema"]["fields"][0];
+        assert_eq!(text["name"], "text");
+        assert_eq!(text["expression"], true);
+    }
+    for kind in [
+        "ai.chat",
+        "ai.extract",
+        "ai.classify",
+        "ai.agent",
+        "ai.embed",
+    ] {
+        let reply = writer_client
+            .call_tool(tool("describe_node_type", json!({"type":kind})))
+            .await
+            .unwrap();
+        let reply = serde_json::to_value(reply).unwrap();
+        let field = &reply["structuredContent"]["credentials"][0];
+        assert_eq!(field["field"], "credential");
+        let types = field["types"].as_array().unwrap();
+        assert!(types.contains(&json!("opperApi")) && types.contains(&json!("openRouterApi")));
+    }
+    let reply = writer_client.call_tool(tool("create_flow", json!({
+        "name":"Test","operations":[{"op":"add_node","type":"core.set","id":"set","after":"start"}],
+    }))).await.unwrap();
+    let reply = serde_json::to_value(reply).unwrap();
+    let flow = reply["structuredContent"]["id"].as_str().expect("flow ID");
+    let folder = writer_client
+        .call_tool(tool("save_flow_folder", json!({"name": "Orders"})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    writer_client
+        .call_tool(tool(
+            "move_flow",
+            json!({"id":flow,"folder_id":folder["id"]}),
+        ))
+        .await
+        .unwrap();
+    writer_client
+        .call_tool(tool(
+            "update_flow_tags",
+            json!({"id":flow,"expected_draft_version":1,"tags":["order"]}),
+        ))
+        .await
+        .unwrap();
+    let result = writer_client
+        .call_tool(tool(
+            "list_flows",
+            json!({"filters":{"tags":["order"],"activity":"never"}}),
+        ))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(result["flows"][0]["id"], flow);
+    assert_eq!(result["flows"][0]["folder_id"], folder["id"]);
+    assert!(
+        reader_client
+            .call_tool(tool("list_flows", json!({"filters":{"activity":"never"}})))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("runs:read")
+    );
+    assert!(
+        reader_client
+            .call_tool(tool("list_flow_subflows", json!({"id":flow})))
+            .await
+            .is_err()
+    );
+    let result = reader_client
+        .call_tool(tool("list_flow_folders", json!({})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(result["folders"], json!([]));
+    assert!(
+        reader_client
+            .call_tool(tool("get_flow", json!({"id":flow})))
+            .await
+            .is_err()
+    );
+    let health = writer_client
+        .call_tool(tool("get_event_trigger_health", json!({"id":flow})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(health["active"], false);
+    assert_eq!(health["triggers"], json!([]));
+    assert!(
+        reader_client
+            .call_tool(tool("get_event_trigger_health", json!({"id":flow})))
+            .await
+            .is_err()
+    );
+    assert!(
+        reader_client
+            .call_tool(tool("create_flow", json!({"name":"Denied"})))
+            .await
+            .is_err()
+    );
+
+    assert!(writer_client.call_tool(tool("patch_flow", json!({"id":flow,"operations":[
+        {"op":"rename","name":"Must roll back"}, {"op":"connect","from":"set","to":"start"}
+    ]}))).await.is_err());
+    let reply = writer_client
+        .call_tool(tool("get_flow", json!({"id": flow})))
+        .await
+        .unwrap();
+    let reply = serde_json::to_value(reply).unwrap();
+    assert_eq!(reply["structuredContent"]["flow"]["name"], "Test");
+    assert_eq!(reply["structuredContent"]["edges"][0]["to"], "set");
+
+    writer_client
+        .call_tool(tool(
+            "patch_flow",
+            json!({"id":flow,"parallel_nodes":true,"operations":[
+                {"op":"set_node_disabled","node":"set","disabled":true}
+            ]}),
+        ))
+        .await
+        .unwrap();
+    assert!(
+        writer_client
+            .call_tool(tool(
+                "patch_flow",
+                json!({"id":flow,"parallel_nodes":false,"operations":[
+                    {"op":"set_node_disabled","node":"set","disabled":false},
+                    {"op":"set_node_disabled","node":"start","disabled":true}
+                ]})
+            ))
+            .await
+            .is_err()
+    );
+    let reply = writer_client
+        .call_tool(tool("get_flow", json!({"id":flow})))
+        .await
+        .unwrap();
+    let reply = serde_json::to_value(reply).unwrap();
+    assert_eq!(reply["structuredContent"]["nodes"][1]["disabled"], true);
+    assert_eq!(reply["structuredContent"]["edges"][0]["to"], "set");
+    assert_eq!(
+        reply["structuredContent"]["settings"]["parallel_nodes"],
+        true
+    );
+
+    let reply = writer_client
+        .call_tool(tool("run_flow", json!({"flow_id": flow})))
+        .await
+        .unwrap();
+    let reply = serde_json::to_value(reply).unwrap();
+    let run = reply["structuredContent"]["run_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        rustmation_db::runs::get(&pool, owner.tenant_id, run)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let active = queue::claim_next(&pool, "mcp-fixture")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(active.id, run);
+    let resume_at = sqlx::query_scalar("SELECT now() + interval '1 minute'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    queue::node_delayed(&pool, active.claim(), "set", resume_at, None, true)
+        .await
+        .unwrap();
+    let error = reader_client
+        .call_tool(tool("cancel_run", json!({"id":run})))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("runs:execute"));
+    let (other_runner, _) = api_tokens::issue(
+        &pool,
+        &other,
+        "other runner",
+        true,
+        [Scope::RunsExecute, Scope::RunsRead].into(),
+        None,
+    )
+    .await
+    .unwrap();
+    let other_client = ().serve(transport(other_runner)).await.unwrap();
+    let trace = writer_client
+        .call_tool(tool("list_run_trace", json!({"id":run, "limit":1})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(trace["detailed"], false);
+    assert_eq!(trace["nodes"][0]["node_id"], "start");
+    assert!(trace["next_cursor"].is_string());
+    assert!(
+        reader_client
+            .call_tool(tool("list_run_trace", json!({"id":run})))
+            .await
+            .is_err()
+    );
+    assert!(
+        other_client
+            .call_tool(tool("list_run_trace", json!({"id":run})))
+            .await
+            .is_err()
+    );
+    assert!(
+        other_client
+            .call_tool(tool("cancel_run", json!({"id":run})))
+            .await
+            .is_err()
+    );
+    let status = writer_client
+        .call_tool(tool("cancel_run", json!({"id":run})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(status["status"], "cancelled");
+    let state = writer_client
+        .call_tool(tool("get_run", json!({"id":run})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(state["run"]["status"], "cancelled");
+    assert!(
+        writer_client
+            .call_tool(tool("retry_run", json!({"id":run, "from":"start"})))
+            .await
+            .is_err()
+    );
+
+    writer_client
+        .call_tool(tool("run_flow", json!({"flow_id": flow})))
+        .await
+        .unwrap();
+    let failed = queue::claim_next(&pool, "mcp-fixture")
+        .await
+        .unwrap()
+        .unwrap();
+    queue::node_succeeded(
+        &pool,
+        failed.claim(),
+        "start",
+        queue::NodeCompletion {
+            outputs: &[queue::PortOutput {
+                port: "main",
+                items_json: r#"[{"checkpoint":42}]"#,
+                item_count: 1,
+                lineage_json: None,
+            }],
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    queue::node_failed(&pool, failed.claim(), "set", "fixture failure")
+        .await
+        .unwrap();
+    queue::finish(
+        &pool,
+        failed.claim(),
+        RunStatus::Failed,
+        Some("fixture failure"),
+    )
+    .await
+    .unwrap();
+    assert!(
+        other_client
+            .call_tool(tool("retry_run", json!({"id":failed.id, "from":"start"})))
+            .await
+            .is_err()
+    );
+    for (from, expected) in [
+        ("start", vec![]),
+        ("failed_node", vec![json!({"checkpoint":42})]),
+    ] {
+        let response = writer_client
+            .call_tool(tool("retry_run", json!({"id":failed.id, "from":from})))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        let retry = response["run_id"]
+            .as_str()
+            .unwrap()
+            .parse::<Uuid>()
+            .unwrap();
+        assert_ne!(retry, failed.id);
+        assert_eq!(
+            queue::port_items(&pool, owner.tenant_id, retry, "start", "main")
+                .await
+                .unwrap(),
+            expected,
+        );
+        let state = writer_client
+            .call_tool(tool("get_run", json!({"id":retry})))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(state["run"]["status"], "queued");
+    }
+
+    let config = json!({
+        "seed": "mcp-fixture",
+        "fields": [{"name": "status", "generator": "choice", "options": ["paid", null]}]
+    });
+    let draft = writer_client
+        .call_tool(tool("create_flow", json!({
+            "name": "Faker fixture",
+            "operations": [{"op":"add_node", "type":"core.faker", "id":"faker", "after":"start", "config": config}]
+        })))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    let draft = writer_client
+        .call_tool(tool("get_flow", json!({"id": draft["id"]})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(draft["nodes"][1]["config"], config);
+
+    // A personal token loses run access immediately after its owner's role changes.
+    let set_role = |role: &str| {
+        sqlx::query("UPDATE memberships SET role = $3 WHERE tenant_id = $1 AND user_id = $2")
+            .bind(owner.tenant_id)
+            .bind(owner.user_id.unwrap())
+            .bind(role.to_owned())
+    };
+    set_role("viewer").execute(&pool).await.unwrap();
+    let denied = writer_client
+        .call_tool(tool("retry_run", json!({"id":failed.id, "from":"start"})))
+        .await
+        .unwrap_err();
+    assert!(denied.to_string().contains("runs:execute"));
+    set_role("owner").execute(&pool).await.unwrap();
+    assert!(
+        rustmation_db::api_tokens::list(&pool, owner.tenant_id, owner.user_id.unwrap(), false)
+            .await
+            .unwrap()[0]
+            .last_used_at
+            .is_some()
+    );
+    assert!(
+        rustmation_db::api_tokens::revoke(
+            &pool,
+            owner.tenant_id,
+            owner.user_id.unwrap(),
+            false,
+            issued.id
+        )
+        .await
+        .unwrap()
+    );
+    let status = reqwest::Client::new()
+        .post(&url)
+        .bearer_auth(writer)
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, reqwest::StatusCode::UNAUTHORIZED);
+    server.abort();
+}

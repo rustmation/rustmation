@@ -1,0 +1,91 @@
+= Backup and restore
+
+A PostgreSQL backup restores workflow definitions, published versions,
+credentials, trigger state, and execution history together. A flow bundle is
+for moving flows between environments; it cannot recover an installation.
+
+== Take a backup
+
+. Record the application release or image digest, PostgreSQL major version,
+  database role and extensions, and the UTC start and end of the backup.
+. Take a consistent backup of the entire application database, including the
+  application schema and every `tenant_*` schema. For a logical backup, use a
+  compatible `pg_dump` and custom-format archive:
++
+[source,shell]
+----
+umask 077
+pg_dump --format=custom --file=rustmation.dump "$SOURCE_DATABASE_URL"
+pg_restore --list rustmation.dump > rustmation.contents
+----
++
+  Make sure the archive lists all expected tenant schemas. Store the archive
+  encrypted and verify it by restoring it in a drill. Provision database roles
+  and grants separately as part of the deployment configuration.
+. Back up the credential encryption key pair separately in your secret store.
+  Record the secret version or an identifier for the public key alongside the
+  database backup, without its private key. Include deployment configuration,
+  mounted plugin components and their manifests, and any worker file mounts
+  needed by workflows. Record recovery points and owners for external systems
+  such as object stores and event brokers; `pg_dump` cannot capture them.
+
+== Restore in isolation
+
+. Prepare an empty database with the compatible PostgreSQL version. Set up a
+  private network with no production ingress and no outbound routes to
+  production services. Keep all Rustmation processes stopped. Supply the
+  matching deployment configuration with external endpoints disabled or mapped to fixtures.
+. Restore the archive as the application role. Use a URL verified to point at
+  the isolated database. Do not restore over an existing installation.
++
+[source,shell]
+----
+pg_restore --exit-on-error --single-transaction --no-owner --no-acl \
+  --dbname="$RESTORE_DATABASE_URL" rustmation.dump
+----
+. Inspect the restored schema and work before starting any process that can
+  claim jobs. These read-only queries show pending runs and registered triggers
+  without dumping payloads or credentials:
++
+[source,sql]
+----
+SELECT tenant_id, status, count(*)
+FROM runs
+WHERE status IN ('queued', 'running', 'waiting')
+GROUP BY tenant_id, status
+ORDER BY tenant_id, status;
+
+SELECT tenant_id, flow_id, node_id, kind, next_fire_at
+FROM trigger_registrations
+ORDER BY tenant_id, flow_id, node_id;
+----
++
+  Review outstanding credential, assistant and Git sync jobs as well. Compare
+  the restored run IDs, source cursors and deduplication state with the state
+  of the upstream systems. A backup may predate a recorded delivery or a
+  completed external write; a worker starting from the backup can repeat it.
+. Start only the API server, without the `all` subcommand, using the backed-up
+  release and public credential key. Keep ingress blocked. The API can enqueue
+  due schedules even when no workers are running. Verify tenant access, flow
+  versions, trigger registrations, and retained executions.
+. After reviewing the queue, start a worker with the matching private key in
+  the isolated network. Verify a representative credential-backed flow against
+  a fixture endpoint. Repeat on the drill copy without the matching key and
+  verify the credential is flagged or fails before reaching the fixture. If
+  the original key is unavailable for a real recovery, see
+  xref:credentials.adoc[Credentials] for replacing stored secrets.
+
+== Resume production
+
+On the production recovery instance, agree with each flow owner what to do
+with outstanding runs and missed events before starting workers or opening
+ingress. Cancel obsolete executions from *Executions*. Review cron catch-up and
+polling start positions before changing activation: disabling a polling
+trigger removes its registration, including the cursor and deduplication state.
+Reconcile any writes or deliveries made after the recovery point with the
+destination. For workflows that can be replayed, use downstream idempotency
+keys where supported.
+
+Start the API and workers with the verified configuration, then restore ingress
+and monitor the first runs and event-trigger health. Record the recovered
+backup point, time to verification, and any work reconciled outside Rustmation.

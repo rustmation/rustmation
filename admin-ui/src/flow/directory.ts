@@ -1,0 +1,23 @@
+import type { FlowSubflow } from '@/gen/rustmation/v1/flow_pb'
+
+export interface SubflowPage {
+  rows: FlowSubflow[]
+  nextOffset?: number
+  loading: boolean
+  error?: string
+}
+
+export function folderPath(path: readonly string[]): string {
+  return path.join(' › ')
+}
+
+export function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const item of items) {
+    const key = keyOf(item)
+    const group = groups.get(key)
+    if (group) group.push(item)
+    else groups.set(key, [item])
+  }
+  return groups
+}

@@ -1,0 +1,9 @@
+{
+  "name": "rustmation",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=24"
+  }
+}
