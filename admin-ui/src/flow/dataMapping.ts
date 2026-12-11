@@ -1,0 +1,79 @@
+export const DATA_FIELD = 'application/x-rustmation-field'
+
+export type DataField = { path: string; label: string; depth: number; type: string; preview?: string }
+
+const MAX_PREVIEW_LENGTH = 80
+
+function previewValue(value: unknown): string {
+  if (typeof value === 'string') {
+    let preview = '"'
+    let consumed = 0
+    // Escape complete characters and leave room for the closing quote and any ellipsis.
+    for (const character of value) {
+      consumed += character.length
+      const escaped = JSON.stringify(character).slice(1, -1)
+      const suffixLength = consumed < value.length ? 2 : 1
+      if (preview.length + escaped.length + suffixLength > MAX_PREVIEW_LENGTH) return `${preview}…"`
+      preview += escaped
+    }
+    return `${preview}"`
+  }
+  if (Array.isArray(value)) return `Array (${value.length} ${value.length === 1 ? 'item' : 'items'})`
+  if (value !== null && typeof value === 'object') {
+    const count = Object.keys(value).length
+    return `Object (${count} ${count === 1 ? 'key' : 'keys'})`
+  }
+  return String(value)
+}
+
+export function dataFields(items: unknown[], includePreviews = false): DataField[] {
+  const fields = new Map<string, DataField>()
+  function visit(value: unknown, path: string, depth: number) {
+    if (depth > 6 || value === null || typeof value !== 'object') return
+    const children = Array.isArray(value) ? Object.entries(value.slice(0, 3)) : Object.entries(value)
+    for (const [name, child] of children) {
+      if (fields.size >= 120) break
+      const segment = Array.isArray(value) ? `[${name}]` : /^[A-Za-z_]\w*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`
+      const next = path + segment
+      const type = child === null ? 'null' : Array.isArray(child) ? 'array' : typeof child
+      if (!fields.has(next)) {
+        const field: DataField = { path: next, label: name, depth, type }
+        if (includePreviews) field.preview = previewValue(child)
+        fields.set(next, field)
+      }
+      visit(child, next, depth + 1)
+    }
+  }
+  for (const item of items) visit(item, '$json', 0)
+  return [...fields.values()]
+}
+
+export function dragDataField(event: DragEvent, field: DataField) {
+  if (!event.dataTransfer) return
+  const expression = `{{ ${field.path} }}`
+  event.dataTransfer.effectAllowed = 'copy'
+  event.dataTransfer.setData(DATA_FIELD, expression)
+  event.dataTransfer.setData('text/plain', expression)
+}
+
+export function allowMapping(event: DragEvent, enabled: boolean) {
+  if (enabled && event.dataTransfer?.types.includes(DATA_FIELD)) {
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+}
+
+export function insertMapping(event: DragEvent, current: unknown, enabled: boolean): string | undefined {
+  const expression = enabled ? event.dataTransfer?.getData(DATA_FIELD) : ''
+  if (!expression) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (typeof current !== 'string' || !current) return expression
+  const input = event.target
+  if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
+    const start = input.selectionStart ?? current.length
+    const end = input.selectionEnd ?? start
+    return current.slice(0, start) + expression + current.slice(end)
+  }
+  return current + expression
+}

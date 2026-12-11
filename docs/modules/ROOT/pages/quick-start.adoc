@@ -1,0 +1,47 @@
+= Quick Start
+
+.Prerequisites
+* Rust (stable), Node.js 24, pnpm, `just`, Docker
+
+[source,shell]
+----
+cp .env.example .env   # set RUSTMATION_BOOTSTRAP_ADMIN_EMAIL / _PASSWORD
+just setup      # install UI deps, generate API client
+just dev-deps   # start Postgres in Docker
+just server     # terminal 1, applies migrations, creates the first user, listens on :8080
+just worker     # terminal 2
+just ui         # terminal 3, http://localhost:5173
+just dev-urls   # lists the URLs of all local services
+----
+
+== First login
+
+The Admin UI requires a login.
+On startup the server creates the first user from `RUSTMATION_BOOTSTRAP_ADMIN_EMAIL` and `RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD`, but only while no user exists yet.
+You can also create users on the command line:
+
+[source,shell]
+----
+just server user create --email ada@example.com --name "Ada"   # prompts for the password
+----
+
+Set `RUSTMATION_USER_PASSWORD` to skip the prompt in scripts.
+
+== Your first flow
+
+. Click *New flow* in the flow list. The editor opens with a *Start* node.
+. Select the Start node, then click *HTTP Request* in the palette.
+  A node added while another is selected is connected to it; you can also drag nodes onto the canvas and connect handles yourself.
+. Configure the nodes in the side panel, then click *Execute*.
+  The canvas shows each node's status and the number of items on every connection.
+. Select a node and open the *Input* and *Output* tabs to inspect the data.
+. Click *Save draft*.
+
+See xref:interactive-execution.adoc[] for details.
+
+To run a saved flow through the legacy webhook, publish the draft and switch on *Active*:
+
+[source,shell]
+----
+curl -X POST http://localhost:8080/hooks/<flow-id> -H 'content-type: application/json' -d '{"hello":"world"}'
+----

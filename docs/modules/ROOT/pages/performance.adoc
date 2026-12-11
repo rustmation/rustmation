@@ -1,0 +1,91 @@
+= Performance
+
+The benchmark suite measures trigger-to-completion latency, throughput, worker memory, persisted data, and editor page reads.
+Run it on the same host and Docker configuration before and after a performance change.
+
+[source,shell]
+----
+just bench latency-small
+just bench throughput --clients 100 --seconds 60
+just bench all --require-success --output-dir target/bench-results
+just bench-compare bench/results/rustmation-throughput-100.json target/bench-results/rustmation-throughput-100.json
+----
+
+The default output directory is `target/bench-results/`. Each JSON file records the scenario, load, engine version, Git revision and dirty state, host, topology, measurements, and errors.
+The benchmark also prints a Markdown table. CI executes 50 measured webhook runs and checks that every run succeeds.
+
+== Baseline results
+
+The first run (10 December 2026, Apple M4 Pro with OrbStack) measured 146.5 completed runs/s at 100 concurrent clients.
+The big-data workload peaked at 255 MiB of worker RSS.
+The first page of a 100,000-item output took 66.4 ms at p99.
+In the 1,000-run wait burst, all runs completed during the observation window.
+
+The raw figures and the baseline report are in `bench/results/` in the source repository.
+
+== Measurement method
+
+By default, the Compose stack runs on loopback with two workers, four concurrent slots per worker, 2 CPUs per worker and server, a local nginx HTTP mock, and a separate Postgres 18 database.
+Runs persist their execution data by default. The tests reuse clients and warm up each small-flow load for ten runs before measuring.
+
+[cols="1,3",options="header"]
+|===
+|Scenario |Measurement
+|`latency-small` |1,000 sequential webhook runs through Set, If, and HTTP. Engine timings use database creation and terminal timestamps; client completion includes the HTTP response and the benchmark's 5 ms status sampling.
+|`throughput` |10, 100, or 500 concurrent clients, each starting its next request after completion. Successful completions in the 60-second window determine throughput; in-flight requests drain afterwards. Queue depth is sampled every 200 ms.
+|`fanout-items` |20 runs with 10,000 input items, three routes and two append merges. Measures wall time, sampled worker RSS, and persisted payload bytes.
+|`fork-join` |Two 100 ms HTTP requests, a successor on one branch, and an append join. Compare ordered and parallel execution latency.
+|`asymmetric-fork` |A 20 ms HTTP branch with a successor, a 250 ms sibling, and an append join. Reports how often the successor starts before the sibling finishes.
+|`big-data` |Three runs through ten item-producing nodes, each passing 100,000 items. The sampler attributes worker RSS to the node recorded as running; brief nodes can fall between samples.
+|`wait-heavy` |Burst of 1,000 accepted runs with a 10-second Wait. Samples peak parked runs and worker slots during the burst and for 15 seconds after acceptance. Reports any backlog at the end of that interval.
+|`editor-page` |100 requests for the first 50 items of a 100,000-item output.
+|===
+
+`worker_rss_peak_bytes` is the maximum sampled Linux process RSS of an individual worker; `workers_combined_rss_peak_bytes` adds the workers at each sample.
+`db_payload_column_bytes` uses PostgreSQL's `pg_column_size`, and `db_payload_serialized_bytes` reports logical payload bytes.
+The payload measures exclude indexes, table row overhead, and WAL.
+
+To compare execution strategies for the same flow:
+
+[source,shell]
+----
+just bench asymmetric-fork --output target/bench-results/asymmetric-ordered.json
+just bench asymmetric-fork --parallel-nodes --output target/bench-results/asymmetric-parallel.json
+just bench-compare target/bench-results/asymmetric-ordered.json target/bench-results/asymmetric-parallel.json
+----
+
+`--parallel-nodes` opts the flow into parallel execution. The benchmark workers provide
+one extra node slot each by default. `parallel_runs` counts runs admitted to the parallel
+mode, while `successor_started_during_sibling` measures actual overlap.
+
+== Observability
+
+Installation administrators can open *Admin settings* → *System overview* from the
+Admin UI account menu. The page refreshes
+every 15 seconds while visible and can also be refreshed manually. CPU usage
+(100% is one logical core), resident memory, and connection pool usage describe
+the server replica that handled the request. PostgreSQL statistics describe the
+shared database and include its size, open connections, transaction totals, and
+shared buffer hit rate. Transaction totals and buffer counters are cumulative
+since PostgreSQL last reset the database statistics.
+
+[source,shell]
+----
+just dev-deps --profile observability
+# Start the server and worker with OTLP_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+# Set RUSTMATION_WORKER_METRICS_LISTEN=127.0.0.1:9091 for the worker metrics listener
+just dev-urls
+----
+
+Open Jaeger at `http://localhost:16686`. Traces export via OTLP/gRPC when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+Webhook and gRPC requests propagate W3C trace context through the queued run. A worker claim continues the trace, with one span for each executing node and child spans for loading, executing, and storing data.
+
+Scrape the API's `/metrics` and the optional worker listeners' `/metrics`. Keep those listeners on networks reachable by your scraper:
+
+* `rustmation_runs_total` (label `status`) counts committed terminal transitions; add the rates across servers and workers.
+* `rustmation_run_duration_seconds` includes queueing and configured waits. `rustmation_queue_wait_seconds` measures time from eligibility to claim for each attempt.
+* `rustmation_node_duration_seconds` (label `type`) measures node execution with input/output I/O; `rustmation_node_output_bytes` measures persisted, serialized output per successful node.
+* `rustmation_queue_depth` is shared database state; use `max` across server replicas. Add `rustmation_worker_active_runs` across workers to see occupied slots.
+* `rustmation_db_pool_size`, `rustmation_db_pool_idle`, and `rustmation_db_pool_max` describe each process's pool.
+
+Import `bench/observability/grafana.json` into Grafana and select the Prometheus data source that scrapes these endpoints.

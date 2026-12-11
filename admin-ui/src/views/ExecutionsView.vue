@@ -1,0 +1,585 @@
+<script setup lang="ts">
+import { ChevronLeft, ChevronRight, RefreshCw } from '@lucide/vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
+
+import { errorMessage, flowClient, runClient } from '@/api/client'
+import SimpleSelect from '@/components/SimpleSelect.vue'
+import StatusBadge from '@/components/StatusBadge.vue'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { formatDuration, formatTime } from '@/flow/runview'
+import type { Execution, ExecutionSummary, ListExecutionsResponse } from '@/gen/rustmation/v1/run_pb'
+import type { Flow } from '@/gen/rustmation/v1/flow_pb'
+import { statusStyle } from '@/lib/status'
+
+const route = useRoute()
+const router = useRouter()
+const statuses = [
+  { value: 'succeeded', label: 'Succeeded' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'queued', label: 'Queued' },
+  { value: 'running', label: 'Running' },
+  { value: 'waiting', label: 'Waiting' },
+] as const
+const sources = [
+  { value: 'manual', label: 'Manual' },
+  { value: 'webhook', label: 'Webhook' },
+  { value: 'cron', label: 'Schedule' },
+  { value: 'subflow', label: 'Sub-flow' },
+  { value: 'error', label: 'Error flow' },
+  { value: 'rss', label: 'RSS' },
+  { value: 'file', label: 'File' },
+  { value: 'imap', label: 'IMAP' },
+  { value: 'kafka', label: 'Kafka' },
+  { value: 'mqtt', label: 'MQTT' },
+  { value: 'event', label: 'Event' },
+]
+const periods = [
+  { value: '1h', label: 'Last hour' },
+  { value: '24h', label: 'Last 24 hours' },
+  { value: '7d', label: 'Last 7 days' },
+  { value: 'custom', label: 'Custom range' },
+] as const
+type Period = (typeof periods)[number]['value']
+type CreationWindow = { from: string; to: string }
+type Results = { page: ListExecutionsResponse; summary: ExecutionSummary; cursors: string[] }
+type ViewState =
+  | { kind: 'loading'; previous?: Results }
+  | { kind: 'error'; message: string }
+  | { kind: 'ready'; results: Results }
+
+const hour = 60 * 60 * 1000
+const state = shallowRef<ViewState>({ kind: 'loading' })
+const flows = shallowRef<Flow[]>([])
+const flowsError = ref('')
+const periodDraft = ref<Period>('24h')
+const localFrom = ref('')
+const localTo = ref('')
+const customError = ref('')
+const flowRequest = new AbortController()
+let request: AbortController | undefined
+
+function queryValue(key: string) {
+  const value = route.query[key]
+  return typeof value === 'string' ? value : ''
+}
+
+const period = computed(() => periods.find(({ value }) => value === queryValue('period'))?.value ?? '24h')
+const flowId = computed(() => queryValue('flow'))
+const source = computed(() => queryValue('source'))
+const status = computed(() => queryValue('status'))
+const hasFilters = computed(() => Boolean(flowId.value || source.value || status.value || period.value !== '24h'))
+const flowOptions = computed(() => {
+  const options = flows.value.map(({ id, name }) => ({ value: id, label: name }))
+  if (flowId.value && !options.some(({ value }) => value === flowId.value)) {
+    options.unshift({ value: flowId.value, label: 'Selected flow' })
+  }
+  return [{ value: 'all', label: 'All flows' }, ...options]
+})
+const sourceOptions = computed(() => {
+  const options = [{ value: 'all', label: 'All sources' }, ...sources]
+  if (source.value && !options.some(({ value }) => value === source.value)) {
+    options.push({ value: source.value, label: source.value })
+  }
+  return options
+})
+const statusOptions = [{ value: 'all', label: 'All statuses' }, ...statuses]
+const summaryResults = computed(() => state.value.kind === 'ready'
+  ? state.value.results
+  : state.value.kind === 'loading' ? state.value.previous : undefined)
+const numbers = new Intl.NumberFormat()
+const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
+
+function elapsed(seconds: number | undefined) {
+  return seconds === undefined ? '—' : formatDuration(Math.round(seconds * 1000))
+}
+
+function sourceLabel(value: string) {
+  return sources.find((option) => option.value === value)?.label ?? value
+}
+
+function triggerName(row: Execution) {
+  return row.triggerNodeName.trim() || row.triggerNodeId || 'Unknown trigger node'
+}
+
+function executionLink(row: Execution) {
+  return { name: 'flow', params: { id: row.flowId }, query: { run: row.id } }
+}
+
+function openLabel(row: Execution) {
+  return `Open execution of ${row.flowName}, ${formatTime(row.createdAt)}, ${triggerName(row)}`
+}
+
+function setQuery(changes: LocationQueryRaw) {
+  void router.push({ name: 'executions', query: { ...route.query, ...changes } })
+}
+
+function setFilter(key: 'flow' | 'status' | 'source', value: string | undefined) {
+  setQuery({ [key]: value === 'all' ? undefined : value })
+}
+
+function clearFilters() {
+  periodDraft.value = '24h'
+  customError.value = ''
+  void router.push({ name: 'executions' })
+}
+
+function localDateTime(timestamp: string) {
+  const date = new Date(timestamp)
+  if (!Number.isFinite(date.getTime())) return ''
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
+function selectPeriod(value: string | undefined) {
+  const selected = periods.find((option) => option.value === value)
+  if (!selected) return
+  periodDraft.value = selected.value
+  customError.value = ''
+  if (selected.value === 'custom') {
+    const now = new Date()
+    const page = summaryResults.value?.page
+    localFrom.value = localDateTime(page?.from ?? new Date(now.getTime() - 24 * hour).toISOString())
+    localTo.value = localDateTime(page?.to ?? now.toISOString())
+    return
+  }
+  setQuery({ period: selected.value === '24h' ? undefined : selected.value, from: undefined, to: undefined })
+}
+
+function applyCustomRange() {
+  const from = new Date(localFrom.value)
+  const to = new Date(localTo.value)
+  const span = to.getTime() - from.getTime()
+  if (!Number.isFinite(span) || span <= 0 || span > 31 * 24 * hour) {
+    customError.value = 'Choose an end after the start, using a range of up to 31 days.'
+    return
+  }
+  customError.value = ''
+  setQuery({ period: 'custom', from: from.toISOString(), to: to.toISOString() })
+}
+
+function selectedWindow(): CreationWindow | undefined {
+  if (period.value === 'custom') {
+    const from = queryValue('from')
+    const to = queryValue('to')
+    if (!from || !to) throw new Error('Apply a start and end time for the custom range.')
+    return { from, to }
+  }
+  if (period.value === '24h') return
+  const to = new Date()
+  const span = period.value === '1h' ? hour : 7 * 24 * hour
+  return { from: new Date(to.getTime() - span).toISOString(), to: to.toISOString() }
+}
+
+async function load(cursors = [''], fixed?: Results) {
+  request?.abort()
+  const controller = new AbortController()
+  request = controller
+  state.value = { kind: 'loading', previous: fixed }
+  try {
+    const window = fixed ? { from: fixed.page.from, to: fixed.page.to } : selectedWindow()
+    const page = await runClient.listExecutions({
+      flowId: flowId.value,
+      source: source.value,
+      status: status.value,
+      ...window,
+      cursor: cursors.at(-1),
+    }, { signal: controller.signal, timeoutMs: 15_000 })
+    if (controller.signal.aborted) return
+    const summary = page.summary ?? fixed?.summary
+    if (!summary) throw new Error('The server did not return an execution summary.')
+    state.value = { kind: 'ready', results: { page, summary, cursors } }
+  } catch (error) {
+    if (!controller.signal.aborted) state.value = { kind: 'error', message: errorMessage(error) }
+  }
+}
+
+function goPage(direction: 'previous' | 'next', results: Results) {
+  const cursors = direction === 'previous'
+    ? results.cursors.slice(0, -1)
+    : [...results.cursors, results.page.nextCursor]
+  void load(cursors, results)
+}
+
+watch([period, () => queryValue('from'), () => queryValue('to')], ([value, from, to]) => {
+  periodDraft.value = value
+  localFrom.value = localDateTime(from)
+  localTo.value = localDateTime(to)
+  customError.value = ''
+}, { immediate: true })
+watch(() => route.fullPath, () => {
+  if (route.name === 'executions') void load()
+}, { immediate: true })
+
+async function loadFlows() {
+  flowsError.value = ''
+  try {
+    const response = await flowClient.listFlows({}, { signal: flowRequest.signal, timeoutMs: 8_000 })
+    flows.value = response.flows
+  } catch (error) {
+    if (!flowRequest.signal.aborted) flowsError.value = errorMessage(error) || 'Try refreshing the page.'
+  }
+}
+
+function refresh() {
+  if (flowsError.value) void loadFlows()
+  void load()
+}
+
+onMounted(loadFlows)
+onUnmounted(() => {
+  request?.abort()
+  flowRequest.abort()
+})
+</script>
+
+<template>
+  <section class="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-2xl font-semibold">
+        Executions
+      </h1>
+      <Button
+        variant="outline"
+        size="sm"
+        :disabled="state.kind === 'loading'"
+        @click="refresh"
+      >
+        <RefreshCw aria-hidden="true" />
+        Refresh
+      </Button>
+    </header>
+
+    <section
+      aria-label="Execution filters"
+      class="space-y-3"
+    >
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div class="min-w-0 space-y-1.5">
+          <Label for="execution-flow">Flow</Label>
+          <SimpleSelect
+            id="execution-flow"
+            class="[&>span]:truncate"
+            :model-value="flowId || 'all'"
+            :options="flowOptions"
+            @update:model-value="setFilter('flow', $event)"
+          />
+        </div>
+        <div class="min-w-0 space-y-1.5">
+          <Label for="execution-status">Status</Label>
+          <SimpleSelect
+            id="execution-status"
+            :model-value="status || 'all'"
+            :options="statusOptions"
+            @update:model-value="setFilter('status', $event)"
+          />
+        </div>
+        <div class="min-w-0 space-y-1.5">
+          <Label for="execution-source">Trigger source</Label>
+          <SimpleSelect
+            id="execution-source"
+            :model-value="source || 'all'"
+            :options="sourceOptions"
+            @update:model-value="setFilter('source', $event)"
+          />
+        </div>
+        <div class="min-w-0 space-y-1.5">
+          <Label for="execution-period">Created</Label>
+          <SimpleSelect
+            id="execution-period"
+            :model-value="periodDraft"
+            :options="[...periods]"
+            @update:model-value="selectPeriod"
+          />
+        </div>
+      </div>
+      <p
+        v-if="flowsError"
+        role="alert"
+        class="text-sm text-destructive"
+      >
+        Could not load flow options. {{ flowsError }}
+      </p>
+      <form
+        v-if="periodDraft === 'custom'"
+        class="flex flex-wrap items-end gap-3"
+        @submit.prevent="applyCustomRange"
+      >
+        <div class="min-w-0 space-y-1.5">
+          <Label for="execution-from">From</Label>
+          <Input
+            id="execution-from"
+            v-model="localFrom"
+            type="datetime-local"
+            required
+          />
+        </div>
+        <div class="min-w-0 space-y-1.5">
+          <Label for="execution-to">To</Label>
+          <Input
+            id="execution-to"
+            v-model="localTo"
+            type="datetime-local"
+            required
+          />
+        </div>
+        <Button type="submit">
+          Apply
+        </Button>
+        <p
+          v-if="customError"
+          role="alert"
+          class="w-full text-sm text-destructive"
+        >
+          {{ customError }}
+        </p>
+      </form>
+      <div
+        v-if="hasFilters || periodDraft === 'custom'"
+        class="flex justify-end"
+      >
+        <Button
+          variant="link"
+          size="sm"
+          class="px-0"
+          @click="clearFilters"
+        >
+          Clear filters
+        </Button>
+      </div>
+    </section>
+
+    <section
+      v-if="summaryResults"
+      aria-labelledby="execution-summary"
+      class="space-y-3 rounded-lg border bg-muted/25 px-4 py-3"
+    >
+      <div>
+        <h2
+          id="execution-summary"
+          class="font-medium"
+        >
+          Summary for matching executions
+        </h2>
+        <p class="text-xs text-muted-foreground">
+          {{ formatTime(summaryResults.page.from) }} – {{ formatTime(summaryResults.page.to) }} (local time)
+        </p>
+      </div>
+      <dl class="flex flex-wrap gap-x-8 gap-y-2 sm:gap-x-16">
+        <div>
+          <dt class="text-xs text-muted-foreground">
+            Total runs
+          </dt>
+          <dd class="text-xl font-semibold tabular-nums">
+            {{ numbers.format(summaryResults.summary.total) }}
+          </dd>
+        </div>
+        <div>
+          <dt class="text-xs text-muted-foreground">
+            Success rate
+          </dt>
+          <dd class="text-xl font-semibold tabular-nums">
+            {{ summaryResults.summary.successRate === undefined ? '—' : percent.format(summaryResults.summary.successRate) }}
+          </dd>
+        </div>
+        <div>
+          <dt class="text-xs text-muted-foreground">
+            Avg. elapsed duration
+          </dt>
+          <dd class="text-xl font-semibold tabular-nums">
+            {{ elapsed(summaryResults.summary.averageElapsedSeconds) }}
+          </dd>
+        </div>
+      </dl>
+      <dl class="flex flex-wrap gap-x-4 gap-y-1 border-t pt-2 text-xs">
+        <div
+          v-for="item in statuses"
+          :key="item.value"
+          class="flex gap-1.5"
+        >
+          <dt :class="statusStyle(item.value).color">
+            {{ item.label }}
+          </dt>
+          <dd class="font-medium tabular-nums">
+            {{ numbers.format(summaryResults.summary[item.value]) }}
+          </dd>
+        </div>
+      </dl>
+    </section>
+
+    <section aria-label="Execution results">
+      <p
+        v-if="state.kind === 'loading'"
+        role="status"
+        class="rounded-lg border p-4 text-sm text-muted-foreground"
+      >
+        Loading executions…
+      </p>
+      <p
+        v-else-if="state.kind === 'error'"
+        role="alert"
+        class="rounded-lg border border-destructive/30 p-4 text-sm text-destructive"
+      >
+        Could not load executions. {{ state.message }}
+      </p>
+      <template v-else>
+        <p
+          v-if="!state.results.page.executions.length"
+          role="status"
+          class="rounded-lg border p-4 text-sm text-muted-foreground"
+        >
+          {{ state.results.cursors.length === 1 ? 'No executions match these filters.' : 'No executions on this page. Refresh to see the latest matches.' }}
+        </p>
+        <template v-else>
+          <div class="hidden overflow-hidden rounded-lg border lg:block">
+            <Table>
+              <TableCaption class="sr-only">
+                Execution history
+              </TableCaption>
+              <TableHeader>
+                <TableRow class="bg-muted/40">
+                  <TableHead aria-sort="descending">
+                    Created <span class="text-xs">(newest)</span>
+                  </TableHead>
+                  <TableHead>Flow</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Trigger node</TableHead>
+                  <TableHead>Source</TableHead>
+                  <TableHead class="text-right">
+                    Elapsed
+                  </TableHead>
+                  <TableHead><span class="sr-only">Open execution</span></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <TableRow
+                  v-for="row in state.results.page.executions"
+                  :key="row.id"
+                >
+                  <TableCell class="tabular-nums">
+                    <time :datetime="row.createdAt">{{ formatTime(row.createdAt) }}</time>
+                  </TableCell>
+                  <TableCell class="max-w-56 font-medium whitespace-normal wrap-break-word">
+                    {{ row.flowName }}
+                  </TableCell>
+                  <TableCell><StatusBadge :status="row.status" /></TableCell>
+                  <TableCell class="max-w-64 whitespace-normal wrap-break-word">
+                    <div class="font-medium">
+                      {{ triggerName(row) }}
+                    </div>
+                    <div
+                      v-if="row.triggerNodeType"
+                      class="text-xs text-muted-foreground"
+                    >
+                      {{ row.triggerNodeType }}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div>{{ sourceLabel(row.source) }}</div>
+                    <Badge
+                      v-if="row.retry"
+                      variant="outline"
+                    >
+                      Retry
+                    </Badge>
+                  </TableCell>
+                  <TableCell class="text-right tabular-nums">
+                    {{ elapsed(row.elapsedSeconds) }}
+                  </TableCell>
+                  <TableCell class="text-right">
+                    <Button
+                      as-child
+                      size="sm"
+                      variant="ghost"
+                    >
+                      <RouterLink
+                        :to="executionLink(row)"
+                        :aria-label="openLabel(row)"
+                      >Open</RouterLink>
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              </TableBody>
+            </Table>
+          </div>
+          <ul class="space-y-2 lg:hidden">
+            <li
+              v-for="row in state.results.page.executions"
+              :key="row.id"
+              class="space-y-2 rounded-lg border p-3 text-sm"
+            >
+              <div class="flex items-start justify-between gap-2">
+                <span class="min-w-0 font-medium wrap-break-word">{{ row.flowName }}</span>
+                <StatusBadge :status="row.status" />
+              </div>
+              <div class="flex justify-between gap-2 text-xs text-muted-foreground">
+                <time :datetime="row.createdAt">{{ formatTime(row.createdAt) }}</time>
+                <span class="tabular-nums">{{ elapsed(row.elapsedSeconds) }}</span>
+              </div>
+              <div class="wrap-break-word">
+                <div><span class="text-muted-foreground">Trigger node:</span> <span class="font-medium">{{ triggerName(row) }}</span></div>
+                <div
+                  v-if="row.triggerNodeType"
+                  class="text-xs text-muted-foreground"
+                >
+                  {{ row.triggerNodeType }}
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <span class="text-muted-foreground">Source:</span> {{ sourceLabel(row.source) }}
+                  <Badge
+                    v-if="row.retry"
+                    variant="outline"
+                    class="ms-1"
+                  >
+                    Retry
+                  </Badge>
+                </div>
+                <Button
+                  as-child
+                  size="sm"
+                  variant="ghost"
+                >
+                  <RouterLink
+                    :to="executionLink(row)"
+                    :aria-label="openLabel(row)"
+                  >Open</RouterLink>
+                </Button>
+              </div>
+            </li>
+          </ul>
+        </template>
+        <nav
+          v-if="state.results.page.executions.length || state.results.cursors.length > 1"
+          aria-label="Execution pages"
+          class="mt-3 flex flex-wrap items-center justify-between gap-2"
+        >
+          <span class="text-sm text-muted-foreground">Page {{ state.results.cursors.length }}</span>
+          <div class="flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              :disabled="state.results.cursors.length === 1"
+              @click="goPage('previous', state.results)"
+            >
+              <ChevronLeft aria-hidden="true" /> Previous
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              :disabled="!state.results.page.nextCursor"
+              @click="goPage('next', state.results)"
+            >
+              Next <ChevronRight aria-hidden="true" />
+            </Button>
+          </div>
+        </nav>
+      </template>
+    </section>
+  </section>
+</template>

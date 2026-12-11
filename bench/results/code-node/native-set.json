@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "engine": "rustmation",
+  "engine_version": "0.1.0",
+  "scenario": "native-set",
+  "git_sha": "a9c65f4ccf563b8f2d7fba41161cad0e61e73384",
+  "git_dirty": true,
+  "machine": "macos aarch64",
+  "recorded_at": "2026-12-10T04:18:57.927304+00:00",
+  "topology": "one native server with embedded worker, isolated PostgreSQL",
+  "data_policy": "full",
+  "clients": 1,
+  "load_seconds": null,
+  "attempted": 200,
+  "errors": [],
+  "measurements": {
+    "client_completion_p50_ms": 14.045917,
+    "client_completion_p95_ms": 15.927375000000001,
+    "client_completion_p99_ms": 25.22675,
+    "db_wal_bytes": 991096.0,
+    "engine_completion_p50_ms": 8.534,
+    "engine_completion_p95_ms": 10.657,
+    "engine_completion_p99_ms": 15.74,
+    "error_rate": 0.0,
+    "succeeded_in_db": 200.0,
+    "wall_seconds": 2.631153292
+  }
+}

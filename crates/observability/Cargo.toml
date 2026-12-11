@@ -1,0 +1,21 @@
+[package]
+name = "rustmation-observability"
+description = "Shared OpenTelemetry tracing and Prometheus metrics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+opentelemetry.workspace = true
+opentelemetry_sdk.workspace = true
+opentelemetry-otlp.workspace = true
+prometheus.workspace = true
+sqlx.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-opentelemetry.workspace = true
+tracing-subscriber.workspace = true

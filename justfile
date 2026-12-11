@@ -1,0 +1,215 @@
+set dotenv-load
+
+compose := "docker compose -f docker/compose.yml"
+buf := "admin-ui/node_modules/.bin/buf"
+
+# List available recipes
+default:
+    @just --list
+
+# Install JS dependencies and generate the API client
+setup:
+    pnpm install
+    just proto
+
+# Start Postgres; add --profile observability to also start Jaeger
+dev-deps *compose_args:
+    {{compose}} {{compose_args}} up -d --wait
+
+# Stop local dev dependencies
+dev-down:
+    {{compose}} down
+
+# Start the full dev stack at once: Postgres, server, worker and Admin UI (Ctrl+C stops all)
+dev:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v curl >/dev/null || { echo "just dev requires curl" >&2; exit 1; }
+    just dev-deps
+    trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+    cargo run -p rustmation-server &
+    server_pid=$!
+
+    listen="${RUSTMATION_LISTEN:-0.0.0.0:8080}"
+    case "$listen" in
+      0.0.0.0:*) listen="127.0.0.1:${listen##*:}" ;;
+      \[::\]:*) listen="[::1]:${listen##*:}" ;;
+    esac
+    until curl --fail --silent --max-time 1 --noproxy '*' "http://$listen/healthz" >/dev/null; do
+      if ! kill -0 "$server_pid" 2>/dev/null; then
+        wait "$server_pid"
+        echo "Rustmation server exited before becoming ready" >&2
+        exit 1
+      fi
+      sleep 0.25
+    done
+
+    cargo run -p rustmation-worker &
+    pnpm -C admin-ui dev &
+    wait
+
+# Run the server (applies migrations on start)
+server *args:
+    cargo run -p rustmation-server -- {{args}}
+
+# Run a worker
+worker *args:
+    cargo run -p rustmation-worker -- {{args}}
+
+# Build the Rust example component for RUSTMATION_PLUGIN_DIR=target/plugins
+plugin-example:
+    cargo build --locked -p rustmation-hello-plugin --target wasm32-unknown-unknown --release --target-dir target
+    mkdir -p target/plugins
+    wasm-tools component new target/wasm32-unknown-unknown/release/rustmation_hello_plugin.wasm -o target/plugins/hello.wasm
+
+# Build the Code node component for RUSTMATION_CODE_COMPONENT=target/code.wasm
+plugin-code:
+    cargo build --locked -p rustmation-code-plugin --target wasm32-wasip2 --release --target-dir target
+    cp target/wasm32-wasip2/release/rustmation_code_plugin.wasm target/code.wasm
+
+# Copy a plugin template (javascript or python) to a new directory
+plugin-new language destination:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case {{quote(language)}} in
+      javascript|python) ;;
+      *) echo "Choose javascript or python" >&2; exit 2 ;;
+    esac
+    mkdir -- {{quote(destination)}}
+    language={{quote(language)}}
+    cp "examples/plugins/$language/manifest.toml" "examples/plugins/$language/guest."* {{quote(destination)}}
+
+# Run the Admin UI dev server (proxies gRPC-Web to :8080)
+ui:
+    pnpm -C admin-ui dev
+
+# List the URLs of the local services
+dev-urls:
+    #!/usr/bin/env bash
+    api="${RUSTMATION_LISTEN:-0.0.0.0:8080}"; api="http://localhost:${api##*:}"
+    echo "Dev (just server / just worker / just ui):"
+    echo "  Admin UI         http://localhost:5173"
+    echo "  API (gRPC-Web)   $api"
+    echo "  Health check     $api/healthz"
+    echo "  Webhook trigger  POST $api/hooks/<flow_id>"
+    echo "  Server metrics   $api/metrics"
+    echo "  Jaeger (opt-in)  http://localhost:16686"
+    echo "  Postgres         ${DATABASE_URL:-postgres://rustmation:rustmation@localhost:5432/rustmation}"
+    echo
+    echo "Docker stack (just stack):"
+    echo "  Admin UI         http://localhost:8000"
+    echo "  API (gRPC-Web)   http://localhost:8080"
+    echo
+    echo "Docs (after just docs):"
+    echo "  file://{{justfile_directory()}}/docs/build/site/index.html"
+
+# Build Rust and the Admin UI
+build:
+    cargo build --workspace
+    pnpm -C admin-ui build
+
+# Free disk space used by local Cargo build artifacts
+clean-rust:
+    cargo clean
+
+# Benchmark an isolated release stack (default: latency-small; use all for the full suite)
+bench scenario="latency-small" *args:
+    bash bench/run.sh {{scenario}} {{args}}
+
+# Compare two benchmark JSON files
+bench-compare a b:
+    cargo run --locked --release -p rustmation-bench -- compare '{{a}}' '{{b}}'
+
+# Initialize a development credential key pair without overwriting existing keys
+credentials-keygen:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -f .env ]] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?RUSTMATION_CREDENTIALS_' .env; then
+      echo "Credential key settings already exist in .env" >&2
+      exit 1
+    fi
+    install -d -m 700 .rustmation
+    if [[ ! -f .env ]]; then cp .env.example .env; fi
+    public_key=$(cargo run --locked -p rustmation-worker -- credentials keygen --private-key-file .rustmation/credentials.key)
+    printf '\nRUSTMATION_CREDENTIALS_PUBLIC_KEY=%s\nRUSTMATION_CREDENTIALS_PRIVATE_KEY_FILE=.rustmation/credentials.key\n' "$public_key" >> .env
+
+# Run all tests (Postgres-backed tests are skipped; see test-db)
+test:
+    cargo test --workspace
+    pnpm -C admin-ui test
+
+# Run all tests including those that need Postgres (starts the dev database)
+test-db: dev-deps
+    cargo test --workspace -- --include-ignored
+    pnpm -C admin-ui test
+
+# Check formatting, lints and types
+lint:
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    {{buf}} lint
+    pnpm -C admin-ui lint
+    pnpm -C admin-ui icons:check
+    pnpm -C admin-ui typecheck
+
+# Check that all dependencies use allowed free-software licenses (needs cargo-deny)
+licenses:
+    cargo deny check licenses bans sources
+    pnpm -C admin-ui licenses list --prod --json | node admin-ui/scripts/check-licenses.mjs
+
+# Scan Git history for secrets (requires Gitleaks)
+gitleaks:
+    gitleaks git --no-banner --redact=100 --verbose .
+
+# Apply formatters and auto-fixes
+fmt:
+    cargo fmt --all
+    pnpm -C admin-ui lint:fix
+
+# Regenerate node icon assets: brand glyph components and the node icon manifest
+icons:
+    pnpm -C admin-ui icons:brands
+    RUSTMATION_UPDATE_ICON_MANIFEST=1 cargo test -p rustmation-integrations --test node_icons
+
+# Lint protos and regenerate the TypeScript client (Rust is generated by build.rs)
+proto:
+    {{buf}} lint
+    {{buf}} generate
+
+# Check protos for breaking changes against main
+proto-breaking:
+    {{buf}} breaking --against '.git#branch=main'
+
+# Create a new migration
+migration name:
+    sqlx migrate add --source crates/db/migrations {{name}}
+
+# Apply migrations without starting the server
+migrate:
+    sqlx migrate run --source crates/db/migrations
+
+# Build all docs versions into docs/build/site, previewing the unreleased docs by default
+docs start_page="next@rustmation::index.adoc":
+    pnpm -C docs build --start-page '{{start_page}}'
+
+# CI docs build: create local main and release/* branches, then build
+docs-ci:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for ref in $(git for-each-ref --format='%(refname:strip=3)' refs/remotes/origin/main refs/remotes/origin/release/); do
+      git show-ref --verify --quiet "refs/heads/$ref" || git branch --quiet --track "$ref" "origin/$ref"
+    done
+    pnpm -C docs build
+
+# Cut release branch release/<X.Y> from HEAD and mark its docs as released
+docs-release version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ "{{version}}" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "version must be X.Y" >&2; exit 1; }
+    git switch -c "release/{{version}}"
+    sed -i.bak '/^prerelease:/d' docs/antora.yml && rm docs/antora.yml.bak
+    git commit -m "docs: release {{version}}" docs/antora.yml
+
+# Build and start the full stack in Docker (UI on :8000)
+stack:
+    {{compose}} --profile stack up -d --build

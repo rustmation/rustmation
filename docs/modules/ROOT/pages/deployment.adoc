@@ -1,0 +1,117 @@
+= Deployment and scaling
+
+For a small installation, `rustmation-server all` runs the API, scheduler and worker
+in one process. It accepts the usual server and worker environment variables. Leave out
+`all` to run the API separately, and start as many `rustmation-worker` processes as needed.
+Co-located runs use the same durable Postgres queue.
+
+Installation administrators can open *Admin settings → Installation → Deployment environment*
+to look up supported environment variables and see their values on the serving API replica.
+Secrets are masked. Separately deployed workers and other processes can have different values.
+The page shows environment variables only; defaults and command-line overrides aren't included.
+
+== Worker versions
+
+Open *Admin settings → Installation → Workers* to compare registered workers across the
+installation. Each row shows the worker ID, release version, build commit (when available),
+and last heartbeat. Use *Refresh* for the current snapshot. Workers report about every
+10 seconds, even when idle. Workers that stop reporting are marked offline after
+30 seconds; graceful shutdown marks them offline after draining. Offline registrations
+are kept for 24 hours.
+
+The page flags different versions or known build commits among online workers. Keep the
+server and workers on the same build when introducing new node types. Workers built before
+this feature do not report, so upgrade or stop them when deploying the directory.
+
+When building a container image, pass `--build-arg RUSTMATION_BUILD_COMMIT="$(git rev-parse HEAD)"`
+to include the source commit. Builds made directly from a Git checkout capture it automatically.
+
+== Tenant storage
+
+Each tenant's flows, credentials, settings, audit events, AI data, and detailed
+execution data are stored in PostgreSQL partitions in its own schema. Names use
+the tenant slug, for example `tenant_default` or `tenant_customer_portal`.
+Long or conflicting names get a short suffix. The name stays fixed if the slug
+changes later. The API and workers query the parent tables using the tenant ID.
+The tenant directory, users, sessions, routing registrations, and shared worker
+queues (including the run snapshots used by workers) stay in the application schema.
+Access is still enforced through tenant membership and tenant-scoped queries; the
+shared application database role can access the partitions.
+
+The database role used by the server needs permission to create schemas in the
+database, as well as its usual migration privileges. Creating a tenant provisions
+its schema in the same transaction. Include the tenant schemas in database backups.
+
+When upgrading an installation that uses shared tenant tables, stop all API and
+worker replicas and take a database backup before running migrations. The upgrade
+copies existing tenant data into partitions in one transaction. Allow downtime
+and disk space for the table copies and write-ahead logs. Start the new server to
+apply the migration before starting the new workers.
+
+For installations already using UUID-based tenant schema names, the naming
+migration renames those schemas in place without moving rows. Update any external
+queries, grants scripts, or backup filters that refer to the old schema names.
+
+== Kubernetes
+
+The Helm chart at `deploy/helm/rustmation` installs the API, workers and Admin UI. Build
+and publish the images with the Dockerfiles under `docker/`, and supply their image names
+in the chart values.
+
+The chart requires an existing Postgres instance and a Secret containing `DATABASE_URL`.
+Use separate Secrets for server bootstrap and public credentials key, and for the worker
+private key. Set the public URL and MCP hosts on the API when exposing those endpoints.
+Point your TLS ingress at the UI service, which proxies API requests to the API service.
+
+[source,shell]
+----
+helm upgrade --install rustmation deploy/helm/rustmation -f my-values.yaml
+----
+
+The API and worker have `/healthz` and `/readyz` routes. SIGTERM stops the worker from
+claiming new runs and lets in-flight work finish or park. If a worker is killed before
+that happens, another worker can reclaim its jobs after the heartbeat expires. External
+side effects still need idempotency when a process dies before recording the result.
+
+For KEDA, enable `keda.enabled` and configure the Prometheus URL. The example uses
+`max(rustmation_queue_depth)` because each API replica reports the same global depth.
+Use a release-specific label filter if Prometheus scrapes several installations.
+
+== Dispatch and admission
+
+Workers rotate between tenants with runnable work. Within a tenant, editor runs are
+claimed before synchronous webhooks, other triggers, and retries. A tenant can cap its
+total concurrency using `rustmation-server concurrency --tenant default --max-running 8`;
+`--max-running 0` removes the cap. A flow can set its own cap in *Flow settings*. Waiting
+runs do not hold capacity. A Webhook node can set *Requests per minute*: the limit is
+shared across API replicas and requests above it receive HTTP 429.
+
+Run status streams and synchronous webhook responses work across replicas through
+Postgres. Cron, retention and stale-run recovery use advisory locks. The password-login
+rate limiter is per API replica; use a shared limit at the ingress for a cluster-wide
+login rate.
+
+== Capacity
+
+Start with four slots per worker and use queue depth, queue wait and worker RSS to check
+whether more slots or workers help. Budget database connections for the API pool (ten
+by default) per replica and the worker pool (concurrency plus two) per replica, plus
+connections for monitoring and administration. Slow queries and saturation in Postgres
+won't improve by adding more workers.
+
+Reproduce a scale test with `BENCH_WORKER_REPLICAS=5 BENCH_SERVER_REPLICAS=3 just bench
+throughput --clients 100 --seconds 30`. See the benchmark results in `bench/results/`
+for the measured throughput, workload and host.
+
+[#parallel-node-slots]
+=== Extra slots for independent nodes
+
+`RUSTMATION_WORKER_PARALLEL_NODE_SLOTS` controls how many extra nodes each worker can
+execute across all of its runs. It is separate from `RUSTMATION_WORKER_CONCURRENCY`,
+which caps the number of runs the worker claims. The default is `0`. After upgrading the
+worker fleet, start with `1` on each worker that should support this option. For Helm,
+set the variable under `worker.env`; the Docker Compose stack reads it from the shell or
+`.env`. Flows still need to opt in individually. See xref:execution-order.adoc[].
+
+Setting the worker limit back to `0` keeps newly claimed opted-in runs ordered. Reclaimed
+runs keep their recorded mode but can only overlap nodes where a worker has an extra slot.

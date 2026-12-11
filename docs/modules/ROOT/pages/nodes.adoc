@@ -1,0 +1,142 @@
+= Nodes
+
+Nodes exchange lists of *items*; an item is a JSON object.
+A node has named input and output *ports*.
+Most nodes have one input and one output called `main`; If, Switch and Merge have more.
+
+A node runs when at least one connected input received one or more items.
+A node whose inputs all stayed empty is *skipped*, and so are its successors (unless another path reaches them).
+Items arriving on several connections to the same `main` input are concatenated.
+
+Fields with a braces button accept xref:expressions.adoc[expressions], as do Set assignments and structured conditions.
+
+[cols="1,1,3"]
+|===
+|Node |Ports (in → out) |Behaviour
+
+|Start (`trigger.start`)
+|– → `main`
+|Manual entry point. A flow can also have xref:triggers.adoc[Webhook and Schedule triggers].
+Emits the run input: a JSON array becomes one item per element, an object one item.
+The input comes from the *Run input* dialog in the editor or the API (`StartRun`).
+
+|HTTP Request (`core.http`)
+|`main` → `main`
+|Sends one request per item.
+Configure method, URL, query parameters, headers, body (JSON, form, raw) and a timeout (default 30 s).
+Outputs `{ status, headers, body }`; the body is parsed as JSON when the response is JSON (or when *Response format* is JSON).
+Non-2xx responses fail the node unless *Fail on non-2xx status* is off.
+Responses larger than 10 MiB fail the item.
+
+|If (`core.if`)
+|`main` → `true`, `false`
+|Evaluates the conditions for each item and routes it to `true` or `false`.
+
+|Set (`core.set`)
+|`main` → `main`
+|Adds or overwrites fields (dot paths such as `user.name` create nested objects).
+Each field has a type: `auto` keeps what the expression produced; `string`, `number`, `boolean` and `json` convert.
+*Keep only set fields* outputs just the assigned fields.
+
+|Filter (`core.filter`)
+|`main` → `main`
+|Keeps the items that match the conditions.
+
+|Merge (`core.merge`)
+|`input1`, `input2` → `main`
+|Waits until both inputs are resolved; an input that receives nothing counts as empty.
+Modes: *Append* (input 1, then input 2), *Combine by position* (item n of both inputs, merged), *Combine by matching field* (join on a field of each input; keep matching items only, or all items of input 1).
+Each input accepts one connection.
+
+|Switch (`core.switch`)
+|`main` → `0`…`n`, `fallback`
+|One output per rule, plus an optional fallback for items no rule matched.
+In *First matching rule* mode an item goes to one output; in *All matching rules* mode to every matching one.
+
+|Wait (`core.wait`)
+|`main` → `main`
+|Pauses the run (seconds to at most 30 days), then passes the items on.
+Waits longer than two seconds free the worker: the run is parked as `waiting` and any worker resumes it when the time has come.
+The whole run pauses, including parallel branches that have not run yet.
+
+|Shell Execute (`core.shell`)
+|`main` → `main`
+|Runs a command with `sh -c` on the worker, once or once per item.
+Outputs `{ exitCode, stdout, stderr }` (each stream capped at 1 MiB); a non-zero exit code fails the node unless *Continue on non-zero exit code* is set.
+Disabled by default, see xref:security.adoc[].
+
+|Log, No Operation
+|`main` → `main`
+|Utility nodes that pass items through; Log writes the item count to the worker log.
+
+|Split Out (`core.splitOut`)
+|`main` → `main`
+|Expands an array field into separate items, optionally copying the other fields. The output field defaults to the input array field.
+
+|Aggregate (`core.aggregate`)
+|`main` → `main`
+|Collects all input items into an array, under `items` by default.
+
+|Sort (`core.sort`)
+|`main` → `main`
+|Sorts by a dot path, ascending or descending. Ties keep their input order; an empty path sorts whole items.
+
+|Limit (`core.limit`)
+|`main` → `main`
+|Keeps the first or the last N items in their original order.
+
+|Remove Duplicates (`core.deduplicate`)
+|`main` → `main`
+|Keeps the first item with each distinct field value. An empty field compares whole items.
+
+|Date & Time (`core.dateTime`)
+|`main` → `main`
+|Formats, shifts, or extracts parts of a date. An empty input format accepts ISO dates and timestamps. Custom formats use strftime and the time zone is an IANA name.
+
+|Parse JSON, Parse YAML, Parse XML, Parse HTML, Parse CSS
+|`main` → `main`
+|Parse text into a JSON value under `parsed`. See <<parser-nodes>> for output shapes and limits.
+|===
+
+[#parser-nodes]
+== Parser nodes
+
+Set *Text* to a document or map a string such as `{{ $json.body }}` from an upstream item.
+To pass a document containing literal expression delimiters such as `{{ name }}`, map it from an item so the document itself is read verbatim.
+For HTTP responses, set HTTP Request's *Response format* to *Text*.
+Each successful input produces one item, `{ "parsed": ... }`, in input order.
+The source item is not copied into that result. Use *Split Out* with array field `parsed` to emit the elements of a parsed array separately.
+
+[cols="1,3"]
+|===
+|Node |Value under `parsed`
+
+|Parse JSON (`core.parseJson`)
+|One JSON value, including arrays, scalars and `null`. The last value wins for duplicate object keys. Trailing data is rejected.
+
+|Parse YAML (`core.parseYaml`)
+|One YAML 1.2 Core document as JSON. Empty documents are `null`. Mapping keys must be strings and unique. Aliases, custom tags, non-finite numbers and multiple documents are rejected; `<<` is an ordinary key.
+
+|Parse XML (`core.parseXml`)
+|The root element of an XML 1.0 document. Elements have `type: "element"`, `name` (local name), `namespace` (URI or `null`), `attributes` (`{ name, namespace, value }`), and ordered `children`. Text and CDATA have `{ type: "text", value }`. Namespace declarations resolve names and are omitted from the result. `DOCTYPE` is rejected.
+
+|Parse HTML (`core.parseHtml`)
+|An HTML5 document as `{ "children": [...] }`, using the same element and text shapes as XML. HTML error recovery can insert `html`, `head` or `body` elements. Comments and doctypes are omitted. Script text remains data.
+
+|Parse CSS (`core.parseCss`)
+|A stylesheet as `{ "rules": [...] }`. Style rules have `type: "style"`, `selector`, and ordered `entries`. Declarations have `type: "declaration"`, `name`, `value` and `important`. At-rules have `type: "atRule"`, `name`, `prelude`, and `block`. A statement has a `null` block; supported blocks such as `@media` and `@font-face` contain ordered entries, and other blocks contain their raw text. Structural errors are rejected; property values are not validated.
+|===
+
+Each UTF-8 document is limited to 1 MiB, 64 levels of nesting, and 50,000 structural entries.
+The total text in a parsed XML or HTML tree is limited to 16 MiB, including repeated namespace names and attributes.
+A missing or non-string expression result, malformed content, or a document limit breach follows the normal node error policy.
+The parser limits successful output to 16 MiB per execution, and the worker's configured output limits also apply.
+Parsing does not follow links, load external resources, or execute scripts.
+
+== Conditions
+
+If, Filter and Switch use the same condition editor.
+Each condition compares a *left* value (usually `{{ $json.field }}`) with a *right* value using an operator:
+equality, contains, starts/ends with, regex, `>`, `≥`, `<`, `≤`, is empty, is true/false, exists.
+Numbers compare numerically, also when one side is a string holding a number (`"18"`).
+Several conditions are combined with *All (AND)* or *Any (OR)*.

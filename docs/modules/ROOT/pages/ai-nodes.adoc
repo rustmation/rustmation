@@ -1,0 +1,93 @@
+= AI nodes
+
+Create an *Anthropic API*, *OpenAI-compatible API*, *Ollama*, *Opper AI*, or *OpenRouter*
+credential. The node references the credential by ID; the worker opens the encrypted key.
+Optionally set a default model on the credential. A model selected or entered on the node
+overrides that default. *Find models* requests the provider's model catalogue for the node.
+If the catalogue is unavailable or omits your model, enter its exact ID manually.
+For Ollama, enter the URL as the worker can reach it, for example `http://ollama:11434`; Rustmation uses its `/v1` API.
+
+For Opper AI, enter the Opper project API key and a model ID such as `openai/gpt-5-mini`.
+Deployed Opper routes can be selected by their `dynamic/<name>` ID. For OpenRouter, enter an
+OpenRouter API key and a model ID such as `openai/gpt-4o-mini`, including any suffix shown in its
+catalogue. Neither credential needs a base URL. Use an *OpenAI-compatible API* credential
+when you need a custom endpoint.
+
+[cols="1,3",options="header"]
+|===
+|Node |Behaviour
+|AI Chat |Evaluates input text and instructions per item. Returns text plus model usage.
+|AI Extract |Requests an object matching the supplied JSON schema, validates the response, and retries an invalid object once.
+|AI Classify |Routes an item to one configured category port, or `other` for an unrecognized result.
+|Embeddings |Sends input text in batches of up to 32 and emits the vectors in input order. For Opper AI and OpenRouter, *Find models* lists embedding models separately from chat models.
+|Vector Store |Upserts `{id, embedding, metadata}` items or searches by cosine distance in a tenant-owned collection.
+|AI Agent |Calls a model with configured tools, optionally keeping conversation memory.
+|===
+
+The extract schema supports `type`, `properties`, `required`, `items`, `enum`, descriptions, and
+Boolean `additionalProperties`. Unsupported schema keywords are rejected instead of silently
+ignored. A provider and model must support structured JSON responses to use AI Extract.
+For AI Agent tools, choose a model and upstream route that support function calling.
+
+== Vector Store
+
+Install the free pgvector extension on the PostgreSQL server and enable it in the application
+database (`CREATE EXTENSION vector;`). Set `RUSTMATION_ENABLE_VECTOR_STORE=true` on both the
+API server and worker. Use a collection name, a consistent embedding model for that collection,
+and optionally a JSON object metadata filter. Search returns IDs, metadata, and distances.
+Use the same embedding model for both the stored vectors and the query vectors. If you switch
+models, build a new collection or re-embed the stored items before querying with the new model.
+
+== AI Agent tools
+
+Add specific tools to the *Allowed tools (JSON)* field. The model supplies only the arguments
+for those tools. It cannot change an HTTP URL, switch credentials, or discover additional
+external tools. The server's own MCP tools are not automatically available.
+
+[source,json]
+----
+[
+  {
+    "kind": "flow",
+    "name": "find_order",
+    "flowId": "00000000-0000-0000-0000-000000000000"
+  },
+  {
+    "kind": "http",
+    "name": "delivery_status",
+    "description": "Look up a delivery reference",
+    "url": "https://api.example.com/deliveries",
+    "method": "GET",
+    "schema": {
+      "type": "object",
+      "properties": {"reference": {"type": "string"}},
+      "required": ["reference"]
+    }
+  }
+]
+----
+
+Replace the example flow ID with a saved sub-flow. Its trigger defines the tool's input schema.
+Sub-flow calls park the agent until their results are available; the message trace is persisted
+before and after each tool call. HTTP tools accept GET query parameters or a POST JSON body.
+If you configure a credential, it must belong to the exact HTTP origin. For a `kind: "mcp"`
+tool, set `credential` to an *MCP Server* credential and `remoteTool` to the exact allowed
+tool name. All three kinds use locally validated object arguments.
+
+Tool input and output are untrusted data. A configured HTTP or MCP write may be repeated if a
+worker stops after the external service acted and before the result is recorded. HTTP POST
+calls send an idempotency key; use a service that honors it for write operations.
+
+== Trace, usage, and memory
+
+Select the agent node in an execution and open *Trace* for its paged messages, tool calls, and
+usage. Trace data follows the execution's retention policy. Node metadata and the run total
+show provider input and output tokens. Optional credential price fields give an estimated USD
+cost for those tokens. The `rustmation_ai_tokens_total` metric counts provider-reported usage.
+
+A nonempty session key enables a separate bounded history of ten exchanges for that tenant,
+flow, node, and key. Use separate session keys for unrelated conversations. By default the AI
+Agent stops after ten model calls, 16,384 reported tokens, or 120 seconds per item, whichever
+limit it reaches first. An optional monthly token budget in `tenant_settings.ai_token_budget`
+blocks new model work once recorded usage reaches it; concurrent in-flight calls can still
+finish.

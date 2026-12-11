@@ -1,0 +1,36 @@
+/* Adapted from Solarized (MIT); see PALETTE-SOURCES.md. */
+[data-scheme='solarized-light'] {
+  --background: #fdf6e3;
+  --foreground: #394d54;
+  --card: #fffbef;
+  --muted: #eee8d5;
+  --muted-foreground: #4d6067;
+  --border: #b7b2a1;
+  --scheme-control: #7d827a;
+  --primary: #1762a0;
+  --primary-foreground: #ffffff;
+  --secondary-accent: #aa296f;
+  --destructive: #ae2022;
+  --success: #506507;
+  --info: #1762a0;
+  --warning: #795c05;
+  --scheme-violet: #5655a5;
+}
+
+[data-scheme='solarized-dark'] {
+  --background: #002b36;
+  --foreground: #eee8d5;
+  --card: #073642;
+  --muted: #10414c;
+  --muted-foreground: #abb9b8;
+  --border: #40616b;
+  --scheme-control: #708b91;
+  --primary: #68b7f0;
+  --primary-foreground: #00212a;
+  --secondary-accent: #f59ccc;
+  --destructive: #ff9897;
+  --success: #b1c74a;
+  --info: #68b7f0;
+  --warning: #e5bc59;
+  --scheme-violet: #b1adf0;
+}

@@ -1,0 +1,17 @@
+Rustmation expressions
+
+Use {{ $json.name }} in fields that accept expressions. A field containing only
+an expression returns its JSON value; interpolation into surrounding text
+returns a string. Missing paths evaluate to null.
+
+Variables: $json (current item), $input (node inputs), $itemIndex (zero-based),
+$run.input, $run.id, and $now. Use .field, [0], or ["key with spaces"].
+
+Expressions support literals, arithmetic, comparisons, &&, ||, !, ??, and
+condition ? yes : no. Function calls and method syntax are equivalent:
+upper($json.name) and $json.name.upper().
+
+$('node-id').all() reads a completed node's first populated output, preferring
+main. $('node-id').item selects the current input position, or reuses the only
+item. Use connected inputs or match by key if the data has been reordered.
+References are limited to 16 literal node IDs and 1 MiB per node execution.

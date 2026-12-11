@@ -1,0 +1,97 @@
+/* Use Antora's collapse state for top-level sections, which the theme
+   normally displays as permanently open headings. */
+@media (min-width: 1200px) {
+  .nav-container:has(.nav-item[data-depth="1"] > .nav-item-toggle[aria-expanded]) {
+    width: 16.5rem;
+  }
+}
+
+.nav-panel-menu.is-active .nav-menu:has(.nav-item-toggle[aria-expanded]) > .nav-menu-toggle {
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  margin-inline-end: 0.35rem;
+  background-size: 1rem;
+  visibility: visible;
+  cursor: pointer;
+}
+
+.nav-menu .nav-menu-toggle:focus-visible {
+  outline: 2px solid var(--nav-active-border);
+  outline-offset: 1px;
+}
+
+:root[data-theme="dark"] .nav-menu .nav-menu-toggle {
+  filter: invert(1);
+}
+
+.nav-menu .nav-item[data-depth="1"]:has(> .nav-item-toggle) {
+  position: relative;
+  margin-block-start: 0.45rem;
+}
+
+.nav-menu .nav-item[data-depth="1"] > .nav-item-toggle + .nav-text {
+  min-block-size: 2.25rem;
+  margin: 0;
+  padding: 0.35rem 2.4rem 0.35rem 0.72rem;
+  border-radius: 0.65rem;
+  color: var(--heading-color);
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.nav-menu .nav-item[data-depth="1"] > .nav-item-toggle + .nav-text::before {
+  content: none;
+}
+
+.nav-menu .nav-item[data-depth="1"] > .nav-item-toggle[aria-expanded] {
+  display: grid;
+  place-items: center;
+  inset-block-start: 0.25rem;
+  inset-inline-end: 0.35rem;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  margin: 0;
+  border-radius: 0.4rem;
+  background: none;
+  color: var(--text-muted);
+  filter: none;
+  cursor: pointer;
+}
+
+.nav-menu .nav-item[data-depth="1"] > .nav-item-toggle::before {
+  content: "";
+  inline-size: 0.44rem;
+  block-size: 0.44rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+.nav-menu .nav-item[data-depth="1"] > .nav-item-toggle:focus-visible {
+  outline: 2px solid var(--nav-active-border);
+  outline-offset: 1px;
+}
+
+.nav-menu .nav-item[data-depth="1"] > .nav-item-toggle:hover + .nav-text,
+.nav-menu .nav-item[data-depth="1"] > .nav-item-toggle[aria-expanded] + .nav-text:hover {
+  background-color: var(--nav-hover-bg);
+}
+
+.nav-menu .nav-item[data-depth="1"]:has(> .nav-item-toggle) > .nav-list {
+  margin: 0.15rem 0 0.35rem;
+  margin-inline-start: 0.7rem;
+  padding-inline-start: 0.35rem;
+  border-inline-start: 1px solid var(--panel-border);
+}
+
+.nav-menu .nav-item[data-depth="1"]:has(> .nav-item-toggle) > .nav-list > .nav-item > .nav-link {
+  gap: 0.45rem;
+  padding: 0.38rem 0.5rem;
+  font-size: 0.86rem;
+}
+
+.nav-menu .nav-item[data-depth="1"] > .nav-item-toggle[aria-expanded="false"] ~ .nav-list {
+  display: none;
+}

@@ -1,0 +1,39 @@
+[package]
+name = "rustmation-worker"
+description = "Claims queued runs from Postgres and executes flow DAGs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustmation-db.workspace = true
+rustmation-app.workspace = true
+rustmation-ai.workspace = true
+rustmation-assistant.workspace = true
+rustmation-credentials.workspace = true
+reqwest.workspace = true
+rustmation-engine.workspace = true
+rustmation-expr.workspace = true
+rustmation-nodes.workspace = true
+rustmation-observability.workspace = true
+rustmation-plugin-host.workspace = true
+rustmation-integrations.workspace = true
+axum.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+futures-util.workspace = true
+sqlx.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+uuid.workspace = true
+anyhow.workspace = true
+dotenvy.workspace = true
+clap.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
+
+rustmation-triggers.workspace = true

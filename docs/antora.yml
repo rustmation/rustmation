@@ -1,0 +1,13 @@
+name: rustmation
+title: Rustmation
+# The version comes from the git branch the docs are built from:
+#   main         -> next (prerelease, docs for the unreleased code)
+#   release/X.Y  -> X.Y
+#   anything else (feature branches, local preview) -> branch name, slashes as dashes
+# When cutting release/X.Y, remove `prerelease` on that branch (`just docs-release X.Y`).
+version:
+  main: next
+  release/(?<version>+({0..9}).+({0..9})): $<version>
+prerelease: true
+nav:
+  - modules/ROOT/nav.adoc

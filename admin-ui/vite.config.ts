@@ -1,0 +1,28 @@
+import { fileURLToPath, URL } from 'node:url'
+
+import tailwindcss from '@tailwindcss/vite'
+import vue from '@vitejs/plugin-vue'
+import { defineConfig } from 'vitest/config'
+
+// gRPC-Web calls go to /<package>.<Service>/<Method>; in dev they are
+// proxied to the Rust server so no CORS setup is needed.
+const apiTarget = process.env.RUSTMATION_API ?? 'http://localhost:8080'
+
+export default defineConfig({
+  plugins: [vue(), tailwindcss()],
+  resolve: {
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+  },
+  server: {
+    port: 5173,
+    proxy: {
+      '^/(rustmation\\.v1|grpc\\.health\\.v1)\\.': { target: apiTarget, changeOrigin: true },
+      '^/(webhook|webhook-test|hooks)/': { target: apiTarget, changeOrigin: true },
+      '^/mcp$': { target: apiTarget, changeOrigin: false },
+      '^/(auth/oidc|oauth/|\\.well-known/)': { target: apiTarget, changeOrigin: true },
+    },
+  },
+  test: {
+    environment: 'jsdom',
+  },
+})

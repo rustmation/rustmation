@@ -1,0 +1,155 @@
+= Editor tools
+
+== Add nodes
+
+The node palette on the left groups node types by category. Groups start collapsed; click a
+group to open it, and the editor remembers which groups you opened. *Recently used* lists
+the last node types you added in this browser. Hover a node to see its description and type
+ID. Click a node to add it, connected to the selected node, or drag it onto the canvas.
+Drag the palette's right edge to resize it (double-click the edge to reset the width).
+Collapse the palette to a strip of category icons with its toggle button or Ctrl+B / Cmd+B,
+then click a category icon to pick a node from it.
+
+Each node type has its own icon, and the icon's color shows its category, both in the
+palette and on the canvas: for example orange for triggers, violet for AI and pink for
+integrations. Nodes for a specific product, such as PostgreSQL, Redis or Gmail, show that
+product's logo.
+
+Press `/` to search the palette. The search matches names, type IDs, categories and
+descriptions, and matches every word in any order. Use the arrow keys and Enter to add the
+highlighted node, and Escape to clear the search.
+
+While you drag a connection, the node under the pointer is highlighted: green if it can
+take the connection, red if it cannot. Release on the node to connect it to its first free
+compatible port. You do not need to hit the port exactly.
+
+You can also add nodes without the palette:
+
+* Drag from a node's output into empty canvas space. A search popup opens where you let go
+  and lists only node types that can take the connection. The node you pick is placed there
+  and connected to the output you dragged.
+* Drag from a node's input into empty space to add a node in front of it. The popup does not
+  open for a named input that is already connected, such as a Merge input.
+* Click the *+* next to an unconnected output. It appears when you hover over or focus the
+  node, and always on touch screens.
+* Press Tab while the canvas has focus. The new node connects to the selected node, or is
+  added unconnected at the pointer if no node is selected.
+
+Escape or a click outside closes the popup without changing the flow. Adding a node and
+its connection is one step for Ctrl+Z or Cmd+Z.
+
+[cols="1,2"]
+|===
+|Shortcut |Action
+
+|`/` |Search the palette
+|Ctrl+B / Cmd+B |Collapse or expand the palette
+|Tab |Open the quick-add popup
+|Ctrl+K / Cmd+K |Search the canvas
+|===
+
+== Edit connections
+
+Select a connection line to show two buttons on it. Use *Remove connection* (trash) to
+delete just that line. Use *Insert node* (`+`) to open the node picker and place a node
+between the connected nodes. The new connections keep the original output and input ports.
+
+With the line focused, press Enter to select it, then use Tab to reach the buttons.
+Escape closes the picker without changing the connection. Each edit is one step for
+Ctrl+Z or Cmd+Z. Click *Save draft* to keep the change.
+
+== Map and inspect data
+
+Run the flow, select a node, and click *Map input fields* under *Parameters*. The *Input
+fields* pane opens to the left of the node editor, or above it when space is limited.
+The pane and form scroll independently. Drag a field into an expression-enabled parameter
+to insert a `$json` expression, including bracket notation for field names with spaces.
+You can also select a field to copy its expression and paste it into a parameter.
+Click *Hide input fields* to return to the regular editor width.
+
+Click *Show values* to preview the first value found for each field on the selected input
+source's current page. Samples for different fields can come from different items. Long
+strings are shortened, and arrays and objects show their sizes. Click *Hide values* to
+return to names and types. Values start hidden when you reopen the pane or switch nodes or runs.
+
+The Input and Output tabs load one page at a time. Search filters only that page. Click a
+table value to copy it. Click a row number to highlight the same position in the other tab.
+Filtering, reordering, or branching can change which item occupies that position.
+
+== Inspect execution errors
+
+When an execution fails, the editor shows the error above the canvas and marks failed
+nodes with a *Failed* label and a red outline. Click *Show node* to center the failed
+node and open its error in the node panel. Click *Show full error* to read long or
+multiline messages. These details also appear when you open a past execution.
+
+== Watch Log nodes
+
+Open *Debug* in the editor toolbar and execute the flow. Each *Log* node that runs
+successfully appears below the canvas with its name, completion time, and item count,
+most recent first. Select an entry to jump to the node and open its *Output* tab.
+The panel shows the current editor run, including webhook tests. A new run replaces its
+entries. Skipped nodes, pinned output, and reused upstream output do not add entries.
+
+== Test part of a flow
+
+Right-click a node or open its *Node actions* (`…`) menu to run part of the draft. These
+actions are also available in the node's details panel:
+
+* *Run through this node* starts at the trigger and stops after that node. Use it to
+  generate fresh input for the node.
+* *Run only this node* uses input from the completed run shown in the editor. Use it to
+  retry a node after editing it. The completed run must have retained data and the steps
+  that produced the input must be unchanged.
+
+Click *Pin output* in the Output tab to save an entire port's output on the draft. The total
+limit is 1 MiB per node. A manual run substitutes pinned output when it reaches that node,
+allowing downstream changes to be tested with stable fixtures. Production webhooks and
+scheduled runs ignore pins. Use *Unpin* to remove the fixtures. Saving or exporting the flow
+includes its pins, so remove sample data that should not be shared first.
+
+== Disable a node
+
+Open *Node actions* and choose *Disable node* to temporarily skip a step, such as an
+HTTP request. The node stays connected and forwards its input items unchanged, like
+*No Operation*. The canvas marks the node *Disabled* and shows the output that carries
+the items. Choose *Enable node* to run the original step again, or undo the toggle with
+Ctrl+Z or Cmd+Z. Save and publish the draft to change production behavior.
+
+Disabled nodes use `main` when declared, or the first declared non-error output
+(for example, *true* on If or the first rule on Switch). If that port has no connections,
+the items stop there. Multiple inputs are combined in the node's declared port order.
+The action is available on steps with an input and a normal output; triggers and Sticky
+Notes cannot be disabled.
+
+== Navigate the canvas
+
+Scroll with two fingers on a MacBook trackpad to pan horizontally, vertically, or
+diagonally. A mouse wheel pans too. To zoom, pinch on a supported trackpad, use
+Cmd+scroll (Ctrl+scroll outside macOS), or use the canvas zoom controls.
+
+Keep panning past the last node to find more space. The minimap includes the current
+view and the nodes, and shrinks again when neither needs the extra space. Use
+*Fit View* in the canvas controls to return to the flow.
+
+== Arrange and organize
+
+Give a node a *Display name* under *Parameters*. Connections and expressions still use
+the node's stable ID. To annotate the canvas, right-click an empty spot and choose
+*Add sticky note*. The note appears where you clicked, and its details open for editing.
+You can also add a *Sticky Note* from the palette.
+
+Right-click a node or use its *Node actions* (`…`) button to open its details, copy it,
+duplicate it, or delete it. The menu applies to that node even when other nodes are
+selected. A duplicate starts without connections. Deleting a node also removes its
+connections, and the last trigger is protected from deletion. Use Ctrl+Z or Cmd+Z to
+undo a deletion, and click *Save draft* to keep your edits. In read-only views, the
+menu offers *Open details*.
+
+Open canvas search with Ctrl+K or Cmd+K to find nodes, tidy the layout, toggle the minimap,
+or run editing actions. Select multiple nodes with Shift+click. Use the usual copy, paste,
+undo and redo shortcuts when the canvas has focus; Ctrl+D or Cmd+D duplicates the selection.
+
+Set a folder and comma-separated tags in *Flow settings*. The Flows page can filter by
+folder and search by name or tag. It also duplicates flows, downloads JSON, and imports
+JSON as a new inactive flow. Referenced credentials and sub-flows remain references.
