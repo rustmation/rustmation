@@ -1,0 +1,28 @@
+[package]
+name = "rustmation-auth"
+description = "Local users, password hashing, login sessions and rate limiting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustmation-db.workspace = true
+argon2.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+openidconnect.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+hex.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+sqlx.workspace = true

@@ -1,0 +1,363 @@
+use crate::{Error, SecretFields};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Field {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub secret: bool,
+    pub required: bool,
+}
+
+const fn field(name: &'static str, label: &'static str, secret: bool, required: bool) -> Field {
+    Field {
+        name,
+        label,
+        secret,
+        required,
+    }
+}
+
+const ORIGIN: Field = field("origin", "Allowed origin", false, true);
+const CLIENT_ID: Field = field("clientId", "Client ID", false, true);
+const CLIENT_SECRET: Field = field("clientSecret", "Client secret", true, true);
+const TOKEN_URL: Field = field("tokenUrl", "Token URL", false, true);
+const SCOPE: Field = field("scope", "Scopes", false, false);
+const API_KEY: Field = field("apiKey", "API key", true, true);
+const MODEL: Field = field("model", "Default model", false, false);
+const BASE_URL: Field = field("baseUrl", "Base URL", false, false);
+const INPUT_RATE: Field = field(
+    "inputPricePerMillion",
+    "USD per million input tokens",
+    false,
+    false,
+);
+const OUTPUT_RATE: Field = field(
+    "outputPricePerMillion",
+    "USD per million output tokens",
+    false,
+    false,
+);
+pub const OPPER_API: &str = "opperApi";
+pub const OPENROUTER_API: &str = "openRouterApi";
+const HOST: Field = field("host", "Host", false, true);
+const PORT: Field = field("port", "Port", false, false);
+const USERNAME: Field = field("username", "Username", false, true);
+const PASSWORD: Field = field("password", "Password", true, true);
+
+pub struct CredentialType {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub fields: &'static [Field],
+}
+
+pub const TYPES: &[CredentialType] = &[
+    CredentialType {
+        id: "webhookBearer",
+        label: "Webhook Bearer",
+        fields: &[field("token", "Bearer token", true, true)],
+    },
+    CredentialType {
+        id: "webhookBasic",
+        label: "Webhook Basic",
+        fields: &[USERNAME, PASSWORD],
+    },
+    CredentialType {
+        id: "webhookHeader",
+        label: "Webhook Header",
+        fields: &[
+            field("header", "Header name", false, true),
+            field("value", "Header value", true, true),
+        ],
+    },
+    CredentialType {
+        id: "httpBearer",
+        label: "HTTP Bearer",
+        fields: &[ORIGIN, field("token", "Bearer token", true, true)],
+    },
+    CredentialType {
+        id: "httpBasic",
+        label: "HTTP Basic",
+        fields: &[ORIGIN, USERNAME, PASSWORD],
+    },
+    CredentialType {
+        id: "httpHeader",
+        label: "HTTP Header",
+        fields: &[
+            ORIGIN,
+            field("header", "Header name", false, true),
+            field("value", "Header value", true, true),
+        ],
+    },
+    CredentialType {
+        id: "httpQueryKey",
+        label: "HTTP Query Key",
+        fields: &[
+            ORIGIN,
+            field("parameter", "Parameter name", false, true),
+            field("value", "Parameter value", true, true),
+        ],
+    },
+    CredentialType {
+        id: "oauth2ClientCredentials",
+        label: "OAuth 2 Client Credentials",
+        fields: &[ORIGIN, CLIENT_ID, CLIENT_SECRET, TOKEN_URL, SCOPE],
+    },
+    CredentialType {
+        id: "oauth2AuthorizationCode",
+        label: "OAuth 2 Authorization Code",
+        fields: &[
+            ORIGIN,
+            CLIENT_ID,
+            CLIENT_SECRET,
+            TOKEN_URL,
+            SCOPE,
+            field("authorizationUrl", "Authorization URL", false, true),
+        ],
+    },
+    CredentialType {
+        id: "anthropicApi",
+        label: "Anthropic API",
+        fields: &[API_KEY, BASE_URL, MODEL, INPUT_RATE, OUTPUT_RATE],
+    },
+    CredentialType {
+        id: "openAiApi",
+        label: "OpenAI-compatible API",
+        fields: &[API_KEY, BASE_URL, MODEL, INPUT_RATE, OUTPUT_RATE],
+    },
+    CredentialType {
+        id: OPPER_API,
+        label: "Opper AI",
+        fields: &[API_KEY, MODEL, INPUT_RATE, OUTPUT_RATE],
+    },
+    CredentialType {
+        id: OPENROUTER_API,
+        label: "OpenRouter",
+        fields: &[API_KEY, MODEL, INPUT_RATE, OUTPUT_RATE],
+    },
+    CredentialType {
+        id: "ollama",
+        label: "Ollama",
+        fields: &[
+            field("baseUrl", "Base URL", false, true),
+            field("apiKey", "API key", true, false),
+            MODEL,
+            INPUT_RATE,
+            OUTPUT_RATE,
+        ],
+    },
+    CredentialType {
+        id: "mcpServer",
+        label: "MCP Server",
+        fields: &[
+            field("baseUrl", "Streamable HTTP URL", false, true),
+            field("token", "Bearer token", true, false),
+        ],
+    },
+    CredentialType {
+        id: "smtp",
+        label: "SMTP",
+        fields: &[
+            HOST,
+            PORT,
+            USERNAME,
+            PASSWORD,
+            field("tls", "TLS (starttls or implicit)", false, false),
+        ],
+    },
+    CredentialType {
+        id: "postgres",
+        label: "PostgreSQL",
+        fields: &[
+            HOST,
+            PORT,
+            USERNAME,
+            PASSWORD,
+            field("database", "Database", false, true),
+            field("tls", "TLS (verify-full or disable)", false, false),
+        ],
+    },
+    CredentialType {
+        id: "mysql",
+        label: "MySQL",
+        fields: &[
+            HOST,
+            PORT,
+            USERNAME,
+            PASSWORD,
+            field("database", "Database", false, true),
+            field("tls", "TLS (verify-full or disable)", false, false),
+        ],
+    },
+    CredentialType {
+        id: "redis",
+        label: "Redis / Valkey",
+        fields: &[
+            HOST,
+            PORT,
+            field("username", "Username", false, false),
+            field("password", "Password", true, false),
+            field("database", "Database index", false, false),
+            field("tls", "TLS (verify-full or disable)", false, false),
+        ],
+    },
+    CredentialType {
+        id: "telegramBot",
+        label: "Telegram Bot",
+        fields: &[ORIGIN, field("token", "Bot token", true, true)],
+    },
+    CredentialType {
+        id: "s3",
+        label: "S3-compatible storage",
+        fields: &[
+            field("baseUrl", "S3 endpoint URL", false, true),
+            field("bucket", "Bucket", false, true),
+            field("region", "Region", false, true),
+            field("accessKeyId", "Access key ID", true, true),
+            field("secretAccessKey", "Secret access key", true, true),
+            field("sessionToken", "Session token", true, false),
+        ],
+    },
+    CredentialType {
+        id: "sftp",
+        label: "SFTP",
+        fields: &[
+            HOST,
+            PORT,
+            USERNAME,
+            PASSWORD,
+            field(
+                "fingerprint",
+                "SSH host key SHA256 fingerprint",
+                false,
+                false,
+            ),
+        ],
+    },
+    CredentialType {
+        id: "imap",
+        label: "IMAP",
+        fields: &[HOST, PORT, USERNAME, PASSWORD],
+    },
+    CredentialType {
+        id: "kafka",
+        label: "Kafka",
+        fields: &[
+            HOST,
+            PORT,
+            field("username", "Username", false, false),
+            field("password", "Password", true, false),
+            field("tls", "TLS (verify-full or disable)", false, false),
+        ],
+    },
+    CredentialType {
+        id: "mqtt",
+        label: "MQTT",
+        fields: &[
+            HOST,
+            PORT,
+            field("username", "Username", false, false),
+            field("password", "Password", true, false),
+            field("tls", "TLS (verify-full or disable)", false, false),
+        ],
+    },
+];
+
+pub fn by_id(id: &str) -> Option<&'static CredentialType> {
+    TYPES.iter().find(|ty| ty.id == id)
+}
+
+impl CredentialType {
+    pub fn inbound_secret(&self) -> Option<&'static str> {
+        match self.id {
+            "webhookBearer" => Some("token"),
+            "webhookBasic" => Some("password"),
+            "webhookHeader" => Some("value"),
+            _ => None,
+        }
+    }
+
+    pub fn testable(&self) -> bool {
+        self.id.starts_with("http")
+            || self.id.starts_with("oauth2")
+            || matches!(
+                self.id,
+                "smtp"
+                    | "postgres"
+                    | "mysql"
+                    | "redis"
+                    | "telegramBot"
+                    | "s3"
+                    | "sftp"
+                    | "imap"
+                    | "kafka"
+                    | "mqtt"
+            )
+    }
+
+    /// Validate and separate the public metadata from material to seal. Secret
+    /// values are never included in an error or echoed by this boundary.
+    pub fn split(
+        &self,
+        fields: BTreeMap<String, String>,
+        creating: bool,
+    ) -> Result<(BTreeMap<String, String>, SecretFields), Error> {
+        let mut public = BTreeMap::new();
+        let mut secrets = SecretFields::default();
+        let fields: Vec<_> = fields
+            .into_iter()
+            .map(|(name, value)| (name, zeroize::Zeroizing::new(value)))
+            .collect();
+        for (name, value) in fields {
+            let field = self
+                .fields
+                .iter()
+                .find(|field| field.name == name)
+                .ok_or(Error::UnknownField)?;
+            if value.len() > 16 * 1024 {
+                return Err(Error::FieldTooLong(field.name));
+            }
+            if field.secret {
+                if !value.is_empty() {
+                    secrets.insert(name, value.as_str());
+                }
+            } else if field.required && value.trim().is_empty() {
+                return Err(Error::RequiredField(field.name));
+            } else {
+                let value = value.trim();
+                if matches!(
+                    field.name,
+                    "origin" | "baseUrl" | "authorizationUrl" | "tokenUrl"
+                ) && !value.is_empty()
+                {
+                    validate_url(field.name, value)?;
+                }
+                public.insert(name, value.to_owned());
+            }
+        }
+        if creating {
+            for field in self.fields.iter().filter(|field| field.required) {
+                if !public.contains_key(field.name) && secrets.get(field.name).is_none() {
+                    return Err(Error::RequiredField(field.name));
+                }
+            }
+        }
+        Ok((public, secrets))
+    }
+}
+
+fn validate_url(field: &'static str, text: &str) -> Result<(), Error> {
+    let url = url::Url::parse(text).map_err(|_| Error::InvalidUrl(field))?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(Error::InvalidUrl(field));
+    }
+    if field == "origin" && (url.path() != "/" || url.query().is_some() || url.fragment().is_some())
+    {
+        return Err(Error::InvalidOrigin);
+    }
+    Ok(())
+}

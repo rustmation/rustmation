@@ -1,0 +1,186 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import './appearance/palettes.css';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.625rem;
+  color-scheme: light dark;
+  --canvas-node-highlight: var(--primary);
+  --canvas-node-focus: var(--ring);
+  /* Category colors identify the same nodes in every scheme. */
+  --node-cat-trigger: oklch(0.62 0.17 45);
+  --node-cat-ai: oklch(0.55 0.2 295);
+  --node-cat-flow: oklch(0.58 0.15 230);
+  --node-cat-data: oklch(0.56 0.14 175);
+  --node-cat-network: oklch(0.55 0.16 260);
+  --node-cat-integration: oklch(0.58 0.17 340);
+  --node-cat-utility: oklch(0.52 0.03 260);
+  --node-cat-other: oklch(0.6 0.15 155);
+}
+
+:root[data-scheme] {
+  color-scheme: light;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --node-cat-trigger: oklch(0.76 0.14 50);
+  --node-cat-ai: oklch(0.74 0.15 295);
+  --node-cat-flow: oklch(0.74 0.12 230);
+  --node-cat-data: oklch(0.76 0.12 175);
+  --node-cat-network: oklch(0.72 0.13 260);
+  --node-cat-integration: oklch(0.75 0.14 340);
+  --node-cat-utility: oklch(0.72 0.03 260);
+  --node-cat-other: oklch(0.7 0.15 155);
+}
+
+/* shadcn-vue "neutral" theme with a green primary, plus run-status colours. */
+/* Canvas node content always uses these colors for its current light/dark mode. */
+:root:where(:not([data-scheme])), [data-scheme='default-light'], .canvas-node-colors {
+  --theme-color: #ffffff;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.6 0.15 155);
+  --primary-foreground: oklch(0.985 0 0);
+  --primary-text: var(--primary);
+  --destructive-button: var(--destructive);
+  --destructive-button-hover: color-mix(in oklab, var(--destructive) 90%, transparent);
+  --destructive-button-text: white;
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.6 0.15 155);
+  --success: oklch(0.63 0.17 150);
+  --info: oklch(0.6 0.19 255);
+  --warning: oklch(0.75 0.17 75);
+  /* JSON syntax highlighting. */
+  --json-key: oklch(0.5 0.16 260);
+  --json-string: oklch(0.52 0.14 150);
+  --json-number: oklch(0.58 0.17 45);
+  --json-literal: oklch(0.52 0.2 320);
+}
+
+:root.dark:where(:not([data-scheme])), [data-scheme='default-dark'], .dark .canvas-node-colors {
+  --theme-color: #081f33;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.7 0.15 155);
+  --primary-foreground: oklch(0.145 0 0);
+  --primary-text: var(--primary);
+  --destructive-button: color-mix(in oklab, var(--destructive) 60%, transparent);
+  --destructive-button-hover: color-mix(in oklab, var(--destructive) 90%, transparent);
+  --destructive-button-text: white;
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.7 0.15 155);
+  --success: oklch(0.72 0.17 150);
+  --info: oklch(0.7 0.15 255);
+  --warning: oklch(0.8 0.15 75);
+  --json-key: oklch(0.76 0.12 250);
+  --json-string: oklch(0.78 0.14 150);
+  --json-number: oklch(0.8 0.13 60);
+  --json-literal: oklch(0.76 0.15 320);
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-text: var(--primary-text);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-info: var(--info);
+  --color-warning: var(--warning);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #app {
+    height: 100%;
+    margin: 0;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: system-ui, sans-serif;
+  }
+}
+
+/* Use a visible ring where translucent library defaults can blend into themed surfaces. */
+:root[data-scheme]:not([data-scheme^='default-']) :where(button, input, textarea, select, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+:root[data-scheme='modern-pulse-dark'] a.text-primary-text {
+  text-decoration: underline;
+}
+
+:root[data-scheme^='modern-pulse-'] header nav a[aria-current='page'] {
+  color: var(--primary-text);
+}
+
+/* Tokens from src/lib/jsonHighlight.ts (JsonView, JsonTextarea). */
+.json-key {
+  color: var(--json-key);
+}
+.json-string {
+  color: var(--json-string);
+}
+.json-number {
+  color: var(--json-number);
+}
+.json-boolean,
+.json-null {
+  color: var(--json-literal);
+}
+.json-punct {
+  color: var(--muted-foreground);
+}
+.json-plain {
+  color: var(--foreground);
+}

@@ -1,0 +1,11 @@
+{
+  "id":"bench-wait",
+  "name":"Benchmark: wait heavy",
+  "active":false,
+  "settings":{"executionOrder":"v1"},
+  "nodes":[
+    {"id":"webhook","name":"Webhook","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"webhookId":"bench-wait","parameters":{"path":"bench-wait","httpMethod":"POST","responseMode":"onReceived"}},
+    {"id":"wait","name":"Wait","type":"n8n-nodes-base.wait","typeVersion":1.1,"position":[200,0],"parameters":{"resume":"timeInterval","amount":10,"unit":"seconds"},"webhookId":"bench-wait-resume"}
+  ],
+  "connections":{"Webhook":{"main":[[{"node":"Wait","type":"main","index":0}]]}}
+}

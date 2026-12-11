@@ -1,0 +1,264 @@
+syntax = "proto3";
+
+package rustmation.v1;
+
+import "rustmation/v1/flow.proto";
+
+// Executing flows and inspecting runs. Status updates never carry item
+// data; node input/output is fetched page by page with GetNodeData.
+service RunService {
+  rpc StartRun(StartRunRequest) returns (StartRunResponse);
+  rpc RetryRun(RetryRunRequest) returns (RetryRunResponse);
+  rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
+  rpc GetRun(GetRunRequest) returns (GetRunResponse);
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+  rpc ListChildRuns(ListChildRunsRequest) returns (ListChildRunsResponse);
+  rpc ListAgentSteps(ListAgentStepsRequest) returns (ListAgentStepsResponse);
+  // Streams the run state whenever it changes, until the run finishes.
+  rpc WatchRun(WatchRunRequest) returns (stream WatchRunResponse);
+  rpc GetNodeData(GetNodeDataRequest) returns (GetNodeDataResponse);
+  rpc GetNodePin(GetNodePinRequest) returns (GetNodePinResponse);
+  rpc DeleteRun(DeleteRunRequest) returns (DeleteRunResponse);
+  rpc DeleteRuns(DeleteRunsRequest) returns (DeleteRunsResponse);
+}
+
+message Run {
+  string id = 1;
+  string flow_id = 2;
+  // queued | running | waiting | succeeded | failed | cancelled
+  string status = 3;
+  // manual | webhook | ...
+  string trigger = 4;
+  // manual (editor) | trigger
+  string mode = 5;
+  string error = 6;
+  int32 attempts = 7;
+  // RFC 3339 timestamps; empty when not set.
+  string created_at = 8;
+  string started_at = 9;
+  string finished_at = 10;
+  // While waiting: when the run continues.
+  string resume_at = 11;
+  // Executed a definition that differs from the saved flow.
+  bool draft = 12;
+  // Resolved at enqueue time; manual runs always use FULL.
+  DataPolicy data_policy = 13;
+  // Node output payloads were discarded after completion.
+  bool data_discarded = 14;
+  string trigger_node_id = 15;
+  string retry_of = 16;
+  string parent_run_id = 17;
+  string parent_flow_id = 18;
+  string parent_node_id = 19;
+  // Zero for an unsaved draft or a run from before versioning.
+  int64 flow_version = 20;
+}
+
+message NodeRunState {
+  string node_id = 1;
+  // running | waiting | succeeded | failed | skipped
+  string status = 2;
+  // Output port -> number of items.
+  map<string, int64> item_counts = 3;
+  string error = 4;
+  string started_at = 5;
+  string finished_at = 6;
+  string resume_at = 7;
+  int32 attempts = 8;
+  int32 error_count = 9;
+  // Set during a retry backoff, even if a worker is still holding the run.
+  string retry_at = 10;
+  // Provider token and estimated cost metadata, if applicable.
+  string usage_json = 11;
+}
+
+message RunState {
+  Run run = 1;
+  // Nodes that started; nodes not listed have not run (yet).
+  repeated NodeRunState nodes = 2;
+  AiUsage usage = 3;
+}
+
+message AiUsage {
+  uint64 input_tokens = 1;
+  uint64 output_tokens = 2;
+  // USD in millionths; unset when no model usage has a price configured.
+  optional uint64 cost_micros = 3;
+}
+
+message StartRunRequest {
+  string flow_id = 1;
+  // Run input as a JSON document; empty = {}.
+  string input_json = 2;
+  // Optional unsaved definition to execute instead of the saved flow
+  // (nodes, edges and settings are used).
+  Flow draft = 3;
+  // Empty selects the first trigger.
+  string trigger_node_id = 4;
+  // Restrict draft execution to this node and its ancestors.
+  string target_node_id = 5;
+  // Reuse a compatible completed run's outputs for the target's ancestors.
+  string reuse_run_id = 6;
+}
+
+message StartRunResponse {
+  string run_id = 1;
+}
+
+message RetryRunRequest {
+  string run_id = 1;
+  RetryFrom from = 2;
+  // Requires an unchanged graph when resuming from the failed node.
+  bool use_saved_definition = 3;
+}
+
+enum RetryFrom {
+  RETRY_FROM_UNSPECIFIED = 0;
+  RETRY_FROM_START = 1;
+  RETRY_FROM_FAILED_NODE = 2;
+}
+
+message RetryRunResponse {
+  string run_id = 1;
+}
+
+message CancelRunRequest {
+  string run_id = 1;
+}
+
+message CancelRunResponse {
+  string status = 1;
+}
+
+message DeleteRunRequest {
+  string run_id = 1;
+}
+
+message DeleteRunResponse {}
+
+message DeleteRunsRequest {
+  string flow_id = 1;
+  // RFC 3339; delete completed runs created strictly before this timestamp.
+  string before = 2;
+}
+
+message DeleteRunsResponse {
+  uint64 deleted = 1;
+}
+
+message GetRunRequest {
+  string run_id = 1;
+}
+
+message GetRunResponse {
+  RunState state = 1;
+  // The definition snapshot the run executed (nodes and edges).
+  Flow definition = 2;
+}
+
+message ListRunsRequest {
+  string flow_id = 1;
+  // Default 20, max 100.
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message ListRunsResponse {
+  repeated Run runs = 1;
+  int64 total = 2;
+}
+
+message ListChildRunsRequest {
+  string run_id = 1;
+  string node_id = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message ListChildRunsResponse {
+  repeated Run runs = 1;
+  int64 total = 2;
+}
+
+message ListAgentStepsRequest {
+  string run_id = 1;
+  string node_id = 2;
+  int32 limit = 3;
+  int32 offset = 4;
+}
+
+message AgentStep {
+  int32 attempt = 1;
+  int32 item_index = 2;
+  int32 ordinal = 3;
+  string recorded_at = 4;
+  // An agent message plus optional usage metadata.
+  string step_json = 5;
+}
+
+message ListAgentStepsResponse {
+  repeated AgentStep steps = 1;
+  int64 total = 2;
+}
+
+message WatchRunRequest {
+  string run_id = 1;
+}
+
+message WatchRunResponse {
+  RunState state = 1;
+}
+
+enum DataSide {
+  DATA_SIDE_UNSPECIFIED = 0;
+  DATA_SIDE_INPUT = 1;
+  DATA_SIDE_OUTPUT = 2;
+}
+
+// Where a page of items comes from: an output port of `node_id`. For the
+// input side, `to_port` is the input port the edge feeds.
+message DataSource {
+  string node_id = 1;
+  string port = 2;
+  string to_port = 3;
+  int64 item_count = 4;
+}
+
+message GetNodeDataRequest {
+  string run_id = 1;
+  string node_id = 2;
+  DataSide side = 3;
+  // Which source to read; empty = the first one with items.
+  string source_node_id = 4;
+  string source_port = 5;
+  int64 offset = 6;
+  // Default 50, max 500.
+  int32 limit = 7;
+}
+
+message GetNodeDataResponse {
+  // All sources for this node and side, for the source/port selector.
+  repeated DataSource sources = 1;
+  DataSource selected = 2;
+  // JSON array with the requested page of items.
+  string items_json = 3;
+  int64 total = 4;
+  int64 offset = 5;
+  // Node status and error, if it ran.
+  string status = 6;
+  string error = 7;
+  // Data sources and statuses still describe the run when payloads were discarded.
+  bool data_discarded = 8;
+  // The node was disabled in this run's definition.
+  bool node_disabled = 9;
+}
+
+message GetNodePinRequest {
+  string run_id = 1;
+  string node_id = 2;
+  string port = 3;
+}
+
+message GetNodePinResponse {
+  string items_json = 1;
+}

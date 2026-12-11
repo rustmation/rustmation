@@ -1,0 +1,81 @@
+# Dev:          docker compose -f docker/compose.yml up -d postgres
+# Self-hosting: docker compose -f docker/compose.yml --profile stack up -d --build
+name: rustmation
+
+x-rust-env: &rust-env
+  DATABASE_URL: postgres://rustmation:rustmation@postgres:5432/rustmation
+  RUST_LOG: info
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  RUSTMATION_PLUGIN_DIR: /plugins
+  RUSTMATION_PLUGIN_HTTP_ALLOW: ${RUSTMATION_PLUGIN_HTTP_ALLOW:-}
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: rustmation
+      POSTGRES_PASSWORD: rustmation
+      POSTGRES_DB: rustmation
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rustmation"]
+      interval: 2s
+      retries: 30
+
+  server:
+    profiles: [stack]
+    build: { context: .., dockerfile: docker/Dockerfile, target: server }
+    environment:
+      <<: *rust-env
+      # First login; only used while no user exists. Set both in .env.
+      RUSTMATION_BOOTSTRAP_ADMIN_EMAIL: ${RUSTMATION_BOOTSTRAP_ADMIN_EMAIL:-}
+      RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD: ${RUSTMATION_BOOTSTRAP_ADMIN_PASSWORD:-}
+      RUSTMATION_ENABLE_SHELL_NODE: ${RUSTMATION_ENABLE_SHELL_NODE:-false}
+      RUSTMATION_ENABLE_VECTOR_STORE: ${RUSTMATION_ENABLE_VECTOR_STORE:-false}
+      RUSTMATION_CREDENTIALS_PUBLIC_KEY: ${RUSTMATION_CREDENTIALS_PUBLIC_KEY:-}
+      RUSTMATION_PUBLIC_BASE_URL: ${RUSTMATION_PUBLIC_BASE_URL:-}
+      RUSTMATION_WEBHOOK_MAX_BODY_BYTES: ${RUSTMATION_WEBHOOK_MAX_BODY_BYTES:-10485760}
+      RUSTMATION_MCP_ALLOWED_HOSTS: ${RUSTMATION_MCP_ALLOWED_HOSTS:-}
+    ports:
+      - "8080:8080"
+    volumes:
+      - ${RUSTMATION_PLUGIN_HOST_DIRECTORY:-../target/plugins}:/plugins:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  worker:
+    profiles: [stack]
+    build: { context: .., dockerfile: docker/Dockerfile, target: worker }
+    environment:
+      <<: *rust-env
+      RUSTMATION_ENABLE_SHELL_NODE: ${RUSTMATION_ENABLE_SHELL_NODE:-false}
+      RUSTMATION_ENABLE_VECTOR_STORE: ${RUSTMATION_ENABLE_VECTOR_STORE:-false}
+      # HTTP Request nodes may not reach the compose network or the host.
+      RUSTMATION_HTTP_DENY_PRIVATE_NETWORKS: "true"
+      RUSTMATION_WORKER_METRICS_LISTEN: "0.0.0.0:9091"
+    deploy:
+      replicas: 2
+    volumes:
+      - ${RUSTMATION_PLUGIN_HOST_DIRECTORY:-../target/plugins}:/plugins:ro
+    depends_on:
+      server: { condition: service_started } # server applies migrations
+
+  admin-ui:
+    profiles: [stack]
+    build: { context: .., dockerfile: docker/admin-ui.Dockerfile }
+    ports:
+      - "8000:80"
+    depends_on: [server]
+
+  jaeger:
+    profiles: [observability]
+    image: jaegertracing/jaeger:2.13.0
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4317:4317"
+
+volumes:
+  pgdata:

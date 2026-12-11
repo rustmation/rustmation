@@ -1,0 +1,48 @@
+= Architecture
+
+.Runtime topology
+[mermaid]
+----
+flowchart LR
+  UI[Admin UI<br/>Vue 3] -- gRPC-Web --> S[Server<br/>tonic + axum]
+  H[Webhooks / events / cron] --> S
+  S -- enqueue runs --> PG[(PostgreSQL)]
+  W1[Worker] -- claim SKIP LOCKED --> PG
+  W2[Worker] -- claim SKIP LOCKED --> PG
+----
+
+Server:: Hosts the gRPC-Web API for the Admin UI, receives webhooks and owns cron and event triggers.
+Every trigger ends in the same action: insert a `queued` row into `runs`.
+Worker:: Claims queued (or due waiting) runs with `FOR UPDATE SKIP LOCKED`, wakes up on `NOTIFY runs_queued`, and executes the flow DAG.
+Each node's status is stored in `node_runs` and its output in `node_run_outputs`, so a retried run resumes after the last completed node.
+Workers requeue runs whose worker stopped sending heartbeats.
+PostgreSQL:: System of record and job queue. All tenant-owned rows carry `tenant_id`.
+
+== Flows
+
+A flow is a directed acyclic graph with exactly one trigger node (Start).
+Data flows as lists of items over named ports: an edge connects an output port of one node to an input port of another.
+Nodes run in topological order; a node runs if at least one incoming edge carries items, otherwise it is skipped.
+A run executes a snapshot of the definition stored in `runs.definition`.
+See xref:nodes.adoc[] for the port semantics of each node.
+
+.Execution of one node
+[mermaid]
+----
+sequenceDiagram
+  participant W as Worker
+  participant PG as PostgreSQL
+  participant UI as Admin UI (via server)
+  W->>PG: node_runs: running
+  PG-->>UI: NOTIFY run_events (run id only)
+  W->>PG: load predecessor outputs (node_run_outputs)
+  W->>W: execute node
+  W->>PG: node_run_outputs + node_runs: succeeded, item counts
+  PG-->>UI: NOTIFY run_events
+  UI->>PG: GetNodeData (one page, on demand)
+----
+
+== Nodes
+
+Built-in nodes are Rust implementations of the `Node` trait in `crates/nodes`.
+Custom nodes are WASM components implementing the `rustmation:node` WIT world from `crates/plugin-sdk/wit`.

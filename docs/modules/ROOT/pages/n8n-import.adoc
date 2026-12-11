@@ -1,0 +1,36 @@
+= Import an n8n workflow
+
+[NOTE]
+====
+n8n workflow import is experimental. Compatibility depends on node types, node
+versions and configuration. Review the conversion report and test the imported
+draft before publishing it.
+====
+
+Export one workflow as JSON from n8n. In *Flows*, choose *Import n8n*, upload the
+file, and review the conversion report. The importer accepts files up to 2 MiB
+and 500 nodes. Saving creates an inactive draft, even if the original workflow
+was active.
+
+The report identifies converted nodes, nodes that need review, and unsupported
+types. Unsupported nodes become pass-through nodes with sticky notes so you can
+find and replace them on the canvas. Check the report before running the workflow,
+especially for unsupported branches, expressions, and attached AI tools. The
+converter does not evaluate JavaScript. Simple expressions such as
+`{{ $json.name.toUpperCase() }}` translate to `{{ $json.name.upper() }}`.
+
+Map credential placeholders to credentials in the current tenant. Create a
+missing credential in *Credentials*, then reopen the import and choose it.
+Credential IDs from n8n do not carry over. JavaScript from Code nodes still needs
+review for n8n-specific item wrappers and helper functions.
+
+To print the graph and report without a running server:
+
+[source,shell]
+----
+rustmation-server import n8n workflow.json
+----
+
+The `ImportService.ImportN8n` RPC and `import_n8n_workflow` MCP tool also support
+preview and saving. For either interface, map placeholders using
+`node_id:field` keys and existing Rustmation credential IDs as values.

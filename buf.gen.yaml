@@ -1,0 +1,9 @@
+# TypeScript client for the Admin UI (`just proto`). Rust code is generated
+# by crates/server/build.rs at compile time and is not committed.
+version: v2
+clean: true
+plugins:
+  - local: admin-ui/node_modules/.bin/protoc-gen-es
+    out: admin-ui/src/gen
+    include_imports: true
+    opt: target=ts

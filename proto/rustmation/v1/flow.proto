@@ -1,0 +1,282 @@
+syntax = "proto3";
+
+package rustmation.v1;
+
+// Flow management for the Admin UI. Tenant is taken from the caller's
+// identity, never from the request body.
+service FlowService {
+  rpc ListFlows(ListFlowsRequest) returns (ListFlowsResponse);
+  rpc GetFlow(GetFlowRequest) returns (GetFlowResponse);
+  // Creates an empty flow that already contains a Start node.
+  rpc CreateFlow(CreateFlowRequest) returns (CreateFlowResponse);
+  rpc SaveFlow(SaveFlowRequest) returns (SaveFlowResponse);
+  rpc DeleteFlow(DeleteFlowRequest) returns (DeleteFlowResponse);
+  rpc ListNodeTypes(ListNodeTypesRequest) returns (ListNodeTypesResponse);
+  rpc InspectNodePorts(InspectNodePortsRequest) returns (InspectNodePortsResponse);
+  rpc RotateLegacyWebhookSecret(RotateLegacyWebhookSecretRequest) returns (RotateLegacyWebhookSecretResponse);
+  rpc GetFlowTriggers(GetFlowTriggersRequest) returns (GetFlowTriggersResponse);
+  rpc ListenForWebhook(ListenForWebhookRequest) returns (ListenForWebhookResponse);
+  rpc GetWebhookListener(GetWebhookListenerRequest) returns (GetWebhookListenerResponse);
+  rpc CancelWebhookListener(CancelWebhookListenerRequest) returns (CancelWebhookListenerResponse);
+  rpc ListExpressionFunctions(ListExpressionFunctionsRequest) returns (ListExpressionFunctionsResponse);
+  rpc PreviewExpression(PreviewExpressionRequest) returns (PreviewExpressionResponse);
+}
+
+message InspectNodePortsRequest {
+  string type = 1;
+  string config_json = 2;
+}
+
+message InspectNodePortsResponse {
+  repeated string outputs = 1;
+}
+
+message ListExpressionFunctionsRequest {}
+
+message ListExpressionFunctionsResponse {
+  repeated ExpressionFunction functions = 1;
+}
+
+message ExpressionFunction {
+  string name = 1;
+  string signature = 2;
+  string description = 3;
+  string group = 4;
+}
+
+message PreviewExpressionRequest {
+  // Empty evaluates against an empty input item.
+  string run_id = 1;
+  string node_id = 2;
+  // An expression, or a template containing one or more expressions.
+  string expression = 3;
+  // Used when no run is selected. Empty selects the default environment.
+  string environment = 4;
+}
+
+message PreviewExpressionResponse {
+  string result_json = 1;
+}
+
+message ListenForWebhookRequest {
+  string flow_id = 1;
+  string node_id = 2;
+  Flow draft = 3;
+}
+
+message ListenForWebhookResponse {
+  string listener_id = 1;
+  // Relative URL with a single-use token.
+  string path = 2;
+}
+
+message GetWebhookListenerRequest {
+  string listener_id = 1;
+}
+
+message GetWebhookListenerResponse {
+  // Empty while waiting; expired listeners return NOT_FOUND.
+  string run_id = 1;
+}
+
+message CancelWebhookListenerRequest {
+  string listener_id = 1;
+}
+
+message CancelWebhookListenerResponse {}
+
+message RotateLegacyWebhookSecretRequest {
+  string flow_id = 1;
+}
+
+message RotateLegacyWebhookSecretResponse {
+  // Shown once. Supply as the `/hooks/{flow_id}` bearer token.
+  string secret = 1;
+}
+
+message GetFlowTriggersRequest {
+  string flow_id = 1;
+}
+
+message GetFlowTriggersResponse {
+  string tenant_slug = 1;
+  repeated TriggerRegistration registrations = 2;
+}
+
+message TriggerRegistration {
+  string node_id = 1;
+  string kind = 2;
+  string path = 3;
+  string next_fire_at = 4;
+}
+
+message Flow {
+  // Empty when creating a new flow.
+  string id = 1;
+  string name = 2;
+  bool enabled = 3;
+  repeated FlowNode nodes = 4;
+  repeated FlowEdge edges = 5;
+  // RFC 3339; output only.
+  string updated_at = 6;
+  // Most recent run; output only, set by ListFlows.
+  LastRun last_run = 7;
+  // When omitted on SaveFlow, preserve existing settings.
+  FlowSettings settings = 8;
+  // Output only. Whether this flow can receive failures from another flow.
+  bool has_error_trigger = 9;
+  // Output only. Whether this flow accepts an Execute Flow call.
+  bool has_subflow_trigger = 10;
+  // Output only. Zero published version means the flow has never been published.
+  int64 draft_version = 11;
+  int64 published_version = 12;
+}
+
+message FlowSettings {
+  // UNSPECIFIED uses the tenant default.
+  DataPolicy data_policy = 1;
+  string error_flow_id = 2;
+  uint32 timeout_ms = 3;
+  string folder = 4;
+  repeated string tags = 5;
+  // Zero means no per-flow concurrency limit.
+  uint32 max_concurrent_runs = 6;
+  // Empty selects the default environment.
+  string environment = 7;
+}
+
+enum DataPolicy {
+  DATA_POLICY_UNSPECIFIED = 0;
+  DATA_POLICY_FULL = 1;
+  DATA_POLICY_ON_ERROR = 2;
+  DATA_POLICY_NONE = 3;
+}
+
+message LastRun {
+  string id = 1;
+  // queued | running | waiting | succeeded | failed | cancelled
+  string status = 2;
+  // RFC 3339
+  string at = 3;
+}
+
+message FlowNode {
+  string id = 1;
+  // Node type id, e.g. "core.set".
+  string type = 2;
+  // Node configuration as a JSON document.
+  string config_json = 3;
+  double x = 4;
+  double y = 5;
+  NodeSettings settings = 6;
+  string name = 7;
+  // Port name to an array of pinned items. Used only in editor runs.
+  string pin_data_json = 8;
+  // Skip execution and forward incoming items unchanged.
+  bool disabled = 9;
+}
+
+message NodeSettings {
+  RetrySettings retry = 1;
+  uint32 timeout_ms = 2;
+  OnError on_error = 3;
+}
+
+message RetrySettings {
+  uint32 max_attempts = 1;
+  Backoff backoff = 2;
+  uint32 delay_ms = 3;
+  uint32 max_delay_ms = 4;
+}
+
+enum Backoff {
+  BACKOFF_UNSPECIFIED = 0;
+  BACKOFF_FIXED = 1;
+  BACKOFF_EXPONENTIAL = 2;
+}
+
+enum OnError {
+  ON_ERROR_UNSPECIFIED = 0;
+  ON_ERROR_STOP = 1;
+  ON_ERROR_CONTINUE = 2;
+  ON_ERROR_ERROR_OUTPUT = 3;
+}
+
+message FlowEdge {
+  string from = 1;
+  string to = 2;
+  // Output port of `from`; empty = "main".
+  string from_port = 3;
+  // Input port of `to`; empty = "main".
+  string to_port = 4;
+}
+
+message NodeType {
+  string type = 1;
+  string display_name = 2;
+  // Palette group, e.g. "Flow", "Data", "Network".
+  string category = 3;
+  string description = 4;
+  // Lucide icon name (kebab-case), e.g. "globe", or a Rustmation brand glyph as
+  // "brand:<name>", e.g. "brand:redis"; see admin-ui/src/lib/icons.ts.
+  string icon = 5;
+  repeated string inputs = 6;
+  // Static output ports; see dynamic_outputs.
+  repeated string outputs = 7;
+  // Output ports derive from the config (Switch: one per rule, "fallback").
+  bool dynamic_outputs = 8;
+  bool trigger = 9;
+  // Config form description: {"fields": [{name, label, type, ...}]}.
+  string config_schema_json = 10;
+  repeated NodeCredentialField credentials = 11;
+}
+
+message NodeCredentialField {
+  string field = 1;
+  repeated string types = 2;
+  bool required = 3;
+}
+
+message ListFlowsRequest {}
+
+message ListFlowsResponse {
+  repeated Flow flows = 1;
+}
+
+message GetFlowRequest {
+  string id = 1;
+}
+
+message GetFlowResponse {
+  Flow flow = 1;
+}
+
+message CreateFlowRequest {
+  string name = 1;
+}
+
+message CreateFlowResponse {
+  Flow flow = 1;
+}
+
+message SaveFlowRequest {
+  Flow flow = 1;
+  string message = 2;
+  int64 expected_draft_version = 3;
+}
+
+message SaveFlowResponse {
+  Flow flow = 1;
+}
+
+message DeleteFlowRequest {
+  string id = 1;
+}
+
+message DeleteFlowResponse {}
+
+message ListNodeTypesRequest {}
+
+message ListNodeTypesResponse {
+  repeated NodeType types = 1;
+}

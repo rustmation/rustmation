@@ -1,0 +1,92 @@
+= Integrations
+
+Integration nodes use credentials selected on the node. Save a separate credential
+for each destination. Test its connection from the *Credentials* page.
+
+Nodes for a specific product show a simplified version of that product's logo, drawn in the
+same line style as the other node icons. The logos and product names are trademarks of
+their owners and are used only to show which service a node connects to.
+
+== HTTP services
+
+[cols="1,2"]
+|===
+|Node |Operations
+
+|Slack |Send message, list channels.
+|Telegram |Send message using a Telegram Bot credential with origin `https://api.telegram.org`.
+|Discord |Send to a channel. Use an HTTP Header credential for the `Authorization: Bot …` header.
+|Notion |Create or get a page, search pages.
+|Airtable |List or create records.
+|Google Sheets |Read cells or append rows. Use an OAuth 2 Authorization Code credential.
+|Gmail |List, get, or send messages. Use an OAuth 2 Authorization Code credential.
+|GitHub, GitLab, Forgejo |List or create issues; list pull requests or merge requests.
+|GraphQL |Send a JSON operation to a configured endpoint. The credential is optional.
+|===
+
+Use the service's JSON request body for write operations. For example, the Slack
+*Send message* body is `{"channel":"C123","text":"Hello"}`. Expressions can fill
+path parameters and request fields. List operations return one page, including
+the upstream body and headers. Pass the next cursor or token using *Query parameters*
+(or the JSON body for Notion Search).
+
+For Telegram and GitLab inbound events, configure the provider to call an active
+*Webhook* trigger. Use a *Webhook Header* credential with `X-Telegram-Bot-Api-Secret-Token`
+or `X-Gitlab-Token`. For Slack, GitHub and Forgejo, put a signature-verifying ingress
+in front of the webhook and require a shared ingress header in Rustmation. The
+ingress must remove any caller-supplied copy of that header before setting it.
+For Slack's URL verification, return the authenticated request's `challenge`
+from the ingress or from a *Respond to Webhook* node.
+
+== Data and files
+
+* *PostgreSQL* and *MySQL*: query rows, execute statements, insert or upsert.
+  Bind SQL values through the JSON array of parameters (`$1`, `$2`, … for PostgreSQL;
+  `?` for MySQL). Insert/upsert take a table and an object keyed by column name.
+  PostgreSQL queries must be usable as a subquery. MySQL upserts use the table's
+  unique constraints. Queries return at most 10,000 rows or 8 MiB per node execution.
+* *Redis / Valkey*: get, set, or delete string keys. Set can apply a TTL.
+* *S3 Storage* and *SFTP*: download, upload, or delete. A download returns
+  `binary.id` and `binary.size`; the bytes stay in PostgreSQL, in chunks associated
+  with the originating run. Use `{{ $json.binary.id }}` when uploading the item
+  to another destination. Objects are limited to 64 MiB and expire when the
+  owning run is deleted. SFTP uploads use a temporary name before renaming.
+  For SFTP, enter the destination's SHA256 SSH host-key fingerprint when creating
+  the credential, or leave it blank and select *Test* in *Credentials*. Compare
+  the displayed fingerprint with the one from your server administrator, then
+  select *Trust host key and retest*. Rustmation saves the approved fingerprint
+  and authenticates only when the server presents a matching key. If the server
+  key changes, create a new credential with the verified fingerprint.
+* *Send Email*: sends plain-text messages via SMTP using verified STARTTLS or
+  implicit TLS.
+
+== Event sources
+
+Enable the flow to register the trigger. Workers claim due polls in PostgreSQL;
+enqueue and duplicate suppression or cursor advancement commit together.
+
+[cols="1,2"]
+|===
+|Trigger |Delivery rules
+
+|RSS Feed |Starts once per entry ID for the lifetime of the registration.
+Use a public HTTP(S) URL. The feed is limited to 2 MiB and 1,000 entries.
+|File |Starts when a regular file appears or changes size or modification time.
+Set `RUSTMATION_EVENT_FILE_ROOT` on the workers and mount each tenant's files
+below `<root>/<tenant UUID>/<directory>`. The trigger emits metadata rather than
+the file contents. Write files into the directory by atomic rename if consumers
+should see only completed writes.
+|IMAP |Starts for new mail after the first poll, using the mailbox UID and UID
+validity as its cursor. Uses implicit TLS and emits message metadata without
+marking messages as read.
+|Kafka |Consumes the selected topic and partition from the earliest retained
+offset, then advances the offset in PostgreSQL. Configure one trigger per
+partition when you need all partitions.
+|MQTT |Uses a durable broker session and QoS 1. Publish JSON objects with a unique
+string `id` per topic. Commits before acknowledging; a broker redelivery with
+the same topic and ID does not enqueue a second run.
+|===
+
+Changing the source configuration or deactivating the trigger discards the
+registration. Enabling it again starts a new cursor or deduplication history.
+Use *MQTT Publish* and *Kafka Produce* to send messages from flows.

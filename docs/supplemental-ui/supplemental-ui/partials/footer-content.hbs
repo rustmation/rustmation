@@ -1,0 +1,17 @@
+<footer class="footer brand-footer-surface">
+  <div class="brand-footer-inner">
+    <div class="brand-footer-left">
+      <strong class="brand-footer-title">{{site.title}}</strong>
+      {{#with site.keys.siteDescription}}
+      <p class="brand-footer-copy">{{this}}</p>
+      {{/with}}
+    </div>
+    <div class="brand-footer-links">
+      <a class="brand-footer-link" href="https://muench.dev" target="_blank" rel="noopener noreferrer">muench.dev</a>
+      {{#with site.keys.apiReferenceUrl}}
+      <span aria-hidden="true">·</span>
+      <a class="brand-footer-link" href="{{relativize this}}">API Reference</a>
+      {{/with}}
+    </div>
+  </div>
+</footer>
