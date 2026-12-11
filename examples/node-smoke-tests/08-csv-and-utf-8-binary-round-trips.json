@@ -1,0 +1,129 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "csv"
+          },
+          {
+            "from": "csv",
+            "to": "write-csv"
+          },
+          {
+            "from": "write-csv",
+            "to": "read-back-csv"
+          },
+          {
+            "from": "start",
+            "to": "write-text"
+          },
+          {
+            "from": "write-text",
+            "to": "read-text"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. Read CSV should preserve SKU 042 as a string, and the same two rows survive Write CSV → Read CSV. UTF-8 Text File writes and rereads the string Café — fixture\\n using run-scoped storage."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "source": "text",
+              "text": "sku,qty\n042,2\nPAPER,3\n"
+            },
+            "id": "csv",
+            "name": "Read two CSV records",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.readCsv"
+          },
+          {
+            "config": {
+              "columns": "sku\nqty"
+            },
+            "id": "write-csv",
+            "name": "Write CSV to run-scoped storage",
+            "position": {
+              "x": 620.0,
+              "y": 0.0
+            },
+            "type": "core.writeCsv"
+          },
+          {
+            "config": {
+              "binaryId": "{{ $json.binary.id }}",
+              "source": "binary"
+            },
+            "id": "read-back-csv",
+            "name": "Recover original rows",
+            "position": {
+              "x": 930.0,
+              "y": 0.0
+            },
+            "type": "core.readCsv"
+          },
+          {
+            "config": {
+              "operation": "write",
+              "text": "Café — fixture\n"
+            },
+            "id": "write-text",
+            "name": "Write UTF-8 binary",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "core.textFile"
+          },
+          {
+            "config": {
+              "binaryId": "{{ $json.binary.id }}",
+              "operation": "read"
+            },
+            "id": "read-text",
+            "name": "Recover original UTF-8 text",
+            "position": {
+              "x": 620.0,
+              "y": 150.0
+            },
+            "type": "core.textFile"
+          }
+        ]
+      },
+      "key": "861b3384-d6fa-4455-b079-dfe0e9d7fab3",
+      "name": "08 · CSV and UTF-8 binary round trips",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

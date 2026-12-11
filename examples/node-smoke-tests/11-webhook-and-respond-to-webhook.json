@@ -1,0 +1,73 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "hook",
+            "to": "respond"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Use Listen for test event on the Webhook node, then POST {\"fixture\":\"webhook\"} to the one-use URL on localhost. Expect HTTP 202, the same JSON body, and X-Wormation-Test: fixture. Keep this flow unpublished."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {
+              "methods": "POST",
+              "path": "node-smoke-tests/echo",
+              "responseMode": "respond",
+              "timeoutSeconds": 10
+            },
+            "id": "hook",
+            "name": "One-use POST test listener",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.webhook"
+          },
+          {
+            "config": {
+              "body": "{{ $json.body }}",
+              "headers": [
+                {
+                  "name": "X-Wormation-Test",
+                  "value": "fixture"
+                }
+              ],
+              "status": 202
+            },
+            "id": "respond",
+            "name": "202 and echo the request",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.respond"
+          }
+        ]
+      },
+      "key": "fd4f5baa-40b8-4188-989d-6a33cba164de",
+      "name": "11 · Webhook and Respond to Webhook",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

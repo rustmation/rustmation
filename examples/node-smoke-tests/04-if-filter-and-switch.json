@@ -1,0 +1,200 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "seed"
+          },
+          {
+            "from": "seed",
+            "to": "rows"
+          },
+          {
+            "from": "rows",
+            "to": "unwrap"
+          },
+          {
+            "from": "unwrap",
+            "to": "if"
+          },
+          {
+            "from": "unwrap",
+            "to": "filter"
+          },
+          {
+            "from": "unwrap",
+            "to": "switch"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. If sends two items to true and one to false. Filter keeps only Pencil. Switch sends Pen to 0, Pencil to 1, and Eraser to fallback."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "assignments": [
+                {
+                  "name": "rows",
+                  "type": "json",
+                  "value": "[{\"sku\": \"Pen\", \"qty\": 2}, {\"sku\": \"Pencil\", \"qty\": 3}, {\"sku\": \"Eraser\", \"qty\": 0}]"
+                }
+              ]
+            },
+            "id": "seed",
+            "name": "Three inventory records",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.set"
+          },
+          {
+            "config": {
+              "field": "rows",
+              "outputField": "item"
+            },
+            "id": "rows",
+            "name": "Emit each record",
+            "position": {
+              "x": 620.0,
+              "y": 0.0
+            },
+            "type": "core.splitOut"
+          },
+          {
+            "config": {
+              "assignments": [
+                {
+                  "name": "sku",
+                  "type": "auto",
+                  "value": "{{ $json.item.sku }}"
+                },
+                {
+                  "name": "qty",
+                  "type": "auto",
+                  "value": "{{ $json.item.qty }}"
+                }
+              ],
+              "keepOnlySet": true
+            },
+            "id": "unwrap",
+            "name": "Expose SKU and quantity",
+            "position": {
+              "x": 930.0,
+              "y": 0.0
+            },
+            "type": "core.set"
+          },
+          {
+            "config": {
+              "conditions": {
+                "conditions": [
+                  {
+                    "left": "{{ $json.qty }}",
+                    "operator": "gt",
+                    "right": "0"
+                  }
+                ]
+              }
+            },
+            "id": "if",
+            "name": "In stock → true",
+            "position": {
+              "x": 1260.0,
+              "y": 0.0
+            },
+            "type": "core.if"
+          },
+          {
+            "config": {
+              "conditions": {
+                "conditions": [
+                  {
+                    "left": "{{ $json.sku }}",
+                    "operator": "equals",
+                    "right": "Pencil"
+                  }
+                ]
+              }
+            },
+            "id": "filter",
+            "name": "Keep Pencil only",
+            "position": {
+              "x": 1260.0,
+              "y": 150.0
+            },
+            "type": "core.filter"
+          },
+          {
+            "config": {
+              "fallback": true,
+              "rules": [
+                {
+                  "conditions": {
+                    "conditions": [
+                      {
+                        "left": "{{ $json.sku }}",
+                        "operator": "equals",
+                        "right": "Pen"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "conditions": {
+                    "conditions": [
+                      {
+                        "left": "{{ $json.sku }}",
+                        "operator": "equals",
+                        "right": "Pencil"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "id": "switch",
+            "name": "Pen / Pencil / fallback",
+            "position": {
+              "x": 1260.0,
+              "y": 300.0
+            },
+            "type": "core.switch"
+          }
+        ]
+      },
+      "key": "c86f4f8f-a40e-41ad-9e2a-61dddac8868c",
+      "name": "04 · If, Filter and Switch",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

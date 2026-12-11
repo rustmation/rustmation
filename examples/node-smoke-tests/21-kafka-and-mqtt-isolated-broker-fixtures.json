@@ -1,0 +1,90 @@
+{
+  "flows": [
+    {
+      "credentials": [
+        {
+          "name": "Node Smoke Tests · kafka fixture",
+          "type": "kafka"
+        },
+        {
+          "name": "Node Smoke Tests · mqtt fixture",
+          "type": "mqtt"
+        }
+      ],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "kafka"
+          },
+          {
+            "from": "start",
+            "to": "mqtt"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. Only the local disposable Kafka/MQTT brokers at 127.0.0.1:18476/18475 receive the fixed synthetic payload. Expect one successful output per broker; Kafka returns its record offset."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:0",
+              "payload": "{\"fixture\":\"node-smoke-test\"}",
+              "topic": "wormation-node-fixture"
+            },
+            "id": "kafka",
+            "name": "Publish one synthetic item to local KAFKA",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "integration.kafka"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:1",
+              "payload": "{\"fixture\":\"node-smoke-test\"}",
+              "topic": "wormation-node-fixture/publish"
+            },
+            "id": "mqtt",
+            "name": "Publish one synthetic item to local MQTT",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "integration.mqtt"
+          }
+        ]
+      },
+      "key": "25931787-ec62-4ea0-b477-4944b6c9066d",
+      "name": "21 · Kafka and MQTT — isolated broker fixtures",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

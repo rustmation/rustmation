@@ -1,0 +1,125 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "wait"
+          },
+          {
+            "from": "wait",
+            "to": "approval"
+          },
+          {
+            "from": "approval",
+            "from_port": "approved",
+            "to": "approved"
+          },
+          {
+            "from": "approval",
+            "from_port": "rejected",
+            "to": "rejected"
+          },
+          {
+            "from": "approval",
+            "from_port": "timeout",
+            "to": "timeout"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Set Approver email to a member of the destination tenant before running. Run with no input. Wait parks for 3 seconds. Approval routes to approved/rejected when decided from Approvals by the assigned user within 15 seconds, or to timeout otherwise. There are no notifications or downstream actions."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "amount": 3,
+              "unit": "seconds"
+            },
+            "id": "wait",
+            "name": "Pause for 3 seconds",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.wait"
+          },
+          {
+            "config": {
+              "approverEmail": "approver@example.invalid",
+              "prompt": "Synthetic node smoke test: choose either answer or let it expire.",
+              "timeoutSeconds": 15
+            },
+            "id": "approval",
+            "name": "Approve, reject or wait 15 seconds",
+            "position": {
+              "x": 620.0,
+              "y": 0.0
+            },
+            "type": "core.approval"
+          },
+          {
+            "config": {},
+            "id": "approved",
+            "name": "Observe approved outcome",
+            "position": {
+              "x": 950.0,
+              "y": 0.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {},
+            "id": "rejected",
+            "name": "Observe rejected outcome",
+            "position": {
+              "x": 950.0,
+              "y": 150.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {},
+            "id": "timeout",
+            "name": "Observe timeout outcome",
+            "position": {
+              "x": 950.0,
+              "y": 300.0
+            },
+            "type": "core.noop"
+          }
+        ]
+      },
+      "key": "4e4ca4f8-97f1-4bab-8569-0a03284ccf3e",
+      "name": "09 · Wait and Approval",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

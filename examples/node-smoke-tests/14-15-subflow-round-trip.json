@@ -1,0 +1,149 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "subflow",
+            "to": "tag"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run directly with a JSON object or through 15 · Execute Flow. The child adds child=echoed without external calls."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {
+              "description": "Pure synthetic echo fixture"
+            },
+            "id": "subflow",
+            "name": "Receive caller input",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.subflow"
+          },
+          {
+            "config": {
+              "assignments": [
+                {
+                  "name": "child",
+                  "type": "json",
+                  "value": "\"echoed\""
+                }
+              ]
+            },
+            "id": "tag",
+            "name": "Add child=echoed",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.set"
+          }
+        ]
+      },
+      "key": "61ee74cd-9b3e-4dea-93f8-d465ec4da115",
+      "name": "14 · Sub-flow — echo target",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    },
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "seed"
+          },
+          {
+            "from": "seed",
+            "to": "execute"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. Execute Flow sends a synthetic item to the echo child, waits, and returns it with child=echoed. Inspect the Child Runs panel for the child run."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "assignments": [
+                {
+                  "name": "fixture",
+                  "type": "json",
+                  "value": "\"subflow\""
+                }
+              ]
+            },
+            "id": "seed",
+            "name": "Create the parent fixture item",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.set"
+          },
+          {
+            "config": {
+              "collectResults": true,
+              "flowId": "61ee74cd-9b3e-4dea-93f8-d465ec4da115",
+              "mode": "once",
+              "wait": true
+            },
+            "id": "execute",
+            "name": "Wait for the fixture child",
+            "position": {
+              "x": 620.0,
+              "y": 0.0
+            },
+            "type": "core.executeFlow"
+          }
+        ]
+      },
+      "key": "a8ba6763-2183-472e-b883-8fdb9c40e222",
+      "name": "15 · Execute Flow — child round trip",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

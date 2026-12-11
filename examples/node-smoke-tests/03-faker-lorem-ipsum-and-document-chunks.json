@@ -1,0 +1,133 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "faker"
+          },
+          {
+            "from": "start",
+            "to": "lorem"
+          },
+          {
+            "from": "start",
+            "to": "document"
+          },
+          {
+            "from": "document",
+            "to": "chunks"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. Expect 3 repeatable synthetic records, two paragraphs of Markdown, and multiple overlapping chunks of the sample document. The document source URI is a label, never fetched."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "count": 3,
+              "seed": "wormation-node-test"
+            },
+            "id": "faker",
+            "name": "Generate 3 seeded records",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.faker"
+          },
+          {
+            "config": {
+              "format": "markdown",
+              "paragraphs": 2
+            },
+            "id": "lorem",
+            "name": "Generate 2 Markdown paragraphs",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "core.loremIpsum"
+          },
+          {
+            "config": {
+              "assignments": [
+                {
+                  "name": "sourceId",
+                  "type": "json",
+                  "value": "\"fixture\""
+                },
+                {
+                  "name": "sourceUri",
+                  "type": "json",
+                  "value": "\"https://example.invalid/test\""
+                },
+                {
+                  "name": "title",
+                  "type": "json",
+                  "value": "\"Fixture\""
+                },
+                {
+                  "name": "text",
+                  "type": "json",
+                  "value": "\"The fixture contains only synthetic words. The fixture contains only synthetic words. The fixture contains only synthetic words. The fixture contains only synthetic words. The fixture contains only synthetic words. The fixture contains only synthetic words. The fixture contains only synthetic words. The fixture contains only synthetic words. The fixture contains only synthetic words. The fixture contains only synthetic words. The fixture contains only synthetic words. The fixture contains only synthetic words. \""
+                }
+              ]
+            },
+            "id": "document",
+            "name": "Build an inline document",
+            "position": {
+              "x": 310.0,
+              "y": 300.0
+            },
+            "type": "core.set"
+          },
+          {
+            "config": {
+              "chunkTokens": 16,
+              "overlapTokens": 4
+            },
+            "id": "chunks",
+            "name": "Split into overlapping 16-token chunks",
+            "position": {
+              "x": 620.0,
+              "y": 300.0
+            },
+            "type": "ai.documentChunks"
+          }
+        ]
+      },
+      "key": "2c9398c8-9619-4bb5-bc39-4c16f29e4d64",
+      "name": "03 · Faker, Lorem Ipsum and Document Chunks",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

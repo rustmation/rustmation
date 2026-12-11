@@ -1,0 +1,63 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "shell"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input on this local worker. The fixed shell builtin prints one line, wormation fixture, and exits 0. No user input is interpolated."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "command": "printf '%s\\n' 'wormation fixture'",
+              "mode": "once",
+              "timeoutSecs": 2
+            },
+            "id": "shell",
+            "name": "Print a constant and exit 0",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.shell"
+          }
+        ]
+      },
+      "key": "81c878e4-de06-486d-83cd-745bf24b751b",
+      "name": "10 · Shell Execute — stdout only",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

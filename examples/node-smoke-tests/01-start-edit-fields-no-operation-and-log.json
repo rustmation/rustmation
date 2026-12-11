@@ -1,0 +1,105 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "edit"
+          },
+          {
+            "from": "edit",
+            "to": "noop"
+          },
+          {
+            "from": "noop",
+            "to": "log"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. Start emits one empty item. Edit Fields makes order.id DEMO-001, qty 2 and ready true. Both No Operation and Log pass the same item through. This Sticky Note is a canvas annotation."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "assignments": [
+                {
+                  "name": "order.id",
+                  "type": "json",
+                  "value": "\"DEMO-001\""
+                },
+                {
+                  "name": "qty",
+                  "type": "json",
+                  "value": "2"
+                },
+                {
+                  "name": "ready",
+                  "type": "json",
+                  "value": "true"
+                }
+              ]
+            },
+            "id": "edit",
+            "name": "Set order.id, qty and ready",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.set"
+          },
+          {
+            "config": {},
+            "id": "noop",
+            "name": "Same item, unchanged",
+            "position": {
+              "x": 620.0,
+              "y": 0.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {},
+            "id": "log",
+            "name": "Log 1 synthetic item",
+            "position": {
+              "x": 930.0,
+              "y": 0.0
+            },
+            "type": "core.log"
+          }
+        ]
+      },
+      "key": "68d86da4-1ca9-4ff3-a561-9b7528e0db81",
+      "name": "01 · Start, Edit Fields, No Operation and Log",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

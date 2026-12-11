@@ -1,0 +1,170 @@
+{
+  "flows": [
+    {
+      "credentials": [
+        {
+          "name": "Node Smoke Tests · openAiApi fixture",
+          "type": "openAiApi"
+        }
+      ],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "chat"
+          },
+          {
+            "from": "start",
+            "to": "agent"
+          },
+          {
+            "from": "start",
+            "to": "classify"
+          },
+          {
+            "from": "start",
+            "to": "extract"
+          },
+          {
+            "from": "start",
+            "to": "embed"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. Expect canned chat and agent text, one stationery classification, extracted SKU PEN/qty 2, and vector [0.25, 0.5, 0.75]. The agent has no tools. The mock provider runs locally, with no paid requests. Local mock endpoint: 127.0.0.1:18471."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:0",
+              "maxTokens": 32,
+              "model": "fixture-chat",
+              "prompt": "Synthetic fixture: PEN, quantity 2."
+            },
+            "id": "chat",
+            "name": "Canned chat text",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "ai.chat"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:0",
+              "maxSeconds": 8,
+              "maxSteps": 1,
+              "maxTokens": 32,
+              "model": "fixture-agent",
+              "prompt": "Synthetic fixture: PEN, quantity 2.",
+              "tools": []
+            },
+            "id": "agent",
+            "name": "Canned agent text",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "ai.agent"
+          },
+          {
+            "config": {
+              "categories": [
+                {
+                  "name": "stationery",
+                  "value": "Pens and paper"
+                }
+              ],
+              "credential": "rustmation:credential:0",
+              "maxTokens": 32,
+              "model": "fixture-classify",
+              "prompt": "Synthetic fixture: PEN, quantity 2."
+            },
+            "id": "classify",
+            "name": "Route to stationery",
+            "position": {
+              "x": 310.0,
+              "y": 300.0
+            },
+            "type": "ai.classify"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:0",
+              "maxTokens": 32,
+              "model": "fixture-extract",
+              "outputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                  "qty": {
+                    "type": "integer"
+                  },
+                  "sku": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sku",
+                  "qty"
+                ],
+                "type": "object"
+              },
+              "prompt": "Synthetic fixture: PEN, quantity 2."
+            },
+            "id": "extract",
+            "name": "Extract SKU and quantity",
+            "position": {
+              "x": 310.0,
+              "y": 450.0
+            },
+            "type": "ai.extract"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:0",
+              "maxTokens": 32,
+              "model": "fixture-embedding",
+              "prompt": "Synthetic fixture: PEN, quantity 2."
+            },
+            "id": "embed",
+            "name": "Return the 3-dimensional mock vector",
+            "position": {
+              "x": 310.0,
+              "y": 600.0
+            },
+            "type": "ai.embed"
+          }
+        ]
+      },
+      "key": "ed34fe5e-e280-4e01-8bbc-be0a45c9c1a5",
+      "name": "19 · AI Agent, Chat, Classify, Extract and Embeddings — mock provider",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

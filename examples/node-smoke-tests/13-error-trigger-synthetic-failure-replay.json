@@ -1,0 +1,59 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "error",
+            "to": "observe"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run the Error Trigger with {\"error\":{\"message\":\"Synthetic test failure\"}}. Expect the same error fixture on the output. This flow is not wired into existing flows."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "error",
+            "name": "Replay a synthetic failure",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.error"
+          },
+          {
+            "config": {},
+            "id": "observe",
+            "name": "Inspect the error payload",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.noop"
+          }
+        ]
+      },
+      "key": "211a3485-23ac-4b21-94f3-de9362a76604",
+      "name": "13 · Error Trigger — synthetic failure replay",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

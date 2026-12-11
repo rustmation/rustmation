@@ -1,0 +1,133 @@
+{
+  "flows": [
+    {
+      "credentials": [
+        {
+          "name": "Node Smoke Tests · imap-reader fixture",
+          "type": "imap"
+        },
+        {
+          "name": "Node Smoke Tests · sftp fixture",
+          "type": "sftp"
+        },
+        {
+          "name": "Node Smoke Tests · smtp fixture",
+          "type": "smtp"
+        }
+      ],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "imap"
+          },
+          {
+            "from": "start",
+            "to": "smtp"
+          },
+          {
+            "from": "start",
+            "to": "sftp"
+          },
+          {
+            "from": "sftp",
+            "to": "decode"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. IMAP fetches one synthetic message read-only. SMTP returns 250 from a local sink that never forwards mail. SFTP downloads a single mock text file using a pinned host key and should yield Hello, SFTP fixture! Local fixture ports: SFTP 18477, IMAP 18479, and SMTP 18480. Use a worker that trusts the loopback mail fixture's TLS certificate."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:0",
+              "mailbox": "NodeTests",
+              "operation": "fetch",
+              "uid": "1",
+              "uidValidity": "1"
+            },
+            "id": "imap",
+            "name": "Read one synthetic email",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "integration.imap"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:2",
+              "from": "source@example.invalid",
+              "subject": "Synthetic fixture",
+              "text": "Synthetic fixture",
+              "to": "target@example.invalid"
+            },
+            "id": "smtp",
+            "name": "Accept fixture message into local sink",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "integration.smtp"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:1",
+              "operation": "download",
+              "path": "/fixtures/hello.txt"
+            },
+            "id": "sftp",
+            "name": "Download an in-memory fixture file",
+            "position": {
+              "x": 310.0,
+              "y": 300.0
+            },
+            "type": "integration.sftp"
+          },
+          {
+            "config": {
+              "binaryId": "{{ $json.binary.id }}",
+              "operation": "read"
+            },
+            "id": "decode",
+            "name": "Read Hello, SFTP fixture!",
+            "position": {
+              "x": 620.0,
+              "y": 300.0
+            },
+            "type": "core.textFile"
+          }
+        ]
+      },
+      "key": "acaf7333-fdcb-475b-8848-5b9e25dd5007",
+      "name": "22 · Mail and SFTP — loopback protocol fixtures",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

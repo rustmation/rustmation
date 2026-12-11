@@ -1,0 +1,187 @@
+{
+  "flows": [
+    {
+      "credentials": [
+        {
+          "name": "Node Smoke Tests · imap fixture",
+          "type": "imap"
+        },
+        {
+          "name": "Node Smoke Tests · kafka fixture",
+          "type": "kafka"
+        },
+        {
+          "name": "Node Smoke Tests · mqtt fixture",
+          "type": "mqtt"
+        }
+      ],
+      "definition": {
+        "edges": [
+          {
+            "from": "schedule",
+            "to": "observe-schedule"
+          },
+          {
+            "from": "file",
+            "to": "observe-file"
+          },
+          {
+            "from": "kafka",
+            "to": "observe-kafka"
+          },
+          {
+            "from": "mqtt",
+            "to": "observe-mqtt"
+          },
+          {
+            "from": "imap",
+            "to": "observe-imap"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Choose a trigger explicitly and run with {\"fixture\":\"replay\"}. Its Observe node should emit the unchanged item; other roots should be skipped. This exercises trigger payload handling. The real scheduler, filesystem watcher and broker/mail pollers are intentionally inactive."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {
+              "expression": "15 9 * * 1-5",
+              "missed": "skip",
+              "timezone": "UTC"
+            },
+            "id": "schedule",
+            "name": "Schedule payload",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.cron"
+          },
+          {
+            "config": {},
+            "id": "observe-schedule",
+            "name": "Observe the replayed item",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {
+              "directory": "node-test-fixtures",
+              "intervalSeconds": 86400
+            },
+            "id": "file",
+            "name": "File event payload",
+            "position": {
+              "x": 0.0,
+              "y": 150.0
+            },
+            "type": "trigger.file"
+          },
+          {
+            "config": {},
+            "id": "observe-file",
+            "name": "Observe the replayed item",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:1",
+              "intervalSeconds": 86400,
+              "topic": "wormation-node-fixture"
+            },
+            "id": "kafka",
+            "name": "Kafka event payload",
+            "position": {
+              "x": 0.0,
+              "y": 300.0
+            },
+            "type": "trigger.kafka"
+          },
+          {
+            "config": {},
+            "id": "observe-kafka",
+            "name": "Observe the replayed item",
+            "position": {
+              "x": 310.0,
+              "y": 300.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:2",
+              "intervalSeconds": 86400,
+              "topic": "wormation-node-fixture/replay"
+            },
+            "id": "mqtt",
+            "name": "MQTT event payload",
+            "position": {
+              "x": 0.0,
+              "y": 450.0
+            },
+            "type": "trigger.mqtt"
+          },
+          {
+            "config": {},
+            "id": "observe-mqtt",
+            "name": "Observe the replayed item",
+            "position": {
+              "x": 310.0,
+              "y": 450.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:0",
+              "intervalSeconds": 86400,
+              "mailbox": "NodeTests"
+            },
+            "id": "imap",
+            "name": "IMAP event payload",
+            "position": {
+              "x": 0.0,
+              "y": 600.0
+            },
+            "type": "trigger.imap"
+          },
+          {
+            "config": {},
+            "id": "observe-imap",
+            "name": "Observe the replayed item",
+            "position": {
+              "x": 310.0,
+              "y": 600.0
+            },
+            "type": "core.noop"
+          }
+        ]
+      },
+      "key": "b0bb4ec8-8e84-41a4-8df4-47fa0caf12f1",
+      "name": "12 · Schedule, File, Kafka, MQTT and IMAP event replays",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

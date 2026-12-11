@@ -1,0 +1,87 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "rss",
+            "to": "latest"
+          },
+          {
+            "from": "start",
+            "to": "all"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Choose RSS Feed with empty input to fetch the latest entry, or choose Start for all feed entries. Both paths read the RFC Editor's public feed without credentials. Expected: titles and entry IDs; the live feed contents change."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {
+              "url": "https://www.rfc-editor.org/rfcrss.xml"
+            },
+            "id": "rss",
+            "name": "Read only the latest public RFC entry",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.rss"
+          },
+          {
+            "config": {},
+            "id": "latest",
+            "name": "Inspect newest entry",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Read all public feed entries",
+            "position": {
+              "x": 0.0,
+              "y": 150.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "url": "https://www.rfc-editor.org/rfcrss.xml"
+            },
+            "id": "all",
+            "name": "Read the RFC Editor feed",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "integration.rss"
+          }
+        ]
+      },
+      "key": "4103c0e4-7b12-4037-b570-4a4916d88650",
+      "name": "16 · RSS Trigger and RSS Feed Read",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

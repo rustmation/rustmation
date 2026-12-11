@@ -1,0 +1,85 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "health"
+          },
+          {
+            "from": "start",
+            "to": "pages"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input on the local worker. Health must return HTTP 200 / ok. Pagination must collect IDs 1 and 2 from the loopback mock at :18471."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "method": "GET",
+              "responseFormat": "text",
+              "timeoutSecs": 3,
+              "url": "http://127.0.0.1:8081/healthz"
+            },
+            "id": "health",
+            "name": "GET localhost health",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.http"
+          },
+          {
+            "config": {
+              "method": "GET",
+              "paginate": true,
+              "paginationMaxPages": 2,
+              "responseFormat": "json",
+              "timeoutSecs": 3,
+              "url": "http://127.0.0.1:18471/fixture-pages"
+            },
+            "id": "pages",
+            "name": "Collect two mock pages",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "core.http"
+          }
+        ]
+      },
+      "key": "6799fb35-56e7-4d0f-9d64-6c1a003f0d35",
+      "name": "17 · HTTP Request — health and pagination",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

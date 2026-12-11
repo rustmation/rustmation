@@ -1,0 +1,176 @@
+{
+  "flows": [
+    {
+      "credentials": [
+        {
+          "name": "Node Smoke Tests · mysql fixture",
+          "type": "mysql"
+        },
+        {
+          "name": "Node Smoke Tests · mysql-server fixture",
+          "type": "mysql"
+        },
+        {
+          "name": "Node Smoke Tests · postgres fixture",
+          "type": "postgres"
+        },
+        {
+          "name": "Node Smoke Tests · redis fixture",
+          "type": "redis"
+        },
+        {
+          "name": "Node Smoke Tests · s3 fixture",
+          "type": "s3"
+        }
+      ],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "postgres"
+          },
+          {
+            "from": "start",
+            "to": "mysql"
+          },
+          {
+            "from": "start",
+            "to": "mariadb"
+          },
+          {
+            "from": "start",
+            "to": "redis"
+          },
+          {
+            "from": "start",
+            "to": "s3"
+          },
+          {
+            "from": "s3",
+            "to": "decode"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. SQL runs only SELECT 42 AS fixture_value on disposable PostgreSQL, MySQL and MariaDB instances. Redis reads the fixture key; S3 downloads a mock object, then UTF-8 Text File should read Hello, fixture! Local fixtures: ports 18471–18474 and 18478."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:2",
+              "operation": "query",
+              "sql": "SELECT 42 AS fixture_value",
+              "sqlVersion": 1
+            },
+            "id": "postgres",
+            "name": "Read constant 42",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "integration.postgres"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:1",
+              "operation": "query",
+              "sql": "SELECT 42 AS fixture_value",
+              "sqlVersion": 1
+            },
+            "id": "mysql",
+            "name": "Read constant 42",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "integration.mysql"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:0",
+              "operation": "query",
+              "sql": "SELECT 42 AS fixture_value",
+              "sqlVersion": 1
+            },
+            "id": "mariadb",
+            "name": "Read constant 42",
+            "position": {
+              "x": 310.0,
+              "y": 300.0
+            },
+            "type": "integration.mariadb"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:3",
+              "key": "wormation:node-test",
+              "operation": "get"
+            },
+            "id": "redis",
+            "name": "Get fixture value",
+            "position": {
+              "x": 310.0,
+              "y": 450.0
+            },
+            "type": "integration.redis"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:4",
+              "key": "hello.txt",
+              "operation": "download"
+            },
+            "id": "s3",
+            "name": "Download mock object",
+            "position": {
+              "x": 310.0,
+              "y": 600.0
+            },
+            "type": "integration.s3"
+          },
+          {
+            "config": {
+              "binaryId": "{{ $json.binary.id }}",
+              "operation": "read"
+            },
+            "id": "decode",
+            "name": "Read Hello, fixture!",
+            "position": {
+              "x": 620.0,
+              "y": 600.0
+            },
+            "type": "core.textFile"
+          }
+        ]
+      },
+      "key": "8f35008d-64c4-46b3-b084-d6215bd5ee9e",
+      "name": "20 · Databases, Redis and S3 — read-only fixtures",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

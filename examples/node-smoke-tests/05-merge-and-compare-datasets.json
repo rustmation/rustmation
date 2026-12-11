@@ -1,0 +1,173 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "left-seed"
+          },
+          {
+            "from": "left-seed",
+            "to": "left-split"
+          },
+          {
+            "from": "start",
+            "to": "right-seed"
+          },
+          {
+            "from": "right-seed",
+            "to": "right-split"
+          },
+          {
+            "from": "left-split",
+            "to": "merge",
+            "to_port": "input1"
+          },
+          {
+            "from": "right-split",
+            "to": "merge",
+            "to_port": "input2"
+          },
+          {
+            "from": "left-split",
+            "to": "compare",
+            "to_port": "input1"
+          },
+          {
+            "from": "right-split",
+            "to": "compare",
+            "to_port": "input2"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. Merge appends 6 records in input order. Compare routes exactly one item to each of leftOnly, equal, changed and rightOnly."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "assignments": [
+                {
+                  "name": "data",
+                  "type": "json",
+                  "value": "[{\"id\": \"L\", \"qty\": 1}, {\"id\": \"E\", \"qty\": 2}, {\"id\": \"C\", \"qty\": 3}]"
+                }
+              ]
+            },
+            "id": "left-seed",
+            "name": "Left dataset",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.set"
+          },
+          {
+            "config": {
+              "field": "data",
+              "outputField": "row"
+            },
+            "id": "left-split",
+            "name": "One row per item",
+            "position": {
+              "x": 620.0,
+              "y": 0.0
+            },
+            "type": "core.splitOut"
+          },
+          {
+            "config": {
+              "assignments": [
+                {
+                  "name": "data",
+                  "type": "json",
+                  "value": "[{\"id\": \"E\", \"qty\": 2}, {\"id\": \"C\", \"qty\": 4}, {\"id\": \"R\", \"qty\": 5}]"
+                }
+              ]
+            },
+            "id": "right-seed",
+            "name": "Right dataset",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "core.set"
+          },
+          {
+            "config": {
+              "field": "data",
+              "outputField": "row"
+            },
+            "id": "right-split",
+            "name": "One row per item",
+            "position": {
+              "x": 620.0,
+              "y": 150.0
+            },
+            "type": "core.splitOut"
+          },
+          {
+            "config": {
+              "inputCount": 2,
+              "mode": "append"
+            },
+            "id": "merge",
+            "name": "Append left then right",
+            "position": {
+              "x": 950.0,
+              "y": 0.0
+            },
+            "type": "core.merge"
+          },
+          {
+            "config": {
+              "keys": [
+                {
+                  "name": "row.id",
+                  "value": "row.id"
+                }
+              ]
+            },
+            "id": "compare",
+            "name": "Compare by row.id",
+            "position": {
+              "x": 950.0,
+              "y": 185.0
+            },
+            "type": "core.compareDatasets"
+          }
+        ]
+      },
+      "key": "0086dcb0-329d-42f8-a549-ed22140e16bd",
+      "name": "05 · Merge and Compare Datasets",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

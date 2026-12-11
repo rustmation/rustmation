@@ -1,0 +1,395 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "legacy-json"
+          },
+          {
+            "from": "start",
+            "to": "parse-json"
+          },
+          {
+            "from": "parse-json",
+            "to": "write-json"
+          },
+          {
+            "from": "write-json",
+            "to": "again-json"
+          },
+          {
+            "from": "start",
+            "to": "legacy-yaml"
+          },
+          {
+            "from": "start",
+            "to": "parse-yaml"
+          },
+          {
+            "from": "parse-yaml",
+            "to": "write-yaml"
+          },
+          {
+            "from": "write-yaml",
+            "to": "again-yaml"
+          },
+          {
+            "from": "start",
+            "to": "legacy-xml"
+          },
+          {
+            "from": "start",
+            "to": "parse-xml"
+          },
+          {
+            "from": "parse-xml",
+            "to": "write-xml"
+          },
+          {
+            "from": "write-xml",
+            "to": "again-xml"
+          },
+          {
+            "from": "start",
+            "to": "legacy-html"
+          },
+          {
+            "from": "start",
+            "to": "parse-html"
+          },
+          {
+            "from": "parse-html",
+            "to": "write-html"
+          },
+          {
+            "from": "write-html",
+            "to": "again-html"
+          },
+          {
+            "from": "start",
+            "to": "legacy-css"
+          },
+          {
+            "from": "start",
+            "to": "parse-css"
+          },
+          {
+            "from": "parse-css",
+            "to": "write-css"
+          },
+          {
+            "from": "write-css",
+            "to": "again-css"
+          },
+          {
+            "from": "start",
+            "to": "invalid"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. The first column tests the saved-format parser nodes. For each of JSON, YAML, XML, HTML and CSS, Format Parser → Write Document → Format Parser must round-trip to the same value. Format Parser emits that value directly, and Write Document reads the entire item. The malformed JSON branch must emit one item on error."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": null,
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "text": "{\"sku\":\"PEN\",\"qty\":2}"
+            },
+            "id": "legacy-json",
+            "name": "Parse JSON (saved-format node)",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.parseJson"
+          },
+          {
+            "config": {
+              "format": "json",
+              "text": "{\"sku\":\"PEN\",\"qty\":2}"
+            },
+            "id": "parse-json",
+            "name": "Parse JSON",
+            "position": {
+              "x": 620.0,
+              "y": 0.0
+            },
+            "type": "core.parseDocument"
+          },
+          {
+            "config": {
+              "format": "json"
+            },
+            "id": "write-json",
+            "name": "Write JSON",
+            "position": {
+              "x": 930.0,
+              "y": 0.0
+            },
+            "type": "core.writeDocument"
+          },
+          {
+            "config": {
+              "format": "json",
+              "text": "{{ $json.text }}"
+            },
+            "id": "again-json",
+            "name": "Reparse JSON",
+            "position": {
+              "x": 1240.0,
+              "y": 0.0
+            },
+            "type": "core.parseDocument"
+          },
+          {
+            "config": {
+              "text": "sku: PEN\nqty: 2\n"
+            },
+            "id": "legacy-yaml",
+            "name": "Parse YAML (saved-format node)",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "core.parseYaml"
+          },
+          {
+            "config": {
+              "format": "yaml",
+              "text": "sku: PEN\nqty: 2\n"
+            },
+            "id": "parse-yaml",
+            "name": "Parse YAML",
+            "position": {
+              "x": 620.0,
+              "y": 150.0
+            },
+            "type": "core.parseDocument"
+          },
+          {
+            "config": {
+              "format": "yaml"
+            },
+            "id": "write-yaml",
+            "name": "Write YAML",
+            "position": {
+              "x": 930.0,
+              "y": 150.0
+            },
+            "type": "core.writeDocument"
+          },
+          {
+            "config": {
+              "format": "yaml",
+              "text": "{{ $json.text }}"
+            },
+            "id": "again-yaml",
+            "name": "Reparse YAML",
+            "position": {
+              "x": 1240.0,
+              "y": 150.0
+            },
+            "type": "core.parseDocument"
+          },
+          {
+            "config": {
+              "text": "<order id=\"042\"><item>Pen</item><item>Paper</item></order>"
+            },
+            "id": "legacy-xml",
+            "name": "Parse XML (saved-format node)",
+            "position": {
+              "x": 310.0,
+              "y": 300.0
+            },
+            "type": "core.parseXml"
+          },
+          {
+            "config": {
+              "format": "xml",
+              "text": "<order id=\"042\"><item>Pen</item><item>Paper</item></order>"
+            },
+            "id": "parse-xml",
+            "name": "Parse XML",
+            "position": {
+              "x": 620.0,
+              "y": 300.0
+            },
+            "type": "core.parseDocument"
+          },
+          {
+            "config": {
+              "format": "xml"
+            },
+            "id": "write-xml",
+            "name": "Write XML",
+            "position": {
+              "x": 930.0,
+              "y": 300.0
+            },
+            "type": "core.writeDocument"
+          },
+          {
+            "config": {
+              "format": "xml",
+              "text": "{{ $json.text }}"
+            },
+            "id": "again-xml",
+            "name": "Reparse XML",
+            "position": {
+              "x": 1240.0,
+              "y": 300.0
+            },
+            "type": "core.parseDocument"
+          },
+          {
+            "config": {
+              "text": "<!doctype html><html><head><title>Fixture</title></head><body><h1>Pen</h1></body></html>"
+            },
+            "id": "legacy-html",
+            "name": "Parse HTML (saved-format node)",
+            "position": {
+              "x": 310.0,
+              "y": 450.0
+            },
+            "type": "core.parseHtml"
+          },
+          {
+            "config": {
+              "format": "html",
+              "text": "<!doctype html><html><head><title>Fixture</title></head><body><h1>Pen</h1></body></html>"
+            },
+            "id": "parse-html",
+            "name": "Parse HTML",
+            "position": {
+              "x": 620.0,
+              "y": 450.0
+            },
+            "type": "core.parseDocument"
+          },
+          {
+            "config": {
+              "format": "html"
+            },
+            "id": "write-html",
+            "name": "Write HTML",
+            "position": {
+              "x": 930.0,
+              "y": 450.0
+            },
+            "type": "core.writeDocument"
+          },
+          {
+            "config": {
+              "format": "html",
+              "text": "{{ $json.text }}"
+            },
+            "id": "again-html",
+            "name": "Reparse HTML",
+            "position": {
+              "x": 1240.0,
+              "y": 450.0
+            },
+            "type": "core.parseDocument"
+          },
+          {
+            "config": {
+              "text": ".sample { color: red; margin: 0; }"
+            },
+            "id": "legacy-css",
+            "name": "Parse CSS (saved-format node)",
+            "position": {
+              "x": 310.0,
+              "y": 600.0
+            },
+            "type": "core.parseCss"
+          },
+          {
+            "config": {
+              "format": "css",
+              "text": ".sample { color: red; margin: 0; }"
+            },
+            "id": "parse-css",
+            "name": "Parse CSS",
+            "position": {
+              "x": 620.0,
+              "y": 600.0
+            },
+            "type": "core.parseDocument"
+          },
+          {
+            "config": {
+              "format": "css"
+            },
+            "id": "write-css",
+            "name": "Write CSS",
+            "position": {
+              "x": 930.0,
+              "y": 600.0
+            },
+            "type": "core.writeDocument"
+          },
+          {
+            "config": {
+              "format": "css",
+              "text": "{{ $json.text }}"
+            },
+            "id": "again-css",
+            "name": "Reparse CSS",
+            "position": {
+              "x": 1240.0,
+              "y": 600.0
+            },
+            "type": "core.parseDocument"
+          },
+          {
+            "config": {
+              "format": "json",
+              "text": "{"
+            },
+            "id": "invalid",
+            "name": "Malformed JSON → error port",
+            "position": {
+              "x": 310.0,
+              "y": 750.0
+            },
+            "settings": {
+              "onError": "errorOutput"
+            },
+            "type": "core.parseDocument"
+          }
+        ]
+      },
+      "key": "15202d70-61f3-4e81-a836-14c4c4a78182",
+      "name": "06 · Parse and write documents",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}
