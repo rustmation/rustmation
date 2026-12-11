@@ -35,8 +35,8 @@ ui:
     - path: partials/footer-scripts.hbs
       contents: ./supplemental-ui/supplemental-ui/partials/footer-scripts.hbs
     # Wormation branding, using the same artwork as the Admin UI
-    - path: img/wormation-icon.svg
-      contents: ../admin-ui/src/assets/brand/wormation-icon.svg
+    - path: img/wormation-favicon.svg
+      contents: ../admin-ui/public/favicon.svg
     - path: img/wormation-logo-light.svg
       contents: ../admin-ui/src/assets/brand/wormation-logo-light.svg
     - path: img/wormation-logo-dark.svg

@@ -37,10 +37,7 @@ async function accept() {
 
 <template>
   <section class="mx-auto max-w-md space-y-4 p-6">
-    <AppLogo
-      variant="claim"
-      :height="40"
-    />
+    <AppLogo variant="claim" />
     <h1 class="text-xl font-semibold">
       Sign in
     </h1>

@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Changed
 
 - Renamed Rustmation to Wormation. The binaries, container images, configuration prefix (`WORMATION_`), and gRPC namespace (`wormation.v1`) use the new name. See [Upgrade from Rustmation](docs/modules/ROOT/pages/deployment.adoc#upgrade-from-rustmation) for existing installations.
+- Updated the Wormation logo and icons in the Admin UI and documentation.
 - Rename the **Set** node to **Edit Fields** in the editor. Existing flows keep working.
 - Credential tests show a green checkmark on success and a red error panel with details on failure.
 

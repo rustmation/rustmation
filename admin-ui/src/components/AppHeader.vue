@@ -134,8 +134,7 @@ async function logout() {
       to="/flows"
       class="shrink-0 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
     >
-      <span class="block md:hidden"><AppLogo variant="icon" /></span>
-      <span class="hidden md:block"><AppLogo variant="full" /></span>
+      <AppLogo variant="icon" />
     </RouterLink>
 
     <nav

@@ -53,10 +53,7 @@ async function submit() {
 
 <template>
   <div class="flex min-h-full flex-col items-center justify-center gap-6 py-6">
-    <AppLogo
-      variant="claim"
-      :height="40"
-    />
+    <AppLogo variant="claim" />
     <form
       class="flex w-[min(360px,90vw)] flex-col gap-3 rounded-xl border bg-card p-8 shadow-sm"
       @submit.prevent="submit"
