@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "engine": "n8n",
+  "engine_version": "2.7.5",
+  "scenario": "editor-page",
+  "git_sha": "100ca80a56d74f2bc2c5cd13d2f04edd6f99ef12",
+  "git_dirty": true,
+  "machine": "Darwin Apple M4 Pro; OrbStack; aarch64; 14 CPUs; 16818343936 bytes RAM",
+  "recorded_at": "2026-12-10T01:03:12.484475+00:00",
+  "topology": "1 server (2 CPUs); 2 workers (2 CPUs and 4 slots each); Postgres 18 (2 CPUs); nginx mock (1 CPU); Valkey 8.1 (1 CPU)",
+  "clients": 1,
+  "load_seconds": null,
+  "attempted": 100,
+  "errors": [],
+  "measurements": {
+    "error_rate": 0.0,
+    "full_execution_p50_ms": 131.223917,
+    "full_execution_p95_ms": 143.113125,
+    "full_execution_p99_ms": 148.435541,
+    "full_execution_response_bytes": 13569378.0,
+    "wall_seconds": 13.290028541
+  }
+}

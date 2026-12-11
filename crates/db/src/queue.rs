@@ -1,0 +1,736 @@
+//! Postgres-backed job queue. A run row is the job; `node_runs` and
+//! `node_run_outputs` record progress so a re-claimed run resumes.
+
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Utc};
+use rustmation_engine::FlowDefinition;
+use rustmation_observability::{metrics, trace_parent};
+use rustmation_triggers::{ResponseMode, WebhookResponse};
+use serde_json::Value;
+use sqlx::types::Json;
+use uuid::Uuid;
+
+use crate::{PgPool, Result, RunStatus, retention::FlowSettings};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Claim {
+    pub id: Uuid,
+    pub attempt: i32,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ClaimedRun {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub flow_id: Uuid,
+    pub input: Json<Value>,
+    pub definition: Json<FlowDefinition>,
+    pub attempts: i32,
+    pub trace_parent: Option<String>,
+    pub trigger_node: Option<String>,
+    pub stop_node: Option<String>,
+    pub mode: String,
+    pub settings: Json<FlowSettings>,
+    pub variables: Json<Value>,
+    pub started_at: DateTime<Utc>,
+    pub has_progress: bool,
+    queue_wait_seconds: f64,
+}
+
+impl ClaimedRun {
+    pub fn claim(&self) -> Claim {
+        Claim {
+            id: self.id,
+            attempt: self.attempts,
+        }
+    }
+}
+
+/// How a run was started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunMode {
+    /// Started from the editor; may execute an unsaved definition.
+    Manual,
+    /// Started by a trigger (API, webhook, …) on the saved flow.
+    Trigger,
+}
+
+impl RunMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Manual => "manual",
+            Self::Trigger => "trigger",
+        }
+    }
+}
+
+pub struct Start<'a> {
+    pub trigger: &'a str,
+    pub mode: RunMode,
+    pub node: Option<&'a str>,
+    pub response: Option<(ResponseMode, u64)>,
+    pub settings: Option<&'a FlowSettings>,
+    pub stop_node: Option<&'a str>,
+    pub version: Option<i64>,
+}
+
+impl<'a> Start<'a> {
+    pub fn new(trigger: &'a str, mode: RunMode) -> Self {
+        Self {
+            trigger,
+            mode,
+            node: None,
+            response: None,
+            settings: None,
+            stop_node: None,
+            version: None,
+        }
+    }
+}
+
+/// Enqueues a run of `flow_id`. Executes `definition` if given, otherwise a
+/// snapshot of the saved flow. Returns `None` if the flow does not exist for
+/// this tenant.
+#[tracing::instrument(target = "rustmation", skip_all, fields(%tenant_id, %flow_id, trigger = start.trigger))]
+pub async fn enqueue<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    tenant_id: Uuid,
+    flow_id: Uuid,
+    start: Start<'_>,
+    input: &Value,
+    definition: Option<&FlowDefinition>,
+) -> Result<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+         "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition, trace_parent, data_policy,
+                            trigger_node, response_mode, response_until, settings, stop_node, flow_version, variables)
+          SELECT f.tenant_id, f.id, $3, $4, $5, coalesce($6, p.definition, f.definition), $7,
+                  CASE WHEN $4 = 'manual' THEN 'full'
+                       ELSE coalesce((effective.settings->>'data_policy')::execution_data_policy,
+                                     s.data_policy, 'on_error')
+                   END, $8, $9, now() + make_interval(secs => $10), effective.settings, $12,
+                   CASE WHEN $6::jsonb IS NULL THEN coalesce(p.version, f.draft_version) ELSE $13 END,
+                   rustmation_variables(f.tenant_id, effective.settings)
+          FROM flows f LEFT JOIN tenant_settings s ON s.tenant_id = f.tenant_id
+          LEFT JOIN flow_versions p ON $4 <> 'manual' AND p.tenant_id = f.tenant_id
+              AND p.flow_id = f.id AND p.version = f.published_version
+          CROSS JOIN LATERAL (SELECT coalesce($11, p.settings, f.settings) AS settings) effective
+          WHERE f.tenant_id = $1 AND f.id = $2
+            AND ($4 = 'manual' OR p.version IS NOT NULL OR $6::jsonb IS NOT NULL)
+         RETURNING id",
+    )
+    .bind(tenant_id)
+    .bind(flow_id)
+    .bind(start.trigger)
+    .bind(start.mode.as_str())
+    .bind(Json(input))
+    .bind(definition.map(Json))
+    .bind(trace_parent())
+    .bind(start.node)
+    .bind(start.response.map(|(mode, _)| mode.as_str()))
+    .bind(start.response.map(|(_, seconds)| seconds as f64 + 5.0))
+    .bind(start.settings.map(Json))
+    .bind(start.stop_node)
+    .bind(start.version)
+    .fetch_optional(executor)
+    .await?)
+}
+
+/// Claims the highest-priority runnable job of a tenant under its limits.
+pub async fn claim_next(pool: &PgPool, worker_id: &str) -> Result<Option<ClaimedRun>> {
+    let run: Option<ClaimedRun> = sqlx::query_as(
+        "UPDATE runs SET status = 'running', worker_id = $1, attempts = attempts + 1,
+                started_at = coalesce(started_at, now()), heartbeat_at = now(),
+                run_after = least(run_after, now()),
+                awaiting_node = NULL, awaiting_attempt = NULL
+         WHERE id = (SELECT dispatch_next_run())
+          RETURNING id, tenant_id, flow_id, input, definition, attempts, trace_parent, trigger_node, stop_node, mode,
+                      settings, variables, started_at,
+                     EXISTS (SELECT 1 FROM node_runs n WHERE n.tenant_id = runs.tenant_id
+                         AND n.run_id = runs.id) AS has_progress,
+                    greatest(0, extract(epoch FROM now() - run_after))::float8 AS queue_wait_seconds",
+    )
+    .bind(worker_id)
+    .fetch_optional(pool)
+    .await?;
+    if let Some(run) = &run {
+        metrics::queue_wait(run.queue_wait_seconds);
+    }
+    Ok(run)
+}
+
+/// Global, aggregate depth for the operational metrics endpoint.
+pub async fn depth(pool: &PgPool) -> Result<i64> {
+    Ok(sqlx::query_scalar("SELECT count(*) FROM dispatchable_runs")
+        .fetch_one(pool)
+        .await?)
+}
+
+pub async fn set_tenant_concurrency(pool: &PgPool, tenant: Uuid, limit: Option<i32>) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, max_concurrent_runs) VALUES ($1, $2)
+         ON CONFLICT (tenant_id) DO UPDATE SET max_concurrent_runs = EXCLUDED.max_concurrent_runs",
+    )
+    .bind(tenant)
+    .bind(limit)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn heartbeat(pool: &PgPool, claim: Claim) -> Result<()> {
+    sqlx::query("UPDATE runs SET heartbeat_at = now() WHERE id = $1 AND attempts = $2 AND status = 'running'")
+        .bind(claim.id)
+        .bind(claim.attempt)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Requeues runs whose worker stopped heart-beating (crash, kill), or fails
+/// them after `max_attempts`. Returns the number of runs touched.
+pub async fn requeue_stale(pool: &PgPool, stale_after_secs: i64, max_attempts: i32) -> Result<u64> {
+    let mut tx = pool.begin().await?;
+    if !crate::maintenance::try_lock(&mut tx, crate::maintenance::Task::WorkerRecovery).await? {
+        return Ok(0);
+    }
+    let done: Vec<(Uuid, RunStatus, Option<f64>)> = sqlx::query_as(
+        "UPDATE runs SET
+              status = CASE WHEN cancel_requested THEN 'cancelled'::run_status
+                            WHEN attempts >= $2 THEN 'failed'::run_status ELSE 'queued'::run_status END,
+              error = CASE WHEN cancel_requested THEN 'cancelled by user'
+                           WHEN attempts >= $2 THEN 'worker lost (too many attempts)' ELSE error END,
+              finished_at = CASE WHEN cancel_requested OR attempts >= $2 THEN now() ELSE NULL END,
+             worker_id = NULL
+         WHERE status = 'running' AND heartbeat_at < now() - make_interval(secs => $1)
+          RETURNING id, status, extract(epoch FROM finished_at - created_at)::float8",
+    )
+    .bind(stale_after_secs as f64)
+    .bind(max_attempts)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (run, status, _) in &done {
+        if *status == RunStatus::Failed {
+            enqueue_error_flow(&mut tx, *run).await?;
+        }
+    }
+    tx.commit().await?;
+    for (_, status, seconds) in &done {
+        if let Some(seconds) = seconds {
+            metrics::run_finished(status.as_str(), *seconds);
+        }
+    }
+    Ok(done.len() as u64)
+}
+
+pub enum RetryResult {
+    Queued(Uuid),
+    NotFound,
+    NotFailed,
+    MissingOutputs,
+    ChangedDefinition,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct ReuseSource {
+    pub definition: Json<FlowDefinition>,
+    pub input: Json<Value>,
+    pub trigger_node: Option<String>,
+    pub manual: bool,
+    pub variables: Json<Value>,
+}
+
+pub async fn reuse_source<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    tenant: Uuid,
+    flow: Uuid,
+    id: Uuid,
+) -> Result<Option<ReuseSource>> {
+    Ok(sqlx::query_as(
+        "SELECT definition, input, trigger_node, mode = 'manual' AS manual, variables FROM runs
+         WHERE tenant_id = $1 AND flow_id = $2 AND id = $3 AND status IN ('succeeded','failed','cancelled')
+           AND data_policy <> 'none' AND NOT (data_policy = 'on_error' AND status = 'succeeded')
+         FOR SHARE",
+    ).bind(tenant).bind(flow).bind(id).fetch_optional(executor).await?)
+}
+
+pub async fn copy_completed(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Uuid,
+    run: Uuid,
+    original: Uuid,
+    include: Option<&[&str]>,
+) -> Result<u64> {
+    let copied = sqlx::query(
+        "INSERT INTO node_runs (tenant_id, run_id, node_id, status, item_counts, error, attempts, error_count,
+                                started_at, finished_at)
+         SELECT tenant_id, $1, node_id, status, item_counts, error, attempts, error_count, started_at, finished_at
+         FROM node_runs WHERE tenant_id = $4 AND run_id = $2 AND status IN ('succeeded', 'skipped')
+            AND ($3::text[] IS NULL OR node_id = ANY($3))",
+      ).bind(run).bind(original).bind(include).bind(tenant).execute(&mut **tx).await?.rows_affected();
+    sqlx::query(
+        "INSERT INTO node_run_outputs (tenant_id, run_id, node_id, port, items, item_count, size_bytes)
+         SELECT o.tenant_id, $1, o.node_id, o.port, o.items, o.item_count, o.size_bytes
+         FROM node_run_outputs o JOIN node_runs n
+           ON n.tenant_id = o.tenant_id AND n.run_id = $1 AND n.node_id = o.node_id
+         WHERE o.tenant_id = $3 AND o.run_id = $2 AND n.status = 'succeeded'",
+    )
+    .bind(run)
+    .bind(original)
+    .bind(tenant)
+    .execute(&mut **tx)
+    .await?;
+    Ok(copied)
+}
+
+/// Retry is an independent execution. Copy the completed prefix inside the
+/// enqueue transaction so workers cannot see a partly populated retry.
+pub async fn retry(
+    pool: &PgPool,
+    tenant: Uuid,
+    original: Uuid,
+    resume: bool,
+    use_saved: bool,
+) -> Result<RetryResult> {
+    use crate::retention::DataPolicy;
+
+    let mut tx = pool.begin().await?;
+    let source: Option<(RunStatus, DataPolicy, bool)> = sqlx::query_as(
+        "SELECT r.status, r.data_policy, r.definition = f.definition AND r.settings = f.settings
+                 AND r.variables = rustmation_variables(r.tenant_id, f.settings)
+         FROM runs r JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
+         WHERE r.tenant_id = $1 AND r.id = $2 FOR SHARE OF r, f",
+    )
+    .bind(tenant)
+    .bind(original)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((status, policy, same_definition)) = source else {
+        return Ok(RetryResult::NotFound);
+    };
+    if status != RunStatus::Failed {
+        return Ok(RetryResult::NotFailed);
+    }
+    if resume && policy.outputs_discarded(status) {
+        return Ok(RetryResult::MissingOutputs);
+    }
+    if resume && use_saved && !same_definition {
+        return Ok(RetryResult::ChangedDefinition);
+    }
+    let run: Uuid = sqlx::query_scalar(
+        "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition,
+                            trace_parent, data_policy, trigger_node, settings, retry_of, stop_node, flow_version, variables)
+         SELECT r.tenant_id, r.flow_id, r.trigger, 'manual', r.input,
+                CASE WHEN $3 THEN f.definition ELSE r.definition END, $4, 'full',
+                CASE WHEN $3 AND r.definition <> f.definition THEN NULL ELSE r.trigger_node END,
+                CASE WHEN $3 THEN f.settings ELSE r.settings END, r.id,
+                 CASE WHEN $3 AND r.definition <> f.definition THEN NULL ELSE r.stop_node END,
+                 CASE WHEN $3 THEN f.draft_version ELSE r.flow_version END,
+                 CASE WHEN $3 THEN rustmation_variables(r.tenant_id, f.settings) ELSE r.variables END
+         FROM runs r JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
+         WHERE r.tenant_id = $1 AND r.id = $2 RETURNING id",
+    )
+    .bind(tenant)
+    .bind(original)
+    .bind(use_saved)
+    .bind(trace_parent())
+    .fetch_one(&mut *tx)
+    .await?;
+    if resume {
+        copy_completed(&mut tx, tenant, run, original, None).await?;
+    }
+    tx.commit().await?;
+    Ok(RetryResult::Queued(run))
+}
+
+/// Final state of a run. Never overrides a run cancelled meanwhile.
+pub async fn finish(
+    pool: &PgPool,
+    claim: Claim,
+    status: RunStatus,
+    error: Option<&str>,
+) -> Result<()> {
+    if status == RunStatus::Failed {
+        let mut tx = pool.begin().await?;
+        if let Some((actual, seconds)) = finish_run(&mut *tx, claim, status, error).await? {
+            if actual == RunStatus::Failed {
+                enqueue_error_flow(&mut tx, claim.id).await?;
+            }
+            tx.commit().await?;
+            metrics::run_finished(actual.as_str(), seconds);
+        }
+    } else if let Some((actual, seconds)) = finish_run(pool, claim, status, error).await? {
+        metrics::run_finished(actual.as_str(), seconds);
+    }
+    Ok(())
+}
+
+async fn finish_run<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    claim: Claim,
+    status: RunStatus,
+    error: Option<&str>,
+) -> Result<Option<(RunStatus, f64)>> {
+    let elapsed = sqlx::query_as(
+        "UPDATE runs SET status = CASE WHEN cancel_requested THEN 'cancelled'::run_status ELSE $2 END,
+             error = CASE WHEN cancel_requested THEN 'cancelled by user' ELSE $3 END, finished_at = now(),
+             response = CASE WHEN response IS NULL AND response_until > clock_timestamp()
+                               AND response_mode = 'when_finished' AND $2 = 'succeeded' AND NOT cancel_requested THEN (
+                 SELECT jsonb_build_object('status', 200, 'headers', '[]'::jsonb, 'body',
+                     CASE WHEN octet_length((o.items -> 0)::text) <= 1048576 THEN o.items -> 0 ELSE NULL END)
+                 FROM node_runs n LEFT JOIN LATERAL (
+                      SELECT items FROM node_run_outputs o
+                      WHERE o.tenant_id = runs.tenant_id AND o.run_id = n.run_id AND o.node_id = n.node_id
+                     ORDER BY (o.port = 'main') DESC, o.port LIMIT 1
+                 ) o ON true
+                   WHERE n.tenant_id = runs.tenant_id AND n.run_id = runs.id AND n.status = 'succeeded'
+                 ORDER BY n.finished_at DESC, n.node_id DESC LIMIT 1
+             ) ELSE response END
+          WHERE id = $1 AND status = 'running' AND attempts = $4
+          RETURNING status, extract(epoch FROM finished_at - created_at)::float8",
+    )
+    .bind(claim.id)
+    .bind(status)
+    .bind(error)
+    .bind(claim.attempt)
+    .fetch_optional(executor)
+    .await?;
+    Ok(elapsed)
+}
+
+async fn enqueue_error_flow(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    source: Uuid,
+) -> Result<()> {
+    let target: Option<(Uuid, Uuid, String, Json<Value>)> = sqlx::query_as(
+        "SELECT r.tenant_id, f.id, trigger.node ->> 'id', jsonb_build_object(
+             'run', r.id, 'flow', r.flow_id, 'failedNode', (
+                 SELECT node_id FROM node_runs WHERE tenant_id = r.tenant_id AND run_id = r.id AND status = 'failed'
+                 ORDER BY finished_at DESC LIMIT 1
+             ), 'error', r.error, 'url', '/flows/' || r.flow_id || '?run=' || r.id
+         )
+          FROM runs r JOIN flows f ON f.tenant_id = r.tenant_id
+            AND f.id = (r.settings->>'error_flow_id')::uuid AND f.enabled
+          JOIN flow_versions p ON p.tenant_id = f.tenant_id AND p.flow_id = f.id AND p.version = f.published_version
+          CROSS JOIN LATERAL (
+              SELECT node FROM jsonb_array_elements(p.definition->'nodes') node
+              WHERE node->>'type' = 'trigger.error' LIMIT 1
+          ) trigger
+          WHERE r.id = $1 AND r.trigger <> 'error' AND r.flow_id <> f.id FOR SHARE OF f",
+    )
+    .bind(source)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((tenant, flow, node, Json(input))) = target {
+        enqueue(
+            &mut **tx,
+            tenant,
+            flow,
+            Start {
+                node: Some(&node),
+                ..Start::new("error", RunMode::Trigger)
+            },
+            &input,
+            None,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+pub async fn cancel_requested(pool: &PgPool, claim: Claim) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE callers AS (
+             SELECT tenant_id, parent_run_id, awaited_by_parent, cancel_requested
+               FROM runs WHERE id = $1 AND attempts = $2 AND status = 'running'
+             UNION ALL
+             SELECT p.tenant_id, p.parent_run_id, p.awaited_by_parent,
+                    p.cancel_requested OR p.status IN ('failed', 'cancelled')
+               FROM runs p JOIN callers c ON p.tenant_id = c.tenant_id AND p.id = c.parent_run_id
+              WHERE c.awaited_by_parent AND NOT c.cancel_requested
+         )
+         SELECT coalesce(bool_or(cancel_requested), true) FROM callers",
+    )
+    .bind(claim.id)
+    .bind(claim.attempt)
+    .fetch_one(pool)
+    .await?)
+}
+
+/// Status of one node in a run; small, never contains item data.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct NodeState {
+    pub node_id: String,
+    pub status: RunStatus,
+    pub item_counts: Json<BTreeMap<String, i64>>,
+    pub error: Option<String>,
+    pub resume_at: Option<DateTime<Utc>>,
+    pub started_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub attempts: i32,
+    pub error_count: i32,
+    pub retry_at: Option<DateTime<Utc>>,
+    pub usage: Option<Json<Value>>,
+}
+
+impl NodeState {
+    pub fn count(&self, port: &str) -> i64 {
+        self.item_counts.0.get(port).copied().unwrap_or(0)
+    }
+}
+
+pub async fn node_states(pool: &PgPool, tenant: Uuid, run_id: Uuid) -> Result<Vec<NodeState>> {
+    Ok(sqlx::query_as(
+        "SELECT node_id, status, item_counts, error, resume_at, started_at, finished_at,
+                attempts, error_count, retry_at, usage
+         FROM node_runs WHERE tenant_id = $1 AND run_id = $2 ORDER BY started_at, node_id",
+    )
+    .bind(tenant)
+    .bind(run_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub(crate) async fn set_node<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    claim: Claim,
+    node_id: &str,
+    status: RunStatus,
+    error: Option<&str>,
+    resume_at: Option<DateTime<Utc>>,
+    retry_at: Option<DateTime<Utc>>,
+) -> Result<i32> {
+    let attempts = sqlx::query_scalar(
+        "INSERT INTO node_runs (tenant_id, run_id, node_id, status, error, resume_at, finished_at, attempts, retry_at, error_count)
+         SELECT tenant_id, id, $2, $3, $4, $5, CASE WHEN $3 IN ('running', 'waiting') THEN NULL ELSE now() END,
+                CASE WHEN $3 = 'running' THEN 1 ELSE 0 END, $7, CASE WHEN $3 = 'failed' THEN 1 ELSE 0 END
+         FROM runs WHERE id = $1 AND attempts = $6 AND status = 'running' FOR SHARE
+         ON CONFLICT (tenant_id, run_id, node_id) DO UPDATE SET
+              status = EXCLUDED.status, error = EXCLUDED.error, resume_at = EXCLUDED.resume_at,
+              finished_at = EXCLUDED.finished_at, updated_at = now(), retry_at = EXCLUDED.retry_at,
+              error_count = EXCLUDED.error_count,
+              attempts = node_runs.attempts + CASE WHEN EXCLUDED.status <> 'running' THEN 0
+                  WHEN node_runs.status = 'waiting' AND node_runs.retry_at IS NULL THEN 0
+                  WHEN node_runs.status = 'running' AND (
+                       EXISTS (SELECT 1 FROM subflow_calls c
+                         WHERE c.tenant_id = node_runs.tenant_id AND c.parent_run_id = node_runs.run_id
+                        AND c.node_id = node_runs.node_id AND c.attempt = node_runs.attempts)
+                       OR EXISTS (SELECT 1 FROM agent_steps s
+                         WHERE s.tenant_id = node_runs.tenant_id AND s.run_id = node_runs.run_id
+                        AND s.node_id = node_runs.node_id AND s.attempt = node_runs.attempts)
+                  ) THEN 0
+                  ELSE 1 END,
+              started_at = CASE WHEN EXCLUDED.status = 'running' AND node_runs.status <> 'waiting'
+                                THEN now() ELSE node_runs.started_at END
+         RETURNING attempts",
+    )
+    .bind(claim.id)
+    .bind(node_id)
+    .bind(status)
+    .bind(error)
+    .bind(resume_at)
+    .bind(claim.attempt)
+    .bind(retry_at)
+    .fetch_one(executor)
+    .await?;
+    Ok(attempts)
+}
+
+pub async fn node_started(pool: &PgPool, claim: Claim, node_id: &str) -> Result<i32> {
+    set_node(pool, claim, node_id, RunStatus::Running, None, None, None).await
+}
+
+pub async fn node_skipped(pool: &PgPool, claim: Claim, node_id: &str) -> Result<()> {
+    set_node(pool, claim, node_id, RunStatus::Skipped, None, None, None).await?;
+    Ok(())
+}
+
+pub async fn node_failed(pool: &PgPool, claim: Claim, node_id: &str, error: &str) -> Result<()> {
+    set_node(
+        pool,
+        claim,
+        node_id,
+        RunStatus::Failed,
+        Some(error),
+        None,
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Records a Wait or a retry deadline; long delays release the worker claim.
+pub async fn node_delayed(
+    pool: &PgPool,
+    claim: Claim,
+    node_id: &str,
+    until: DateTime<Utc>,
+    retry_error: Option<&str>,
+    release: bool,
+) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM runs WHERE id = $1 AND attempts = $2 AND status = 'running' FOR UPDATE",
+    )
+    .bind(claim.id)
+    .bind(claim.attempt)
+    .fetch_one(&mut *tx)
+    .await?;
+    set_node(
+        &mut *tx,
+        claim,
+        node_id,
+        RunStatus::Waiting,
+        retry_error,
+        Some(until),
+        retry_error.map(|_| until),
+    )
+    .await?;
+    if release {
+        sqlx::query(
+            "UPDATE runs SET status = CASE WHEN cancel_requested THEN 'cancelled'::run_status ELSE 'waiting' END,
+                    run_after = $2, worker_id = NULL, finished_at = CASE WHEN cancel_requested THEN now() END
+             WHERE id = $1",
+        ).bind(claim.id).bind(until).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// One serialized output port.
+pub struct PortOutput<'a> {
+    pub port: &'a str,
+    /// A JSON array of items.
+    pub items_json: &'a str,
+    pub item_count: i64,
+}
+
+#[derive(Default)]
+pub struct NodeCompletion<'a> {
+    pub outputs: &'a [PortOutput<'a>],
+    pub response: Option<&'a WebhookResponse>,
+    pub error: Option<&'a str>,
+    pub error_count: i32,
+}
+
+/// Stores a node's outputs and marks it succeeded, atomically.
+pub async fn node_succeeded(
+    pool: &PgPool,
+    claim: Claim,
+    node_id: &str,
+    completion: NodeCompletion<'_>,
+) -> Result<()> {
+    let NodeCompletion {
+        outputs,
+        response,
+        error,
+        error_count,
+    } = completion;
+    let run_id = claim.id;
+    let counts: BTreeMap<&str, i64> = outputs.iter().map(|o| (o.port, o.item_count)).collect();
+    let active: Vec<_> = outputs.iter().filter(|out| out.item_count > 0).collect();
+    let ports: Vec<_> = active.iter().map(|out| out.port).collect();
+    let items: Vec<_> = active.iter().map(|out| out.items_json).collect();
+    let item_counts: Vec<_> = active.iter().map(|out| out.item_count as i32).collect();
+    // Lock the claim before writing. The two payload writes address disjoint
+    // sets of ports, and both depend on saving the node under that claim.
+    let saved: bool = sqlx::query_scalar(
+        "WITH owner AS (
+             SELECT tenant_id, id FROM runs WHERE id = $1 AND attempts = $2 AND status = 'running'
+             FOR NO KEY UPDATE
+         ), node AS (
+             INSERT INTO node_runs (tenant_id, run_id, node_id, status, item_counts, finished_at, error, error_count)
+              SELECT tenant_id, id, $3, 'succeeded', $4, now(), $5, $6 FROM owner
+              ON CONFLICT (tenant_id, run_id, node_id) DO UPDATE SET
+                  status = EXCLUDED.status, item_counts = EXCLUDED.item_counts, error = EXCLUDED.error,
+                 error_count = EXCLUDED.error_count, retry_at = NULL,
+                 resume_at = NULL, finished_at = now(), updated_at = now()
+              RETURNING tenant_id, run_id, node_id
+         ), removed AS (
+             DELETE FROM node_run_outputs o USING node n
+              WHERE o.tenant_id = n.tenant_id AND o.run_id = n.run_id AND o.node_id = n.node_id
+                AND NOT (o.port = ANY($7))
+         ), stored AS (
+              INSERT INTO node_run_outputs (tenant_id, run_id, node_id, port, items, item_count, size_bytes)
+              SELECT n.tenant_id, n.run_id, n.node_id, p.port, p.items::jsonb, p.count, octet_length(p.items)
+             FROM node n CROSS JOIN unnest($7::text[], $8::text[], $9::int[]) AS p(port, items, count)
+              ON CONFLICT (tenant_id, run_id, node_id, port) DO UPDATE SET
+                 items = EXCLUDED.items, item_count = EXCLUDED.item_count, size_bytes = EXCLUDED.size_bytes
+         ), replied AS (
+             UPDATE runs r SET response = $10 FROM node n
+             WHERE $10::jsonb IS NOT NULL AND r.id = n.run_id AND r.response IS NULL
+                 AND r.response_until > clock_timestamp() AND r.response_mode IN ('when_finished', 'respond')
+         )
+         SELECT EXISTS (SELECT 1 FROM node)",
+    )
+    .bind(run_id)
+    .bind(claim.attempt)
+    .bind(node_id)
+    .bind(Json(&counts))
+    .bind(error)
+    .bind(error_count)
+    .bind(ports)
+    .bind(items)
+    .bind(item_counts)
+    .bind(response.map(Json))
+    .fetch_one(pool)
+    .await?;
+    if !saved {
+        return Err(sqlx::Error::RowNotFound.into());
+    }
+    Ok(())
+}
+
+/// Loads all predecessor ports in edge order, joining against the run's outputs once.
+pub async fn input_items(
+    pool: &PgPool,
+    tenant: Uuid,
+    run_id: Uuid,
+    edges: &[&rustmation_engine::Edge],
+) -> Result<BTreeMap<String, Vec<Value>>> {
+    if edges.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let nodes: Vec<_> = edges.iter().map(|edge| edge.from.as_str()).collect();
+    let ports: Vec<_> = edges.iter().map(|edge| edge.from_port.as_str()).collect();
+    let targets: Vec<_> = edges.iter().map(|edge| edge.to_port.as_str()).collect();
+    let rows: Vec<(String, Json<Vec<Value>>)> = sqlx::query_as(
+        "SELECT e.target, coalesce(o.items, '[]'::jsonb)
+         FROM unnest($2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS e(node, port, target, ord)
+          LEFT JOIN node_run_outputs o
+            ON o.tenant_id = $5 AND o.run_id = $1 AND o.node_id = e.node AND o.port = e.port
+         ORDER BY e.ord",
+    )
+    .bind(run_id)
+    .bind(nodes)
+    .bind(ports)
+    .bind(targets)
+    .bind(tenant)
+    .fetch_all(pool)
+    .await?;
+    let mut inputs = BTreeMap::<_, Vec<_>>::new();
+    for (target, Json(items)) in rows {
+        inputs.entry(target).or_default().extend(items);
+    }
+    Ok(inputs)
+}
+
+/// All items a node emitted on one port (empty if none).
+pub async fn port_items(
+    pool: &PgPool,
+    tenant: Uuid,
+    run_id: Uuid,
+    node_id: &str,
+    port: &str,
+) -> Result<Vec<Value>> {
+    let items: Option<Json<Vec<Value>>> = sqlx::query_scalar(
+        "SELECT items FROM node_run_outputs WHERE tenant_id = $1 AND run_id = $2 AND node_id = $3 AND port = $4",
+    )
+    .bind(tenant)
+    .bind(run_id)
+    .bind(node_id)
+    .bind(port)
+    .fetch_optional(pool)
+    .await?;
+    Ok(items.map(|j| j.0).unwrap_or_default())
+}

@@ -1,0 +1,37 @@
+= Flow assistant
+
+Open *Assistant* in the editor toolbar, or *Describe automation* on a new flow. A tenant
+administrator can select a provider credential and model in *Assistant settings*. The worker
+opens the model credential; its secret is not part of the chat.
+
+For Opper AI and OpenRouter, select the gateway's named credential and use *Find models* or
+enter an exact chat model ID. Leave the Assistant model field blank to use the credential's
+default. See xref:ai-nodes.adoc[AI nodes] for gateway setup.
+
+* *Build or edit a flow* proposes ordered changes to the draft. The review shows added,
+  changed, and removed nodes, plus connection changes.
+* *Explain an execution* uses the selected run. The *Explain error* button focuses the
+  assistant on the selected node.
+* *Write an expression* suggests a bounded Rustmation expression. In the expression editor,
+  *Ask AI* starts with the current expression. Preview evaluates on the server against the
+  selected input, without sharing that preview with the provider.
+* *Configure from API docs* can read a public text or HTML documentation URL and recommend
+  node settings. The fetch does not follow redirects or send credentials.
+
+Choose *Apply to draft* or *Discard*. Applying checks that the original graph and name
+still match the draft and validates the resulting graph again. Save explicitly to persist
+the edit. Applying a suggestion does not enqueue a run or register a trigger.
+
+== Model context and privacy
+
+The assistant sends your message, a small conversation history, the current draft and
+the relevant catalogue and expression reference. If a run is selected, it also sends its
+status and bounded error messages. Pinned output is omitted from the draft sent to the
+model. Run input samples are off by default. When you enable
+them, a request can include one input item (up to 2 KiB) from the selected node.
+With a gateway credential, this context goes to the gateway and the selected upstream route
+under their data-handling settings.
+
+The server streams request progress and the completed response. Jobs are tenant- and
+user-scoped, with a record of usage and cost where the provider supplies token counts.
+The prompt is removed once the job completes. Results expire after a day.

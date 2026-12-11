@@ -1,0 +1,154 @@
+use std::{collections::BTreeSet, str::FromStr};
+
+use chrono::{DateTime, Utc};
+use rustmation_db::{PgPool, Uuid, api_tokens};
+
+use crate::{AuthError, Principal, Result, token_hash};
+
+pub const PREFIX: &str = "rmt_";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Ord, PartialOrd)]
+pub enum Scope {
+    FlowsRead,
+    FlowsWrite,
+    RunsRead,
+    RunsExecute,
+    CredentialsRead,
+    Admin,
+}
+
+impl Scope {
+    pub const ALL: [Self; 6] = [
+        Self::FlowsRead,
+        Self::FlowsWrite,
+        Self::RunsRead,
+        Self::RunsExecute,
+        Self::CredentialsRead,
+        Self::Admin,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FlowsRead => "flows:read",
+            Self::FlowsWrite => "flows:write",
+            Self::RunsRead => "runs:read",
+            Self::RunsExecute => "runs:execute",
+            Self::CredentialsRead => "credentials:read",
+            Self::Admin => "admin",
+        }
+    }
+}
+
+impl FromStr for Scope {
+    type Err = AuthError;
+
+    fn from_str(name: &str) -> Result<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|scope| scope.as_str() == name)
+            .ok_or_else(|| AuthError::InvalidScope(name.to_owned()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiToken {
+    pub id: Uuid,
+    pub scopes: BTreeSet<Scope>,
+}
+
+pub fn generate() -> String {
+    const BASE62: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let mut token = String::with_capacity(PREFIX.len() + 43);
+    token.push_str(PREFIX);
+    while token.len() < PREFIX.len() + 43 {
+        for random in rand::random::<[u8; 32]>() {
+            // Reject the last eight values so every character is equiprobable.
+            if random < 248 {
+                token.push(char::from(BASE62[usize::from(random) % BASE62.len()]));
+                if token.len() == PREFIX.len() + 43 {
+                    break;
+                }
+            }
+        }
+    }
+    token
+}
+
+pub async fn issue(
+    pool: &PgPool,
+    caller: &Principal,
+    name: &str,
+    service: bool,
+    scopes: BTreeSet<Scope>,
+    expires: Option<DateTime<Utc>>,
+) -> Result<(String, api_tokens::Metadata)> {
+    let name = name.trim();
+    if name.is_empty()
+        || name.chars().count() > 120
+        || scopes.is_empty()
+        || expires.is_some_and(|time| time <= Utc::now())
+    {
+        return Err(AuthError::InvalidApiToken);
+    }
+    // API tokens cannot mint other tokens; a user must be signed in.
+    let issuer = caller.session_user().ok_or(AuthError::TokenPermission)?;
+    if service && !caller.allows(Scope::Admin) || scopes.iter().any(|scope| !caller.allows(*scope))
+    {
+        return Err(AuthError::TokenPermission);
+    }
+    let token = generate();
+    let scopes: Vec<String> = scopes
+        .into_iter()
+        .map(|scope| scope.as_str().into())
+        .collect();
+    let record = api_tokens::issue(
+        pool,
+        api_tokens::Issue {
+            tenant: caller.tenant_id,
+            user: (!service).then_some(issuer),
+            name,
+            token_hash: &token_hash(&token),
+            scopes: &scopes,
+            expires_at: expires,
+        },
+    )
+    .await?
+    .ok_or(AuthError::TokenPermission)?;
+    Ok((token, record))
+}
+
+pub async fn authenticate(pool: &PgPool, token: &str) -> Result<Option<Principal>> {
+    authenticate_for(pool, token, None).await
+}
+
+pub async fn authenticate_for(
+    pool: &PgPool,
+    token: &str,
+    resource: Option<&str>,
+) -> Result<Option<Principal>> {
+    let Some(value) = token.strip_prefix(PREFIX) else {
+        return Ok(None);
+    };
+    if value.len() != 43 || !value.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return Ok(None);
+    }
+    let Some(token) = api_tokens::authenticate(pool, &token_hash(token), resource).await? else {
+        return Ok(None);
+    };
+    Ok(Some(Principal {
+        user_id: token.user_id,
+        tenant_id: token.tenant_id,
+        email: token.email,
+        display_name: token.display_name,
+        role: token.role.parse().unwrap_or(crate::Role::Viewer),
+        super_admin: false,
+        api_token: Some(ApiToken {
+            id: token.id,
+            scopes: token
+                .scopes
+                .iter()
+                .map(|scope| scope.parse())
+                .collect::<Result<_>>()?,
+        }),
+    }))
+}

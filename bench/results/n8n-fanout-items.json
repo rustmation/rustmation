@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "engine": "n8n",
+  "engine_version": "2.7.5",
+  "scenario": "fanout-items",
+  "git_sha": "100ca80a56d74f2bc2c5cd13d2f04edd6f99ef12",
+  "git_dirty": true,
+  "machine": "Darwin Apple M4 Pro; OrbStack; aarch64; 14 CPUs; 16818343936 bytes RAM",
+  "recorded_at": "2026-12-10T01:01:09.038179+00:00",
+  "topology": "1 server (2 CPUs); 2 workers (2 CPUs and 4 slots each); Postgres 18 (2 CPUs); nginx mock (1 CPU); Valkey 8.1 (1 CPU)",
+  "clients": 1,
+  "load_seconds": null,
+  "attempted": 20,
+  "errors": [],
+  "measurements": {
+    "client_completion_p50_ms": 4228.348542,
+    "client_completion_p95_ms": 4925.708125,
+    "client_completion_p99_ms": 5023.944459,
+    "db_payload_column_bytes": 19149520.0,
+    "db_payload_serialized_bytes": 87383006.0,
+    "engine_completion_p50_ms": 2863.0,
+    "engine_completion_p95_ms": 3023.0,
+    "engine_completion_p99_ms": 3233.0,
+    "error_rate": 0.0,
+    "failed_in_db": 0.0,
+    "resource_samples": 2369.0,
+    "succeeded_in_db": 20.0,
+    "wall_seconds": 87.240977709,
+    "worker_rss_peak_bytes": 795045888.0,
+    "workers_combined_rss_peak_bytes": 986685440.0
+  }
+}

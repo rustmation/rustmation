@@ -1,0 +1,156 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+
+import { credentialClient, errorMessage } from '@/api/client'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import type { Credential, CredentialType } from '@/gen/rustmation/v1/credential_pb'
+
+import SimpleSelect from './SimpleSelect.vue'
+
+const props = defineProps<{ credential?: Credential; allowedTypes?: readonly string[] }>()
+const open = defineModel<boolean>('open', { required: true })
+const emit = defineEmits<{ saved: [credential: Credential] }>()
+const types = ref<CredentialType[]>([])
+const name = ref('')
+const typeId = ref<string>()
+const values = ref<Record<string, string>>({})
+const error = ref('')
+const loading = ref(false)
+const saving = ref(false)
+const fixedFields = new Set(['origin', 'baseUrl', 'authorizationUrl', 'tokenUrl', 'clientId', 'scope', 'host', 'port'])
+
+const available = computed(() => types.value.filter((type) => !props.allowedTypes || props.allowedTypes.includes(type.type)))
+const options = computed(() => available.value.map((type) => ({ value: type.type, label: type.displayName })))
+const selected = computed(() => available.value.find((type) => type.type === typeId.value))
+
+watch(open, async (visible, _, cleanup) => {
+  if (!visible) {
+    values.value = {}
+    return
+  }
+  const controller = new AbortController()
+  cleanup(() => controller.abort())
+  name.value = props.credential?.name ?? ''
+  typeId.value = props.credential?.type
+  values.value = { ...props.credential?.publicMeta }
+  error.value = ''
+  loading.value = true
+  try {
+    const list = await credentialClient.listCredentialTypes({}, { signal: controller.signal })
+    if (controller.signal.aborted) return
+    types.value = list.types
+    if (!typeId.value && available.value.length === 1) typeId.value = available.value[0]?.type
+  } catch (err) {
+    if (!controller.signal.aborted) error.value = errorMessage(err)
+  } finally {
+    if (!controller.signal.aborted) loading.value = false
+  }
+})
+
+function chooseType(type: string | undefined) {
+  values.value = {}
+  typeId.value = type
+}
+
+async function submit() {
+  if (!selected.value || saving.value) return
+  saving.value = true
+  error.value = ''
+  try {
+    const fields = Object.fromEntries(selected.value.fields.flatMap((field) => {
+      if (props.credential && fixedFields.has(field.name)) return []
+      const value = values.value[field.name]
+      return value === undefined ? [] : [[field.name, value]]
+    }))
+    const payload = { name: name.value.trim(), fields }
+    const response = props.credential
+      ? await credentialClient.updateCredential({ id: props.credential.id, ...payload })
+      : await credentialClient.createCredential({ type: selected.value.type, ...payload })
+    if (!response.credential) throw new Error('The server did not return the saved credential.')
+    open.value = false
+    emit('saved', response.credential)
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <Dialog v-model:open="open">
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{{ credential ? 'Edit credential' : 'New credential' }}</DialogTitle>
+        <DialogDescription>Flows use this credential by name. Secret values are write-only.</DialogDescription>
+      </DialogHeader>
+      <form
+        class="grid max-h-[65vh] gap-3 overflow-y-auto pe-1"
+        @submit.prevent="submit"
+      >
+        <Alert
+          v-if="error"
+          variant="destructive"
+        >
+          <AlertDescription>{{ error }}</AlertDescription>
+        </Alert>
+        <label class="grid gap-1 text-sm font-medium">
+          Name
+          <Input
+            v-model="name"
+            required
+            maxlength="200"
+          />
+        </label>
+        <div class="grid gap-1">
+          <label
+            for="credential-editor-type"
+            class="text-sm font-medium"
+          >Type</label>
+          <SimpleSelect
+            id="credential-editor-type"
+            :model-value="typeId"
+            :options="options"
+            :disabled="loading || !!credential"
+            @update:model-value="chooseType"
+          />
+        </div>
+        <label
+          v-for="field in selected?.fields"
+          :key="field.name"
+          class="grid gap-1 text-sm font-medium"
+        >
+          {{ field.label }}
+          <Input
+            :model-value="values[field.name] ?? ''"
+            :type="field.secret ? 'password' : 'text'"
+            :autocomplete="field.secret ? 'new-password' : 'off'"
+            :required="field.required && !(credential && field.secret)"
+            :disabled="!!credential && fixedFields.has(field.name)"
+            :placeholder="credential && field.secret ? 'Leave blank to keep current value' : undefined"
+            @update:model-value="values[field.name] = String($event)"
+          />
+        </label>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="ghost"
+            :disabled="saving"
+            @click="open = false"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            :disabled="!selected || loading || saving"
+          >
+            {{ saving ? 'Saving…' : 'Save credential' }}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
+</template>

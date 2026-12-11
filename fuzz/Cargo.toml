@@ -1,0 +1,22 @@
+[package]
+name = "rustmation-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rustmation-expr = { path = "../crates/expr" }
+serde_json = "1"
+
+[[bin]]
+name = "expression"
+path = "fuzz_targets/expression.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

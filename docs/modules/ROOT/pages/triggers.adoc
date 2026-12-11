@@ -1,0 +1,41 @@
+= Triggers
+
+A flow can have several trigger nodes. Each execution starts at one trigger and skips the others.
+To run a draft manually, select its trigger and click *Execute*. With no trigger selected, the editor uses the first trigger on the canvas.
+Active flows register webhooks and schedules from their published version. Publishing a new
+version updates those registrations; switching *Active* off removes them.
+
+== Webhook
+
+. Add a *Webhook* node and set a path such as `orders/new`. A path is unique among active webhooks in the tenant.
+. Set the allowed HTTP methods, for example `POST` or `GET, POST`.
+. For a protected webhook, create a *Webhook Bearer*, *Webhook Basic*, or *Webhook Header* credential and select it on the node.
+. Save the draft, publish it, and switch on *Active*. Copy the production URL from the node panel.
+
+The request produces one item with `headers`, `query`, `body`, `method`, and `path`.
+JSON is parsed, UTF-8 text stays text, and empty bodies become `null`. Repeated header and query values become arrays.
+Authentication headers and cookies are omitted. `RUSTMATION_WEBHOOK_MAX_BODY_BYTES` sets the body limit (10 MiB by default).
+
+Choose a response mode:
+
+Immediately:: Returns `202` with the run ID.
+When finished:: Returns the first output item from the last successful node, or a response from *Respond to Webhook*.
+Using Respond to Webhook:: The first *Respond to Webhook* node to run supplies the status, headers, and body. The caller receives the response even if the flow continues.
+
+The waiting modes return `202` if the configured timeout passes. A flow that fails before producing a response, or finishes without reaching a required Respond node, returns `502`.
+The response payload is temporary; the normal execution data policy still determines which node data remains available.
+
+Use *Listen for test event* to test an unsaved draft. The test URL expires after two minutes or one accepted request, and the resulting execution keeps its data for inspection.
+
+Legacy callers can still use `POST /hooks/\{flow_id}` with the original JSON input shape.
+Call the authenticated `FlowService.RotateLegacyWebhookSecret` RPC to issue a per-flow bearer secret. Deploy the new `Authorization: Bearer …` header on callers using this endpoint.
+
+== Schedule
+
+Add a *Schedule* node, choose an IANA time zone, and enter a five-field cron expression (minutes first) or a six-field expression (seconds first).
+For example, `0 9 * * *` fires daily at 09:00 in the configured time zone.
+The node panel shows the next saved run and offers hourly, daily and 15-minute presets.
+
+Each schedule fires once across server replicas. After an interruption, *Catch up once* queues one run for the oldest missed occurrence and skips the other missed occurrences. *Skip* waits for the next occurrence.
+
+The trigger outputs `scheduledAt`, `triggeredAt`, and `timezone`.

@@ -1,0 +1,11 @@
+{
+  "id":"bench-editor",
+  "name":"Benchmark: editor data",
+  "active":false,
+  "settings":{"executionOrder":"v1"},
+  "nodes":[
+    {"id":"webhook","name":"Webhook","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"webhookId":"bench-editor","parameters":{"path":"bench-editor","httpMethod":"POST","responseMode":"lastNode","responseData":"firstEntryJson"}},
+    {"id":"start","name":"Start Items","type":"n8n-nodes-base.splitOut","typeVersion":1,"position":[200,0],"parameters":{"fieldToSplitOut":"body.items","options":{"destinationFieldName":""}}}
+  ],
+  "connections":{"Webhook":{"main":[[{"node":"Start Items","type":"main","index":0}]]}}
+}

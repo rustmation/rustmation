@@ -1,0 +1,680 @@
+//! Runs node components with a narrow host interface. The operator's Code
+//! interpreter additionally receives restricted WASI for its standard library.
+
+use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, ensure};
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use rustmation_credentials::Resolved;
+use rustmation_nodes::{
+    HttpOptions, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, PortItems, Registry,
+};
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+use wasmtime::{
+    Cache, Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline,
+    component::{Component, HasSelf, Linker, ResourceTable},
+};
+use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
+
+pub mod cli;
+mod http;
+pub mod tenant;
+
+wasmtime::component::bindgen!({
+    path: "../plugin-sdk/wit",
+    world: "plugin",
+});
+
+use rustmation::node::{host, types};
+
+const TICK: Duration = Duration::from_millis(10);
+const MAX_COMPONENT_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_INPUT_BYTES: usize = 32 * 1024 * 1024;
+const MAX_PORTS: usize = 64;
+
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub timeout: Duration,
+    pub memory: usize,
+    pub output: usize,
+    pub fuel: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(30),
+            memory: 128 * 1024 * 1024,
+            output: 32 * 1024 * 1024,
+            fuel: 1_000_000_000,
+        }
+    }
+}
+
+pub struct Runtime {
+    engine: Engine,
+    linker: Linker<Call>,
+    execution: Limits,
+    http: http::Network,
+}
+
+impl Runtime {
+    pub fn new(
+        execution: Limits,
+        http_options: HttpOptions,
+        cache_config: Option<&Path>,
+    ) -> Result<Arc<Self>> {
+        let mut config = Config::new();
+        config
+            .wasm_component_model(true)
+            .consume_fuel(true)
+            .epoch_interruption(true);
+        config.cache(Some(
+            Cache::from_file(cache_config)
+                .map_err(anyhow::Error::from)
+                .context("read Wasmtime cache configuration")?,
+        ));
+        let engine = Engine::new(&config)?;
+        let mut linker = Linker::new(&engine);
+        Plugin::add_to_linker::<_, HasSelf<Call>>(&mut linker, |state| state)?;
+        let runtime = Arc::new(Self {
+            engine,
+            linker,
+            execution,
+            http: http::Network::new(http_options),
+        });
+        let ticking = Arc::downgrade(&runtime);
+        std::thread::Builder::new()
+            .name("plugin-epoch".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(TICK);
+                    let Some(runtime) = ticking.upgrade() else {
+                        break;
+                    };
+                    runtime.engine.increment_epoch();
+                }
+            })?;
+        Ok(runtime)
+    }
+
+    fn metadata_store(&self) -> Result<Store<Call>> {
+        let mut limits = self.execution;
+        limits.timeout = limits.timeout.min(Duration::from_millis(100));
+        limits.fuel = limits.fuel.min(10_000_000);
+        let mut store = Store::new(
+            &self.engine,
+            Call {
+                store_limits: StoreLimitsBuilder::new()
+                    .memory_size(limits.memory)
+                    .memories(1)
+                    .table_elements(16_384)
+                    .tables(4)
+                    .instances(256)
+                    .trap_on_grow_failure(true)
+                    .build(),
+                deadline: Instant::now() + limits.timeout,
+                mode: CallMode::Metadata,
+                logs: 0,
+                requests: 0,
+                wasi: WasiCtx::builder()
+                    .allow_ip_name_lookup(false)
+                    .allow_tcp(false)
+                    .allow_udp(false)
+                    .build(),
+                resources: ResourceTable::new(),
+            },
+        );
+        store.limiter(|call| &mut call.store_limits);
+        store.set_fuel(limits.fuel)?;
+        store.set_epoch_deadline(1);
+        store.epoch_deadline_callback(|store| {
+            let call = store.data();
+            if Instant::now() >= call.deadline {
+                return Err(wasmtime::Error::msg("plugin deadline exceeded"));
+            }
+            if let CallMode::Execute { cancel, .. } = &call.mode
+                && cancel.is_cancelled()
+            {
+                return Err(wasmtime::Error::msg("plugin execution cancelled"));
+            }
+            Ok(UpdateDeadline::Continue(1))
+        });
+        Ok(store)
+    }
+
+    /// Validate and register one binary component. All exported kinds are added atomically.
+    pub fn register_component(
+        self: &Arc<Self>,
+        registry: &mut Registry,
+        bytes: &[u8],
+        allow_http: &BTreeMap<String, HashSet<String>>,
+    ) -> Result<()> {
+        let compiled = self.compile(bytes)?;
+        let nodes = compiled
+            .descriptors
+            .into_iter()
+            .map(|descriptor| {
+                let hosts = Arc::new(
+                    allow_http
+                        .get(descriptor.kind.as_ref())
+                        .cloned()
+                        .unwrap_or_default(),
+                );
+                Arc::new(ComponentNode {
+                    guest_kind: descriptor.kind.to_string(),
+                    descriptor,
+                    component: compiled.instance.clone(),
+                    runtime: self.clone(),
+                    hosts,
+                    credential: false,
+                }) as Arc<dyn Node>
+            })
+            .collect();
+        registry.register_all(nodes).map_err(anyhow::Error::msg)
+    }
+
+    fn compile(&self, bytes: &[u8]) -> Result<Compiled> {
+        self.compile_with(&self.linker, bytes)
+    }
+
+    fn compile_with(&self, linker: &Linker<Call>, bytes: &[u8]) -> Result<Compiled> {
+        ensure!(
+            bytes.len() as u64 <= MAX_COMPONENT_BYTES,
+            "component exceeds 32 MiB"
+        );
+        let component = Component::from_binary(&self.engine, bytes)
+            .map_err(anyhow::Error::from)
+            .context("compile component")?;
+        let instance = PluginPre::new(linker.instantiate_pre(&component)?)?;
+        let mut store = self.metadata_store()?;
+        let guest = instance.instantiate(&mut store)?;
+        let descriptors = guest.rustmation_node_node().call_descriptors(&mut store)?;
+        ensure!(
+            (1..=64).contains(&descriptors.len()),
+            "declare between 1 and 64 node types"
+        );
+        let descriptors = descriptors
+            .into_iter()
+            .map(validate_descriptor)
+            .collect::<Result<Vec<_>>>()?;
+        let unique: HashSet<_> = descriptors
+            .iter()
+            .map(|descriptor| &descriptor.kind)
+            .collect();
+        ensure!(
+            unique.len() == descriptors.len(),
+            "component declares duplicate node kinds"
+        );
+        Ok(Compiled {
+            instance,
+            descriptors,
+        })
+    }
+
+    /// Only the operator-provided Code runtime gets restricted WASI for its
+    /// standard library. Tenant and directory components keep the narrow linker.
+    fn register_code(
+        self: &Arc<Self>,
+        registry: &mut Registry,
+        bytes: &[u8],
+        hosts: HashSet<String>,
+    ) -> Result<()> {
+        let mut linker = self.linker.clone();
+        wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+        let compiled = self.compile_with(&linker, bytes)?;
+        let [mut descriptor]: [NodeDescriptor; 1] = compiled
+            .descriptors
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("Code component must export one node"))?;
+        ensure!(
+            descriptor.kind == "builtin.code",
+            "expected the Rustmation Code component"
+        );
+        descriptor.kind = "core.code".into();
+        registry
+            .register_all(vec![Arc::new(ComponentNode {
+                guest_kind: "builtin.code".into(),
+                descriptor,
+                component: compiled.instance,
+                runtime: self.clone(),
+                hosts: Arc::new(hosts),
+                credential: false,
+            })])
+            .map_err(anyhow::Error::msg)
+    }
+}
+
+struct Compiled {
+    instance: PluginPre<Call>,
+    descriptors: Vec<NodeDescriptor>,
+}
+
+enum CallMode {
+    Metadata,
+    Execute {
+        kind: String,
+        node_id: String,
+        run_id: String,
+        cancel: CancellationToken,
+        network: http::Network,
+        hosts: Arc<HashSet<String>>,
+        credential: Option<Box<Resolved>>,
+        runtime: tokio::runtime::Handle,
+    },
+}
+
+struct Call {
+    store_limits: StoreLimits,
+    deadline: Instant,
+    mode: CallMode,
+    logs: u8,
+    requests: u8,
+    wasi: WasiCtx,
+    resources: ResourceTable,
+}
+
+impl types::Host for Call {}
+
+impl WasiView for Call {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.resources,
+        }
+    }
+}
+
+impl host::Host for Call {
+    fn log(&mut self, level: host::LogLevel, message: String) {
+        let CallMode::Execute {
+            kind,
+            node_id,
+            run_id,
+            ..
+        } = &self.mode
+        else {
+            return;
+        };
+        if self.logs >= 32 {
+            return;
+        }
+        self.logs += 1;
+        let message = message
+            .get(..message.floor_char_boundary(2048))
+            .unwrap_or(&message);
+        macro_rules! log {
+            ($level:ident) => {
+                tracing::$level!(plugin = kind, node = node_id, run = run_id, "{}", message)
+            };
+        }
+        match level {
+            host::LogLevel::Trace => log!(trace),
+            host::LogLevel::Debug => log!(debug),
+            host::LogLevel::Info => log!(info),
+            host::LogLevel::Warn => log!(warn),
+            host::LogLevel::Error => log!(error),
+        }
+    }
+
+    fn http_fetch(&mut self, request: host::HttpRequest) -> Result<host::HttpResponse, String> {
+        let CallMode::Execute {
+            network,
+            hosts,
+            runtime,
+            cancel,
+            credential,
+            ..
+        } = &self.mode
+        else {
+            return Err("HTTP is available only during node execution".into());
+        };
+        if self.requests >= 16 {
+            return Err("plugin HTTP request limit reached".into());
+        }
+        self.requests += 1;
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        runtime.block_on(async {
+            tokio::select! {
+                _ = cancel.cancelled() => Err("plugin execution cancelled".into()),
+                result = tokio::time::timeout(remaining, network.fetch(hosts, request, credential.as_deref())) => {
+                    result.map_err(|_| "plugin HTTP deadline exceeded".to_owned())?
+                }
+            }
+        })
+    }
+}
+
+struct ComponentNode {
+    guest_kind: String,
+    descriptor: NodeDescriptor,
+    component: PluginPre<Call>,
+    runtime: Arc<Runtime>,
+    hosts: Arc<HashSet<String>>,
+    credential: bool,
+}
+
+#[async_trait]
+impl Node for ComponentNode {
+    fn descriptor(&self) -> NodeDescriptor {
+        self.descriptor.clone()
+    }
+
+    fn output_ports(&self, config: &Value) -> Vec<String> {
+        if !self.descriptor.dynamic_outputs {
+            return self.descriptor.outputs.clone();
+        }
+        let ports = || -> Result<Vec<String>> {
+            let mut store = self.runtime.metadata_store()?;
+            let guest = self.component.instantiate(&mut store)?;
+            let ports = guest.rustmation_node_node().call_output_ports(
+                &mut store,
+                &self.guest_kind,
+                &config.to_string(),
+            )?;
+            validate_ports(&ports)?;
+            Ok(ports)
+        };
+        ports().unwrap_or_default()
+    }
+
+    async fn execute(&self, ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
+        let runtime = self.runtime.clone();
+        let component = self.component.clone();
+        let descriptor = self.descriptor.clone();
+        let guest_kind = self.guest_kind.clone();
+        let credential = if self.credential {
+            match ctx
+                .config
+                .get("credential")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+            {
+                Some(id) => {
+                    let id = id
+                        .parse()
+                        .map_err(|_| NodeError::Config("select a valid HTTP credential".into()))?;
+                    Some(Box::new(
+                        ctx.credentials
+                            .resolve(id)
+                            .await
+                            .map_err(|error| NodeError::Execution(error.to_string()))?,
+                    ))
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
+        let call = CallMode::Execute {
+            kind: descriptor.kind.to_string(),
+            node_id: ctx.node_id.to_owned(),
+            run_id: ctx.run.run_id.to_owned(),
+            cancel: ctx.cancellation,
+            network: runtime.http.clone(),
+            hosts: self.hosts.clone(),
+            credential,
+            runtime: tokio::runtime::Handle::current(),
+        };
+        let config = ctx.config.to_string();
+        let run_input = ctx.run.input.to_string();
+        let mut bytes = config.len() + run_input.len();
+        if bytes > MAX_INPUT_BYTES {
+            return Err(NodeError::Execution("plugin input exceeds 32 MiB".into()));
+        }
+        let mut inputs = Vec::new();
+        for (port, items) in ctx.inputs {
+            let items = Value::Array(items).to_string();
+            bytes = bytes.saturating_add(items.len());
+            if bytes > MAX_INPUT_BYTES {
+                return Err(NodeError::Execution("plugin input exceeds 32 MiB".into()));
+            }
+            inputs.push(types::PortItems { port, items });
+        }
+        let context = types::Context {
+            node_id: ctx.node_id.to_owned(),
+            run_id: ctx.run.run_id.to_owned(),
+            config,
+            run_input,
+            inputs,
+            resumed: ctx.resumed,
+        };
+        tokio::task::spawn_blocking(move || {
+            execute_component(&runtime, component, call, descriptor, &guest_kind, context)
+        })
+        .await
+        .map_err(|error| NodeError::Execution(format!("plugin task failed: {error}")))?
+    }
+}
+
+fn execute_component(
+    runtime: &Runtime,
+    component: PluginPre<Call>,
+    call: CallMode,
+    descriptor: NodeDescriptor,
+    guest_kind: &str,
+    context: types::Context,
+) -> Result<NodeResult, NodeError> {
+    let mut store = runtime.metadata_store().map_err(trap)?;
+    let plugin = component.instantiate(&mut store).map_err(trap)?;
+    let guest = plugin.rustmation_node_node();
+    let ports = if descriptor.dynamic_outputs {
+        let ports = guest
+            .call_output_ports(&mut store, guest_kind, &context.config)
+            .map_err(trap)?;
+        validate_ports(&ports).map_err(trap)?;
+        ports
+    } else {
+        descriptor.outputs
+    };
+    // Instantiation and port discovery are metadata calls on both adapters.
+    // They never get execution capabilities such as HTTP access.
+    store.data_mut().mode = call;
+    store.data_mut().deadline = Instant::now() + runtime.execution.timeout;
+    store.set_fuel(runtime.execution.fuel).map_err(trap)?;
+    match guest
+        .call_execute(&mut store, guest_kind, &context)
+        .map_err(trap)?
+    {
+        Err(types::NodeError::Config(mut message)) => {
+            message.truncate(message.floor_char_boundary(2048));
+            Err(NodeError::Config(message))
+        }
+        Err(types::NodeError::Execution(mut message)) => {
+            message.truncate(message.floor_char_boundary(2048));
+            Err(NodeError::Execution(message))
+        }
+        Ok(types::NodeResult::Suspend(value)) => {
+            let until = DateTime::parse_from_rfc3339(&value)
+                .map_err(|_| NodeError::Execution("plugin returned an invalid wake time".into()))?;
+            Ok(NodeResult::Suspend {
+                until: until.with_timezone(&Utc),
+            })
+        }
+        Ok(types::NodeResult::Output(output)) => {
+            let mut items = PortItems::new();
+            let mut bytes = 0usize;
+            for entry in output {
+                if !ports.contains(&entry.port) || items.contains_key(&entry.port) {
+                    return Err(NodeError::Execution(format!(
+                        "unexpected plugin output port `{}`",
+                        entry.port
+                    )));
+                }
+                bytes = bytes.saturating_add(entry.items.len());
+                if bytes > runtime.execution.output {
+                    return Err(NodeError::Execution(
+                        "plugin output exceeded its byte limit".into(),
+                    ));
+                }
+                let values: Vec<Value> = serde_json::from_str(&entry.items).map_err(|error| {
+                    NodeError::Execution(format!("invalid plugin item array: {error}"))
+                })?;
+                if values.iter().any(|value| !value.is_object()) {
+                    return Err(NodeError::Execution(
+                        "plugin output items must be JSON objects".into(),
+                    ));
+                }
+                items.insert(entry.port, values);
+            }
+            Ok(NodeResult::Output(items))
+        }
+    }
+}
+
+fn trap(error: impl std::fmt::Display) -> NodeError {
+    NodeError::Execution(format!("plugin failed: {error:#}"))
+}
+
+fn validate_descriptor(d: types::Descriptor) -> Result<NodeDescriptor> {
+    let reserved = [
+        "core",
+        "trigger",
+        "ai",
+        "vector",
+        "tenantpkg",
+        "integration",
+    ];
+    let segments: Vec<_> = d.kind.split('.').collect();
+    ensure!(
+        d.kind.len() <= 100
+            && segments.len() >= 2
+            && !reserved.contains(&segments[0])
+            && segments.iter().all(|part| valid_identifier(part)),
+        "invalid or reserved plugin node kind `{}`",
+        d.kind
+    );
+    ensure!(
+        !d.display_name.trim().is_empty() && d.display_name.len() <= 120,
+        "invalid plugin display name"
+    );
+    ensure!(
+        d.category.len() <= 100 && d.description.len() <= 2048 && d.icon.len() <= 64,
+        "plugin descriptor text is too long"
+    );
+    validate_ports(&d.inputs)?;
+    validate_ports(&d.outputs)?;
+    ensure!(
+        d.config_schema.len() <= 32 * 1024,
+        "plugin form exceeds 32 KiB"
+    );
+    let config_schema: Value =
+        serde_json::from_str(&d.config_schema).context("read plugin form JSON")?;
+    ensure!(
+        config_schema.get("fields").is_some_and(Value::is_array),
+        "plugin form requires a fields array"
+    );
+    Ok(NodeDescriptor {
+        kind: d.kind.into(),
+        display_name: d.display_name.into(),
+        category: d.category.into(),
+        description: d.description.into(),
+        icon: d.icon.into(),
+        inputs: d.inputs,
+        outputs: d.outputs,
+        dynamic_outputs: d.dynamic_outputs,
+        trigger: false,
+        config_schema,
+        credentials: &[],
+    })
+}
+
+fn validate_ports(ports: &[String]) -> Result<()> {
+    ensure!(ports.len() <= MAX_PORTS, "too many plugin ports");
+    let mut unique = HashSet::new();
+    for port in ports {
+        ensure!(
+            port.len() <= 64 && valid_identifier(port) && unique.insert(port),
+            "invalid or repeated port `{port}`"
+        );
+    }
+    Ok(())
+}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+/// Loads directory plugins only when configured. An invalid component does not
+/// prevent other components or built-ins from running.
+pub fn load_directory(registry: &mut Registry, http: HttpOptions) -> Result<()> {
+    let mut paths =
+        match std::env::var_os("RUSTMATION_PLUGIN_DIR").filter(|value| !value.is_empty()) {
+            Some(directory) => std::fs::read_dir(directory)?
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect::<std::io::Result<Vec<_>>>()?,
+            None => Vec::new(),
+        };
+    let code = std::env::var_os("RUSTMATION_CODE_COMPONENT").filter(|value| !value.is_empty());
+    paths.retain(|path| path.extension() == Some(OsStr::new("wasm")));
+    if paths.is_empty() && code.is_none() {
+        return Ok(());
+    }
+    paths.sort_unstable();
+    let limits = Limits {
+        timeout: Duration::from_millis(env_limit("RUSTMATION_PLUGIN_TIMEOUT_MS", 30_000, 120_000)?),
+        memory: env_limit("RUSTMATION_PLUGIN_MAX_MEMORY_MB", 128, 512)? as usize * 1024 * 1024,
+        output: env_limit("RUSTMATION_PLUGIN_MAX_OUTPUT_MB", 32, 128)? as usize * 1024 * 1024,
+        ..Limits::default()
+    };
+    let cache =
+        std::env::var_os("RUSTMATION_PLUGIN_CACHE_CONFIG").filter(|value| !value.is_empty());
+    let runtime = Runtime::new(limits, http, cache.as_deref().map(Path::new))?;
+    let hosts =
+        http::parse_allowlist(&std::env::var("RUSTMATION_PLUGIN_HTTP_ALLOW").unwrap_or_default())?;
+    if let Some(path) = code {
+        tracing::info!(component = %Path::new(&path).display(), "loading Code node runtime");
+        let bytes = read_component(Path::new(&path)).context("read Code node component")?;
+        runtime
+            .register_code(
+                registry,
+                &bytes,
+                hosts.get("core.code").cloned().unwrap_or_default(),
+            )
+            .context("register Code node component")?;
+    }
+    for path in paths {
+        match read_component(&path)
+            .and_then(|bytes| runtime.register_component(registry, &bytes, &hosts))
+        {
+            Ok(()) => tracing::info!(plugin = %path.display(), "loaded component"),
+            Err(error) => {
+                tracing::warn!(plugin = %path.display(), %error, "skipping invalid component")
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read_component(path: &Path) -> Result<Vec<u8>> {
+    let metadata = path.metadata()?;
+    ensure!(
+        metadata.is_file() && metadata.len() <= MAX_COMPONENT_BYTES,
+        "expected a binary component of up to 32 MiB"
+    );
+    Ok(std::fs::read(path)?)
+}
+
+fn env_limit(name: &str, default: u64, max: u64) -> Result<u64> {
+    let value = std::env::var(name)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(|value| value.parse::<u64>())
+        .transpose()
+        .with_context(|| format!("invalid {name}"))?
+        .unwrap_or(default);
+    ensure!(
+        (1..=max).contains(&value),
+        "{name} must be between 1 and {max}"
+    );
+    Ok(value)
+}

@@ -1,0 +1,98 @@
+mod assistant;
+mod auth;
+mod convert;
+mod credential;
+mod expressions;
+mod flow;
+mod import;
+mod plugin;
+mod run;
+mod system;
+mod team;
+mod version;
+
+pub use rustmation_api_proto as pb;
+
+pub use assistant::AssistantApi;
+pub use auth::AuthApi;
+pub use credential::CredentialApi;
+pub use flow::FlowApi;
+pub use import::ImportApi;
+pub use pb::assistant_service_server::AssistantServiceServer;
+pub use pb::auth_service_server::AuthServiceServer;
+pub use pb::credential_service_server::CredentialServiceServer;
+pub use pb::flow_service_server::FlowServiceServer;
+pub use pb::import_service_server::ImportServiceServer;
+pub use pb::plugin_service_server::PluginServiceServer;
+pub use pb::run_service_server::RunServiceServer;
+pub use pb::system_service_server::SystemServiceServer;
+pub use pb::team_service_server::TeamServiceServer;
+pub use pb::version_service_server::VersionServiceServer;
+pub use plugin::PluginApi;
+pub use run::RunApi;
+pub use system::SystemApi;
+pub use team::TeamApi;
+pub use version::VersionApi;
+
+use rustmation_db::{DbError, Uuid};
+use tonic::Status;
+
+pub(crate) async fn audit(
+    pool: &rustmation_db::PgPool,
+    actor: &crate::auth::Principal,
+    action: &str,
+    target: Option<Uuid>,
+) {
+    if let Err(error) = rustmation_db::team::audit(
+        pool,
+        actor.tenant_id,
+        actor.user_id,
+        action,
+        target,
+        &serde_json::Value::Null,
+    )
+    .await
+    {
+        tracing::error!(%error, %action, "could not record audit event");
+    }
+}
+
+fn db_err(err: DbError) -> Status {
+    if matches!(err, DbError::InvalidErrorFlow) {
+        return Status::invalid_argument(err.to_string());
+    }
+    tracing::error!(%err, "database error");
+    Status::internal("database error")
+}
+
+fn app_err(err: rustmation_app::Error) -> Status {
+    use rustmation_app::Error;
+    match err {
+        Error::Invalid(message) => Status::invalid_argument(message),
+        Error::NotFound(kind) => Status::not_found(format!("{kind} not found")),
+        Error::Conflict(message) => Status::failed_precondition(message),
+        Error::AlreadyExists(message) => Status::already_exists(message),
+        Error::Database(error) => db_err(error),
+    }
+}
+
+fn parse_id(id: &str) -> Result<Uuid, Status> {
+    id.parse()
+        .map_err(|_| Status::invalid_argument("invalid id"))
+}
+
+impl crate::AppState {
+    async fn tenant_nodes(
+        &self,
+        tenant: Uuid,
+        only: Option<&std::collections::HashSet<&str>>,
+    ) -> Result<rustmation_nodes::Registry, Status> {
+        self.plugins
+            .registry(&self.pool, tenant, &self.registry, only)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, %tenant, "could not load tenant plugin versions");
+                Status::failed_precondition("could not load tenant plugin versions")
+            })
+    }
+}

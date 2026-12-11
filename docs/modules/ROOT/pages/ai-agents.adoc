@@ -1,0 +1,59 @@
+= Use Rustmation from AI agents
+
+Rustmation serves Model Context Protocol over Streamable HTTP at `/mcp`. A client can discover
+node types, build or validate a graph, enqueue a run, and inspect its execution without opening
+the editor.
+
+== Create an API token
+
+Sign in to the Admin UI and open *API tokens* from the account menu.
+Create a personal or service token, select its scopes, and set an expiry if appropriate.
+Copy the `rmt_…` value from the create dialog; the server stores only a hash and cannot
+display the value again. Revocation applies to new requests.
+
+[cols="1,3",options="header"]
+|===
+|Scope |Allows
+|`flows:read` |List and read flows, node types, expression docs, and validation.
+|`flows:write` |Create or edit drafts, publish when tenant policy permits it, and activate or deactivate production triggers.
+|`runs:execute` |Queue runs, including `POST /hooks/\{flow_id}` for an enabled flow.
+In gRPC, this also allows retries and cancellation. Draft runs require `flows:write` as well.
+|`runs:read` |Read statuses and retained input/output, or wait for completion.
+|`credentials:read` |List credential names, IDs, and types over MCP; gRPC also returns public metadata.
+|`admin` |Delete retained executions over gRPC. Other scopes must be selected independently.
+|===
+
+== Connect a client
+
+Set `RUSTMATION_API_TOKEN` in the client's environment. For a local API server:
+
+[source,shell]
+----
+claude mcp add --transport http rustmation http://localhost:8080/mcp \
+  --header 'Authorization: Bearer ${RUSTMATION_API_TOKEN}'
+----
+
+For a remote deployment use the HTTPS URL. Add its hostname (or host and port) to
+`RUSTMATION_MCP_ALLOWED_HOSTS`; loopback is allowed by default. Use an HTTP client that can set a
+bearer header. Requests are stateless, so replicas do not need sticky sessions.
+
+For a client that supports only stdio, build `cargo build --locked -p rustmation-mcp` and configure
+the client to launch the `rustmation-mcp` binary. Pass both `RUSTMATION_MCP_URL` (the complete
+`/mcp` URL) and `RUSTMATION_API_TOKEN` in the environment. The bridge works with the Rustmation
+server's stateless JSON responses.
+
+== Work with flows and runs
+
+* `list_node_types` and `describe_node_type` give the available kinds, ports, and field schema.
+  Their AI node descriptors include the supported credential types, such as `opperApi` and
+  `openRouterApi`. Use `list_credentials` to find an existing tenant credential ID, then set the
+  node's `credential` and, optionally, `model` fields. See xref:ai-nodes.adoc[AI nodes] for model setup.
+* `create_flow` starts with an inactive manual flow. `patch_flow` applies ordered operations in
+one validated save. Use `get_flow` to inspect the result.
+* `run_flow` queues a run and returns its ID. It can wait up to 30 seconds; if the run is still
+active, call `get_run` afterwards.
+* `get_node_data` fetches one input or output page. An item above 2 KiB becomes a truncation
+marker. If retention discarded the outputs, the tool indicates that.
+* The `build-flow` and `debug-run` prompts provide a starting point. Clients with resource
+support can use `rustmation://docs/expressions`, `rustmation://node-types/\{type}`, and
+`rustmation://flows/\{id}`.

@@ -1,0 +1,59 @@
+= Expressions
+
+Text fields of node parameters may contain placeholders in double curly braces:
+
+[source]
+----
+https://api.example.com/users/{{ $json.id }}
+Hello {{ $json.user.name }}, you are number {{ $itemIndex }}
+----
+
+A field that consists of exactly one placeholder keeps the JSON type of the value, so `{{ $json.tags }}` yields an array and `{{ $json.age }}` a number.
+Otherwise the result is text; objects and arrays are inserted as JSON and `null` as an empty string.
+
+.Variables
+[cols="1,3"]
+|===
+|`$json` |The current item.
+|`$input` |All items of the node's input. `$input[0].name`, `$input.length`.
+|`$itemIndex` |Index of the current item.
+|`$run.input` |The run input (what the Start node received). `$run.id` is the run id.
+|`$now` |The current time (RFC 3339).
+|===
+
+Paths use `.field`, `[0]` and `["field with spaces"]`.
+Missing fields evaluate to `null` rather than failing.
+
+== Operators and functions
+
+Expressions support number, string, Boolean, null, array, and object literals. Use arithmetic (`+`, `-`, `*`, `/`, `%`), comparisons, `&&`, `||`, `!`, `??`, and the conditional operator `condition ? yes : no`.
+Use `+` to concatenate strings. `&&`, `||`, `??`, and the conditional operator evaluate only the operands they need.
+
+[source]
+----
+{{ $json.quantity * $json.unitPrice }}
+{{ $json.name.trim().upper() }}
+{{ $json.email ?? "no email supplied" }}
+{{ {total: sum(map($json.lines, "price")), currency: "EUR"} }}
+----
+
+Functions can also be called as methods: `upper($json.name)` and `$json.name.upper()` are equivalent.
+Expressions have limits on length, evaluation work, and intermediate values. The language has no scripts or custom functions.
+
+== Referencing earlier nodes
+
+`$('prices').all()` returns the items from the completed `prices` node in the same execution. It uses `main` if populated, otherwise the first populated output port.
+`$('prices').item` returns the item at the current input position, or reuses the only output item if that node produced one.
+Position is not item lineage. After filtering, merging, sorting, or expanding items, use `.all()` with a key or a field from the current item if the positions no longer line up.
+
+The worker reads only literal node IDs named by the current node's expressions, with a combined 1 MiB budget for referenced outputs and at most 16 referenced nodes.
+Reference reads are unavailable until the other node has completed. For large data, pass items over a connection.
+
+== Editor preview
+
+Use the braces button next to an expression-capable field. The editor highlights syntax, suggests functions and fields, and evaluates on the server against the first available input item of the current run.
+With no run open, it evaluates against an empty object. Use Ctrl+Space to show suggestions.
+
+== Function reference
+
+include::partial$expression-functions.adoc[]

@@ -1,0 +1,31 @@
+{
+  "id":"bench-big-data",
+  "name":"Benchmark: big data",
+  "active":false,
+  "settings":{"executionOrder":"v1"},
+  "nodes":[
+    {"id":"webhook","name":"Webhook","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"webhookId":"bench-big-data","parameters":{"path":"bench-big-data","httpMethod":"POST","responseMode":"lastNode","responseData":"firstEntryJson"}},
+    {"id":"start","name":"Start Items","type":"n8n-nodes-base.splitOut","typeVersion":1,"position":[200,0],"parameters":{"fieldToSplitOut":"body.items","options":{"destinationFieldName":""}}},
+    {"id":"pass-1","name":"Pass 1","type":"n8n-nodes-base.noOp","typeVersion":1,"position":[400,0],"parameters":{}},
+    {"id":"pass-2","name":"Pass 2","type":"n8n-nodes-base.noOp","typeVersion":1,"position":[600,0],"parameters":{}},
+    {"id":"pass-3","name":"Pass 3","type":"n8n-nodes-base.noOp","typeVersion":1,"position":[800,0],"parameters":{}},
+    {"id":"pass-4","name":"Pass 4","type":"n8n-nodes-base.noOp","typeVersion":1,"position":[1000,0],"parameters":{}},
+    {"id":"pass-5","name":"Pass 5","type":"n8n-nodes-base.noOp","typeVersion":1,"position":[1200,0],"parameters":{}},
+    {"id":"pass-6","name":"Pass 6","type":"n8n-nodes-base.noOp","typeVersion":1,"position":[1400,0],"parameters":{}},
+    {"id":"pass-7","name":"Pass 7","type":"n8n-nodes-base.noOp","typeVersion":1,"position":[1600,0],"parameters":{}},
+    {"id":"pass-8","name":"Pass 8","type":"n8n-nodes-base.noOp","typeVersion":1,"position":[1800,0],"parameters":{}},
+    {"id":"pass-9","name":"Pass 9","type":"n8n-nodes-base.noOp","typeVersion":1,"position":[2000,0],"parameters":{}}
+  ],
+  "connections":{
+    "Webhook":{"main":[[{"node":"Start Items","type":"main","index":0}]]},
+    "Start Items":{"main":[[{"node":"Pass 1","type":"main","index":0}]]},
+    "Pass 1":{"main":[[{"node":"Pass 2","type":"main","index":0}]]},
+    "Pass 2":{"main":[[{"node":"Pass 3","type":"main","index":0}]]},
+    "Pass 3":{"main":[[{"node":"Pass 4","type":"main","index":0}]]},
+    "Pass 4":{"main":[[{"node":"Pass 5","type":"main","index":0}]]},
+    "Pass 5":{"main":[[{"node":"Pass 6","type":"main","index":0}]]},
+    "Pass 6":{"main":[[{"node":"Pass 7","type":"main","index":0}]]},
+    "Pass 7":{"main":[[{"node":"Pass 8","type":"main","index":0}]]},
+    "Pass 8":{"main":[[{"node":"Pass 9","type":"main","index":0}]]}
+  }
+}

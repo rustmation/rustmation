@@ -1,0 +1,44 @@
+= Execution data
+
+Every execution keeps its status, node statuses, and item counts until its history entry is deleted.
+Choose how much node data to keep for triggered runs in *Flow settings*, then save the flow.
+
+[cols="1,2",options="header"]
+|===
+|Policy |Node data after completion
+|Use tenant default |Uses the tenant policy in effect when the run was queued. The initial tenant default is *Keep data on error*.
+|Keep all data |Keeps input and output pages available after every run.
+|Keep data on error |Discards the node data of successful runs. Failed and cancelled runs keep it for troubleshooting.
+|Discard after every run |Discards node data after all outcomes.
+|===
+
+All policies persist data while the run is active so that a suspended or interrupted execution can resume.
+Runs started from the editor always keep their data for inspection.
+A run's policy is saved when it is queued. Changing the flow or tenant policy affects later runs, and does not restore data previously discarded.
+
+== Retention and deletion
+
+By default, Rustmation retains completed runs for up to 14 days after completion and keeps at most 10,000 completed runs per flow.
+The server prunes eligible history in batches of 1,000. Queued, running, and waiting runs are not pruned.
+Protecting an active run from pruning does not protect it from deletion of the entire flow.
+
+From the *Executions* drawer, use the delete button on a finished run to remove its history and all associated data.
+API clients can call `DeleteRun` for one run or `DeleteRuns` with a flow ID and an RFC 3339 `before` timestamp to delete completed runs created before that timestamp.
+
+== Tenant defaults
+
+Run the server CLI with database access to view or change a tenant's default settings:
+
+[source,shell]
+----
+just server execution-data --tenant default
+just server execution-data --tenant default --policy on-error --retention-days 14 --max-runs-per-flow 10000
+----
+
+The policy values are `full`, `on-error`, and `none`. Pass only the settings to change.
+
+== Measured storage impact
+
+In the 1,000-run webhook benchmark, `full` kept 230,000 bytes of serialized node output and `on_error` kept zero. All 2,000 runs succeeded.
+Postgres wrote 8.19 MB and 8.43 MB of WAL, respectively: both policies write outputs while a run is active, and `on_error` then deletes them.
+See `bench/results/retention/` for the two recordings.

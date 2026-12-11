@@ -1,0 +1,35 @@
+[[data-source]]
+comment = ""
+database = "postgres"
+driver = "postgres"
+host = "localhost"
+id = "3833cbff-5e43-4e54-9324-f0ea2debe17d"
+name = "rustmation-dev"
+port = 5432
+properties = []
+readOnly = false
+savePassword = true
+ssl = "prefer"
+sslCaFile = ""
+sslCertFile = ""
+sslKeyFile = ""
+url = ""
+urlOnly = false
+user = "rustmation"
+vendor = ""
+
+[data-source.introspection]
+allDatabases = true
+allSchemas = true
+databases = []
+objectFilter = ""
+schemas = []
+showSystem = false
+showTemplates = false
+
+[data-source.options]
+defaultSchema = ""
+singleDatabase = false
+startupScript = ""
+timeZone = ""
+transaction = "auto"
