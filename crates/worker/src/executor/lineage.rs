@@ -90,20 +90,24 @@ pub(super) fn serialize(
             if index != 0 {
                 json.push(b',');
             }
-            let (first, second) = parents.get(index).map_or((None, None), |(first, second)| {
-                (origin(*first), second.and_then(origin))
-            });
+            let mut origins = parents
+                .get(index)
+                .into_iter()
+                .flat_map(|parents| parents.as_slice())
+                .filter_map(|item| origin(*item))
+                .filter(|row| !row.is_empty());
+            let first = origins.next().unwrap_or(&empty);
             let merged;
-            let row = match (
-                first.filter(|row| !row.is_empty()),
-                second.filter(|row| !row.is_empty()),
-            ) {
-                (Some(first), Some(second)) => {
-                    merged = join(first, second);
-                    &merged
+            let row = if let Some(second) = origins.next() {
+                let mut combined = first.clone();
+                merge(&mut combined, second);
+                for further in origins {
+                    merge(&mut combined, further);
                 }
-                (Some(row), None) | (None, Some(row)) => row,
-                (None, None) => &empty,
+                merged = combined;
+                &merged
+            } else {
+                first
             };
             nonempty |= !row.is_empty();
             serde_json::to_writer(&mut json, row)?;
@@ -121,9 +125,8 @@ pub(super) fn serialize(
     Ok(encoded)
 }
 
-fn join(first: &ItemLineage, second: &ItemLineage) -> ItemLineage {
-    let mut row = first.clone();
-    for (node, item) in second {
+fn merge(row: &mut ItemLineage, other: &ItemLineage) {
+    for (node, item) in other {
         row.entry(node.clone())
             .and_modify(|stored| {
                 if stored != item {
@@ -132,5 +135,4 @@ fn join(first: &ItemLineage, second: &ItemLineage) -> ItemLineage {
             })
             .or_insert_with(|| item.clone());
     }
-    row
 }

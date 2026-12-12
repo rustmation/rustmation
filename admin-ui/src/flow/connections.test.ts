@@ -51,6 +51,8 @@ describe('connection insertion', () => {
     const edge = graphEdge('if1', 'true', 'merge1', 'input3')
     expect(inputPorts(merge, config)).toEqual(['input1', 'input2', 'input3'])
     expect(inputPorts(merge, { mode: 'combineByPosition', inputCount: 3 })).toEqual(['input1', 'input2'])
+    expect(inputPorts(merge, { mode: 'combineByPosition', combineInputCount: '4' })).toEqual(['input1', 'input2', 'input3', 'input4'])
+    expect(inputPorts(merge, { mode: 'combineByField', combineInputCount: 5 })).toEqual(['input1', 'input2'])
     expect(inputPorts(merge, { inputCount: 17 })).toEqual(['input1', 'input2'])
     expect(splitEdge([edge], edge, 'set1', newSetPorts, ['true'], merge)).toBeUndefined()
     expect(splitEdge([edge], edge, 'set1', newSetPorts, ['true'], merge, config)).toEqual([

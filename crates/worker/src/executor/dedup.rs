@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use wormation_db::{queue, workflow_state};
 use wormation_engine::{Node, NodeCatalog};
-use wormation_nodes::{DedupBatch, MAIN, PortItems, PortParents};
+use wormation_nodes::{DedupBatch, ItemParents, MAIN, PortItems, PortParents};
 
 use super::{Execution, Outcome, RUN_TIMEOUT, Step, expired, lineage, trace, wait_until};
 
@@ -79,7 +79,7 @@ impl Execution<'_> {
                     parents
                         .entry(MAIN.into())
                         .or_default()
-                        .push(((0, index), None));
+                        .push(ItemParents::One((0, index)));
                 }
             }
         }

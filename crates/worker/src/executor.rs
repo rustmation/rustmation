@@ -14,8 +14,8 @@ use wormation_credentials::CredentialResolver;
 use wormation_db::{PgPool, RunStatus, Uuid, approvals, queue, subflows};
 use wormation_engine::{ERROR_PORT, Edge, Node, NodeCatalog, OnError};
 use wormation_nodes::{
-    ItemError, LineageContext, MAIN, NodeContext, NodeError, NodeResult, PortItems, PortParents,
-    Registry, RunInfo,
+    ItemError, ItemParents, LineageContext, MAIN, NodeContext, NodeError, NodeResult, PortItems,
+    PortParents, Registry, RunInfo,
 };
 use wormation_observability::metrics;
 
@@ -398,7 +398,7 @@ impl Execution<'_> {
                     parents
                         .entry(output_port.clone())
                         .or_default()
-                        .extend((0..rows.len()).map(|index| ((port_index, index), None)));
+                        .extend((0..rows.len()).map(|index| ItemParents::One((port_index, index))));
                 }
                 items.extend(rows);
             }

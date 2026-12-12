@@ -34,8 +34,24 @@ pub type PortItems = BTreeMap<String, Items>;
 /// An item on a declared input port (both indexes are zero-based).
 pub type InputItem = (usize, usize);
 
-/// One or two input items that contributed to an output row.
-pub type ItemParents = (InputItem, Option<InputItem>);
+/// Input items that contributed to an output row. The common single-input and
+/// two-input cases are stored inline.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ItemParents {
+    One(InputItem),
+    Two([InputItem; 2]),
+    Many(Box<[InputItem]>),
+}
+
+impl ItemParents {
+    pub fn as_slice(&self) -> &[InputItem] {
+        match self {
+            Self::One(item) => std::slice::from_ref(item),
+            Self::Two(items) => items,
+            Self::Many(items) => items,
+        }
+    }
+}
 pub type PortParents = BTreeMap<String, Vec<ItemParents>>;
 
 /// A no-op when the run does not use linked references.
@@ -43,11 +59,32 @@ pub struct OutputSources(Option<PortParents>);
 
 impl OutputSources {
     pub fn record(&mut self, output: &str, parent: InputItem, other: Option<InputItem>) {
+        let parents = match other {
+            Some(other) => ItemParents::Two([parent, other]),
+            None => ItemParents::One(parent),
+        };
+        self.push(output, parents);
+    }
+
+    pub fn record_many(&mut self, output: &str, items: &[InputItem]) {
+        if self.track()
+            && let Some(parents) = match items {
+                [] => None,
+                [one] => Some(ItemParents::One(*one)),
+                [first, second] => Some(ItemParents::Two([*first, *second])),
+                many => Some(ItemParents::Many(many.into())),
+            }
+        {
+            self.push(output, parents);
+        }
+    }
+
+    fn push(&mut self, output: &str, parents: ItemParents) {
         if let Some(ports) = &mut self.0 {
             if let Some(rows) = ports.get_mut(output) {
-                rows.push((parent, other));
+                rows.push(parents);
             } else {
-                ports.insert(output.to_owned(), vec![(parent, other)]);
+                ports.insert(output.to_owned(), vec![parents]);
             }
         }
     }

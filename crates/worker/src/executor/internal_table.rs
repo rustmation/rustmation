@@ -6,7 +6,7 @@ use wormation_engine::{
     Node, NodeCatalog,
     internal_table::{Action, Batch, Edit, PAGE},
 };
-use wormation_nodes::{MAIN, PortItems, PortParents};
+use wormation_nodes::{ItemParents, MAIN, PortItems, PortParents};
 
 use super::{Execution, Outcome, RUN_TIMEOUT, Step, expired, lineage, trace, wait_until};
 
@@ -60,7 +60,7 @@ impl Execution<'_> {
                     (
                         port.clone(),
                         (0..items.len())
-                            .map(|index| ((0, if is_list { 0 } else { index }), None))
+                            .map(|index| ItemParents::One((0, if is_list { 0 } else { index })))
                             .collect(),
                     )
                 })

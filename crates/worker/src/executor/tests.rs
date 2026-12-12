@@ -852,6 +852,82 @@ async fn linked_item_ancestry_survives_fanout_and_reordering_in_both_schedulers(
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn four_input_merge_preserves_all_linked_rows_in_both_schedulers(pool: PgPool) {
+    let branches = [
+        ("orders", "key", 1),
+        ("warehouse", "order", 2),
+        ("shipping", "lookup", 3),
+        ("billing", "ref", 4),
+    ];
+    let mut nodes = vec![
+        node("start", "trigger.start", Value::Null),
+        node(
+            "join",
+            "core.merge",
+            json!({
+                "mode": "combineByField", "combineInputCount": 4,
+                "field1": "key", "field2": "order", "field3": "lookup", "field4": "ref",
+            }),
+        ),
+        node(
+            "inspect",
+            "core.set",
+            json!({
+                "keepOnlySet": true,
+                "assignments": branches.iter().map(|(name, _, _)| json!({
+                    "name": name, "type": "auto", "value": format!("{{{{ $('{name}').linked().origin }}}}"),
+                })).collect::<Vec<_>>(),
+            }),
+        ),
+    ];
+    let mut edges = vec![Edge::new("join", "inspect")];
+    for (index, (name, key, origin)) in branches.into_iter().enumerate() {
+        nodes.push(node(
+            name,
+            "core.set",
+            json!({
+                "keepOnlySet": true,
+                "assignments": [
+                    {"name": key, "type": "auto", "value": "{{ $json.id }}"},
+                    {"name": "origin", "type": "auto", "value": format!("{{{{ {origin} }}}}")},
+                ],
+            }),
+        ));
+        edges.push(Edge::new("start", name));
+        edges.push(Edge::new(name, "join").ports(MAIN, &format!("input{}", index + 1)));
+    }
+    let definition = FlowDefinition { nodes, edges };
+    for parallel_nodes in [false, true] {
+        let settings = wormation_db::retention::FlowSettings {
+            parallel_nodes,
+            ..Default::default()
+        };
+        let run = start_with_settings(
+            &pool,
+            definition.clone(),
+            json!({"id": 42}),
+            Some(&settings),
+        )
+        .await;
+        let id = run.id;
+        assert_eq!(execute_parallel(&pool, run).await, Outcome::Succeeded);
+        assert_eq!(
+            queue::port_items(&pool, DEFAULT_TENANT_ID, id, "join", MAIN)
+                .await
+                .unwrap(),
+            [json!({"key":42,"order":42,"lookup":42,"ref":42,"origin":4})]
+        );
+        assert_eq!(
+            queue::port_items(&pool, DEFAULT_TENANT_ID, id, "inspect", MAIN)
+                .await
+                .unwrap(),
+            [json!({"orders":1,"warehouse":2,"shipping":3,"billing":4})]
+        );
+    }
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn typed_parameter_uses_the_first_populated_named_input_and_its_lineage(pool: PgPool) {
     let definition = FlowDefinition {
         nodes: vec![

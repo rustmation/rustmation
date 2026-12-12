@@ -4,7 +4,7 @@ use wormation_expr::{LinkedItems, LinkedOutputs};
 
 use super::*;
 use crate::builtin::test_support::{ctx, port};
-use crate::{BuiltinOptions, Items, LineageContext, PortParents, Registry};
+use crate::{BuiltinOptions, ItemParents, Items, LineageContext, PortParents, Registry};
 
 async fn run(config: &Value, input: Items) -> Items {
     port(Faker.execute(ctx(config, input)).await.unwrap(), MAIN)
@@ -82,7 +82,10 @@ async fn enriches_items_in_order_and_records_lineage() {
             json!({"customer": {"name": "Test", "id": 9}, "row": 2, "quantity": 3}),
         ]
     );
-    assert_eq!(parents[MAIN], vec![((0, 0), None), ((0, 1), None)]);
+    assert_eq!(
+        parents[MAIN],
+        vec![ItemParents::One((0, 0)), ItemParents::One((0, 1))]
+    );
     assert!(run(&config, Vec::new()).await.is_empty());
 }
 

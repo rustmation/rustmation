@@ -27,15 +27,18 @@ const emit = defineEmits<{ 'update:config': [Config] }>()
 
 const all = computed(() => fields(props.nodeType))
 const isMerge = computed(() => props.nodeType?.type === 'core.merge')
+const visibilityConfig = computed(() => isMerge.value
+  ? { ...props.config, combineInputCount: inputPorts(props.nodeType, props.config).length }
+  : props.config)
 const visible = computed(() => all.value
-  .filter((f) => f.type !== 'subflowMapping' && isVisible(f, props.config, all.value))
+  .filter((f) => f.type !== 'subflowMapping' && isVisible(f, visibilityConfig.value, all.value))
   .map((field) => isMerge.value && field.name === 'branch'
     ? { ...field, options: field.options?.slice(0, inputPorts(props.nodeType, props.config).length) }
     : field))
 
 function value(name: string) {
   const configured = props.config[name] ?? all.value.find((f) => f.name === name)?.default
-  if (isMerge.value && (name === 'inputCount' || name === 'branch')
+  if (isMerge.value && (name === 'inputCount' || name === 'combineInputCount' || name === 'branch')
     && (typeof configured === 'number' || (typeof configured === 'string' && /^\d+$/.test(configured)))) {
     return String(Number(configured))
   }

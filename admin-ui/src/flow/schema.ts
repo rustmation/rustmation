@@ -159,13 +159,15 @@ export function outputPorts(type: NodeType | undefined, config: Config, settings
 
 export function inputPorts(type: NodeType | undefined, config: Config = {}): string[] {
   if (!type) return [MAIN]
+  if (type.type !== 'core.merge') return type.inputs
   const mode = config.mode
-  if (type.type !== 'core.merge' || (mode !== undefined && mode !== 'append' && mode !== 'chooseBranch')) {
+  const combine = mode === 'combineByPosition' || mode === 'combineByField'
+  if (!combine && mode !== undefined && mode !== 'append' && mode !== 'chooseBranch') {
     return type.inputs
   }
-  const raw = config.inputCount
+  const raw = combine ? config.combineInputCount : config.inputCount
   const count = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw
-  if (typeof count !== 'number' || !Number.isInteger(count) || count < 2 || count > 16) return type.inputs
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 2 || count > (combine ? 4 : 16)) return type.inputs
   return Array.from({ length: count }, (_, index) => `input${index + 1}`)
 }
 

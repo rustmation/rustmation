@@ -60,15 +60,6 @@ pub fn set_path(target: &mut Map<String, Value>, path: &str, value: Value) {
     }
 }
 
-/// Shallow merge; keys of `b` win.
-pub fn merge_objects(a: &Value, b: &Value) -> Value {
-    let mut out = a.as_object().cloned().unwrap_or_default();
-    if let Some(b) = b.as_object() {
-        out.extend(b.iter().map(|(k, v)| (k.clone(), v.clone())));
-    }
-    Value::Object(out)
-}
-
 /// A name/value pair from a key/value list field.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct KeyValue {
