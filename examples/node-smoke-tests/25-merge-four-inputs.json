@@ -1,0 +1,184 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "orders"
+          },
+          {
+            "from": "start",
+            "to": "customers"
+          },
+          {
+            "from": "start",
+            "to": "stock"
+          },
+          {
+            "from": "start",
+            "to": "shipping"
+          },
+          {
+            "from": "orders",
+            "to": "by-position",
+            "to_port": "input1"
+          },
+          {
+            "from": "customers",
+            "to": "by-position",
+            "to_port": "input2"
+          },
+          {
+            "from": "stock",
+            "to": "by-position",
+            "to_port": "input3"
+          },
+          {
+            "from": "shipping",
+            "to": "by-position",
+            "to_port": "input4"
+          },
+          {
+            "from": "orders",
+            "to": "by-field",
+            "to_port": "input1"
+          },
+          {
+            "from": "customers",
+            "to": "by-field",
+            "to_port": "input2"
+          },
+          {
+            "from": "stock",
+            "to": "by-field",
+            "to_port": "input3"
+          },
+          {
+            "from": "shipping",
+            "to": "by-field",
+            "to_port": "input4"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. Both Merge nodes should emit one item with customer=Ada, warehouse=North, and method=Express. Combine by position stops at the shortest input and pairs these values with the first order (orderId=A-01, sku=PEN). Combine by matching field keeps only the order whose ID appears on all four inputs (orderId=A-02, sku=PAPER)."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 225.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "source": "text",
+              "text": "orderId,sku\nA-01,PEN\nA-02,PAPER\n"
+            },
+            "id": "orders",
+            "name": "Orders",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.readCsv"
+          },
+          {
+            "config": {
+              "source": "text",
+              "text": "customerOrder,customer\nA-02,Ada\n"
+            },
+            "id": "customers",
+            "name": "Customers",
+            "position": {
+              "x": 310.0,
+              "y": 150.0
+            },
+            "type": "core.readCsv"
+          },
+          {
+            "config": {
+              "source": "text",
+              "text": "stockOrder,warehouse\nA-02,North\n"
+            },
+            "id": "stock",
+            "name": "Stock",
+            "position": {
+              "x": 310.0,
+              "y": 300.0
+            },
+            "type": "core.readCsv"
+          },
+          {
+            "config": {
+              "source": "text",
+              "text": "shippingOrder,method\nA-02,Express\n"
+            },
+            "id": "shipping",
+            "name": "Shipping",
+            "position": {
+              "x": 310.0,
+              "y": 450.0
+            },
+            "type": "core.readCsv"
+          },
+          {
+            "config": {
+              "combineInputCount": "4",
+              "mode": "combineByPosition"
+            },
+            "id": "by-position",
+            "name": "Combine by position",
+            "position": {
+              "x": 690.0,
+              "y": 75.0
+            },
+            "type": "core.merge"
+          },
+          {
+            "config": {
+              "combineInputCount": "4",
+              "field1": "orderId",
+              "field2": "customerOrder",
+              "field3": "stockOrder",
+              "field4": "shippingOrder",
+              "join": "inner",
+              "mode": "combineByField"
+            },
+            "id": "by-field",
+            "name": "Combine by matching field",
+            "position": {
+              "x": 690.0,
+              "y": 375.0
+            },
+            "type": "core.merge"
+          }
+        ]
+      },
+      "key": "d330ef08-3b35-4226-a0a6-23d41fd494c3",
+      "name": "25 · Merge across four inputs",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

@@ -110,6 +110,7 @@ All tasks go through `just` (run `just` to list recipes). Binaries and `just` re
 - **Changelog:** Update the root [CHANGELOG.md](CHANGELOG.md) for every release using [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Record notable user-facing changes under `Unreleased` as they land, grouped by change type. Before tagging a release, move its entries into a linked version section dated `YYYY-MM-DD`, keep the newest release first, and update the comparison links.
 - **Schema changes** only go through new files in `crates/db/migrations/`. Never edit an applied migration.
 - **Generated code:** the TS client in `admin-ui/src/gen` is committed. Rust proto code lives in `OUT_DIR` and is not committed.
+- **Node smoke tests:** Add an importable smoke test flow file to [`examples/node-smoke-tests/`](examples/node-smoke-tests/) for every new node.
 - **SQL** uses runtime `sqlx::query*` with `.bind()`; there are no compile-time macros, so no `DATABASE_URL` is needed at build time. sqlx 0.9 only accepts `&'static str` SQL: share column lists with `macro_rules!` + `concat!`, not `format!`.
 - **DB tests** use `#[sqlx::test(migrator = "wormation_db::MIGRATOR")]` plus `#[ignore = "needs Postgres (just test-db)"]`, so `just test` runs without a database.
 - **Docs** are AsciiDoc in Antora's module layout: `docs/antora.yml`, `docs/modules/ROOT/pages/*.adoc`, and `nav.adoc`. Diagrams use `[mermaid]` listing blocks.

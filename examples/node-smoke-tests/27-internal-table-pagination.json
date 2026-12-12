@@ -1,0 +1,168 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "first-page"
+          },
+          {
+            "from": "first-page",
+            "from_port": "main",
+            "to": "first-rows"
+          },
+          {
+            "from": "first-page",
+            "from_port": "page",
+            "to": "has-more"
+          },
+          {
+            "from": "has-more",
+            "from_port": "true",
+            "to": "second-page"
+          },
+          {
+            "from": "has-more",
+            "from_port": "false",
+            "to": "done"
+          },
+          {
+            "from": "second-page",
+            "from_port": "main",
+            "to": "second-rows"
+          },
+          {
+            "from": "second-page",
+            "from_port": "page",
+            "to": "second-metadata"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "In Tables, create a fixture named Pagination Smoke Test with one Short text column named Label. Add three rows in order: Pen, Pencil, Eraser. After importing, select the same table in both Internal Table nodes. Selecting a table resets its cursor, so set Page cursor or expression on List second page to {{ $json.nextCursor }} after selecting the table. Run with no input.\n\nFirst page rows receives Pen and Pencil from main. The page output has one item: rowsReturned=2, hasMore=true, and a non-empty nextCursor. The If node checks hasMore and passes that item to List second page, which uses the cursor to resume after Pencil.\n\nSecond page rows receives only Eraser. Second page metadata receives rowsReturned=1, hasMore=false, and nextCursor=null. The flow fetches at most two pages. To verify the stop branch, run again with at most two fixture rows: End after first page runs and List second page is skipped."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -400.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with no input",
+            "position": {
+              "x": 0.0,
+              "y": 120.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "limit": 2,
+              "operation": "list",
+              "tableId": "90aa69ae-c6bc-485d-8df5-2869398a64f5"
+            },
+            "id": "first-page",
+            "name": "List first page",
+            "position": {
+              "x": 300.0,
+              "y": 120.0
+            },
+            "type": "core.internal_table"
+          },
+          {
+            "config": {},
+            "id": "first-rows",
+            "name": "First page rows",
+            "position": {
+              "x": 620.0,
+              "y": 0.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {
+              "conditions": {
+                "conditions": [
+                  {
+                    "left": "{{ $json.hasMore }}",
+                    "operator": "isTrue"
+                  }
+                ]
+              }
+            },
+            "id": "has-more",
+            "name": "Are there more rows?",
+            "position": {
+              "x": 620.0,
+              "y": 250.0
+            },
+            "type": "core.if"
+          },
+          {
+            "config": {
+              "cursor": "{{ $json.nextCursor }}",
+              "limit": 2,
+              "operation": "list",
+              "tableId": "90aa69ae-c6bc-485d-8df5-2869398a64f5"
+            },
+            "id": "second-page",
+            "name": "List second page",
+            "position": {
+              "x": 940.0,
+              "y": 180.0
+            },
+            "type": "core.internal_table"
+          },
+          {
+            "config": {},
+            "id": "done",
+            "name": "End after first page",
+            "position": {
+              "x": 940.0,
+              "y": 370.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {},
+            "id": "second-rows",
+            "name": "Second page rows",
+            "position": {
+              "x": 1260.0,
+              "y": 105.0
+            },
+            "type": "core.noop"
+          },
+          {
+            "config": {},
+            "id": "second-metadata",
+            "name": "Second page metadata",
+            "position": {
+              "x": 1260.0,
+              "y": 255.0
+            },
+            "type": "core.noop"
+          }
+        ]
+      },
+      "key": "b232c014-27ab-47a7-b3d1-3768595fd536",
+      "name": "27 · Internal Table — pagination",
+      "settings": {
+        "data_policy": "full",
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

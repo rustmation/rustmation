@@ -1,0 +1,81 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "list"
+          },
+          {
+            "from": "list",
+            "to": "get"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "In Tables, create a fixture table named Node Smoke Tests with a Short text column named Label and two rows with labels Pen and Paper. Select that table in both Internal Table nodes to replace the placeholder table ID; flow bundles do not include tables. Run with no input. List one row should return one item on main and a page item with rowsReturned=1, hasMore=true, and a non-empty nextCursor. Get the listed row should return the same id, revision, and Label value as the main item."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with no input",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "limit": 1,
+              "operation": "list",
+              "tableId": "d97b5ce9-02c7-40c3-b7df-9507e4864fb5"
+            },
+            "id": "list",
+            "name": "List one row",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.internal_table"
+          },
+          {
+            "config": {
+              "operation": "get",
+              "rowId": "{{ $json.id }}",
+              "tableId": "d97b5ce9-02c7-40c3-b7df-9507e4864fb5"
+            },
+            "id": "get",
+            "name": "Get the listed row",
+            "position": {
+              "x": 620.0,
+              "y": 0.0
+            },
+            "type": "core.internal_table"
+          }
+        ]
+      },
+      "key": "59a7fcc6-6334-4b88-b813-bd0104f01b0b",
+      "name": "24 · Internal Table — list and get",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

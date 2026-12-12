@@ -1,0 +1,67 @@
+  {
+  "flows": [
+    {
+      "credentials": [
+        {
+          "name": "Node Smoke Tests · ssh-command fixture",
+          "type": "sftp"
+        }
+      ],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "ssh"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Before importing, create an SFTP credential named Node Smoke Tests · ssh-command fixture for a loopback SSH test server reachable by the worker. Pin its SHA-256 host key. In WORMATION_SSH_COMMANDS_FILE, approve operation node-smoke-test-ssh with the fixture tenantId, credentialId, host, port, username, and fingerprint. Set command to: printf 'ssh smoke stdout\\n'; printf 'ssh smoke stderr\\n' >&2; exit 7. Load the approvals on the server and worker, then import and run with no input. The SSH node should succeed with one item: exitCode 7, stdout ssh smoke stdout and stderr ssh smoke stderr, each stream ending with a newline."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with no input",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "credential": "rustmation:credential:0",
+              "operation": "node-smoke-test-ssh"
+            },
+            "id": "ssh",
+            "name": "Run the approved fixture command",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "integration.sshCommand"
+          }
+        ]
+      },
+      "key": "42fefb20-9841-46f9-a36a-738c05e7eab8",
+      "name": "26 · SSH Command — loopback fixture",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}
