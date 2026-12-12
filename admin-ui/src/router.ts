@@ -26,6 +26,7 @@ export const router = createRouter({
       children: [
         { path: '', name: 'flows', component: () => import('./views/FlowList.vue'), meta: { title: 'Flows' } },
         { path: 'archive', name: 'flow-archive', component: () => import('./views/FlowArchiveView.vue'), meta: { title: 'Flow archive' } },
+        { path: 'health', name: 'flow-health', component: () => import('./views/FlowHealthView.vue'), meta: { title: 'Flow health', operator: true } },
         { path: ':id', name: 'flow', component: () => import('./views/FlowEditor.vue'), props: true, meta: { title: 'Flow editor' } },
       ],
     },
@@ -34,7 +35,7 @@ export const router = createRouter({
     { path: '/tables/:id', name: 'internal-table', component: () => import('./views/InternalTableView.vue'), props: true, meta: { title: 'Table' } },
     { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue'), meta: { title: 'Library' } },
     { path: '/library/drafts/:name', name: 'package-draft', component: () => import('./views/PackageDraftView.vue'), props: true, meta: { title: 'Package draft', editor: true } },
-    { path: '/published-fleet', name: 'published-fleet', component: () => import('./views/PublishedFleetView.vue'), meta: { title: 'Published fleet', operator: true } },
+    { path: '/published-fleet', redirect: { name: 'flow-health' } },
     { path: '/approvals', name: 'approvals', component: () => import('./views/ApprovalsView.vue'), meta: { title: 'Approvals', operator: true } },
     { path: '/credentials', name: 'credentials', component: () => import('./views/CredentialsView.vue'), meta: { title: 'Credentials', editor: true } },
     { path: '/environments', name: 'environments', component: () => import('./views/EnvironmentsView.vue'), meta: { title: 'Environments', editor: true } },

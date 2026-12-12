@@ -108,8 +108,8 @@ the release atomically, without starting runs or registering triggers. Reimporti
 identical content preserves the existing bindings. A different file cannot replace
 the same release version.
 
-Ordinary bundles, fleet bundles, and Git sync keep package references in the caller's
-graph. When restoring callers into an empty tenant, install the package releases
+Draft bundles, xref:versioning.adoc#_published_fleet[published flow exports], and Git sync
+keep package references in the caller's graph. When restoring callers into an empty tenant, install the package releases
 first, then import the caller flows. Use the package export to transfer member flows
 and their folders. A full database backup includes installed packages and local bindings.
 

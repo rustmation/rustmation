@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Download, RefreshCw } from '@lucide/vue'
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, RefreshCw } from '@lucide/vue'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { toast } from 'vue-sonner'
 
 import { errorMessage, flowClient, versionClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import FlowIcon from '@/flow/FlowIcon.vue'
 import { formatTime } from '@/flow/runview'
 import {
   PublishedDependencyRelation,
@@ -15,9 +16,10 @@ import {
   type ListPublishedFleetResponse,
   type PublishedFleetEntry,
 } from '@/gen/wormation/v1/flow_pb'
+import { downloadJson } from '@/lib/download'
 import { useAuthStore } from '@/stores/auth'
 
-type FleetState = { kind: 'loading' }
+type FlowHealthState = { kind: 'loading' }
   | { kind: 'error'; message: string }
   | { kind: 'ready'; page: ListPublishedFleetResponse }
 
@@ -27,7 +29,7 @@ const pageIndex = ref(0)
 const cursors = ref([''])
 const cursor = computed(() => cursors.value[pageIndex.value] ?? '')
 const revision = ref(0)
-const state = shallowRef<FleetState>({ kind: 'loading' })
+const state = shallowRef<FlowHealthState>({ kind: 'loading' })
 const exporting = ref(false)
 const loadingDetails = ref(new Set<string>())
 
@@ -101,24 +103,21 @@ async function moreDetails(row: PublishedFleetEntry) {
       page: { ...page, flows: page.flows.map((flow) => flow === row ? { ...extra, facts: [...row.facts, ...extra.facts] } : flow) },
     }
   } catch (error) {
-    toast.error(errorMessage(error))
+    if (tenant.value === requestedTenant && cursor.value === requestedCursor) {
+      notifyError('Could not load more published flow details', { error })
+    }
   } finally {
     loadingDetails.value.delete(row.id)
   }
 }
 
-async function exportFleet() {
+async function exportPublishedFlows() {
   exporting.value = true
   try {
     const { bundleJson } = await versionClient.exportBundle({ publishedFleet: true })
-    const url = URL.createObjectURL(new Blob([bundleJson], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'wormation-published-fleet.json'
-    link.click()
-    URL.revokeObjectURL(url)
+    downloadJson(bundleJson, 'wormation-published-fleet.bundle.json')
   } catch (error) {
-    toast.error(errorMessage(error))
+    notifyError('Could not export published flows', { error })
   } finally {
     exporting.value = false
   }
@@ -127,17 +126,23 @@ async function exportFleet() {
 
 <template>
   <div class="h-full overflow-auto">
-    <main class="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8">
+    <section class="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8">
       <header class="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 class="text-2xl font-semibold">
-            Published fleet
+            Flow health
           </h1>
           <p class="mt-1 text-sm text-muted-foreground">
-            Inspect published workflow versions and production activity.
+            Check activation, trigger health, dependencies, and recent production activity for published flows, including inactive ones.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            as-child
+          >
+            <RouterLink :to="{ name: 'flows' }"><ArrowLeft /> Flows</RouterLink>
+          </Button>
           <Button
             variant="outline"
             :disabled="state.kind === 'loading'"
@@ -150,10 +155,10 @@ async function exportFleet() {
             v-if="auth.editor"
             variant="outline"
             :disabled="exporting"
-            @click="exportFleet"
+            @click="exportPublishedFlows"
           >
             <Download class="size-4" />
-            Export published fleet
+            Export published flows
           </Button>
         </div>
       </header>
@@ -190,7 +195,9 @@ async function exportFleet() {
           >
             <details class="space-y-4">
               <summary class="cursor-pointer rounded-sm text-sm focus-visible:outline-2 focus-visible:outline-ring">
-                <span class="ml-1 font-semibold">{{ row.name }}</span>
+                <span class="ml-1 font-semibold">
+                  <FlowIcon class="me-1.5 inline-block align-text-bottom" />{{ row.name }}
+                </span>
                 <span class="ml-2 whitespace-nowrap text-muted-foreground">Version {{ row.version }}</span>
                 <Badge
                   class="ml-2"
@@ -292,7 +299,7 @@ async function exportFleet() {
         </ul>
         <nav
           v-if="pageIndex || state.page.nextAfterFlowId"
-          aria-label="Fleet pages"
+          aria-label="Published flows pages"
           class="flex justify-end gap-2"
         >
           <Button
@@ -313,6 +320,6 @@ async function exportFleet() {
           </Button>
         </nav>
       </template>
-    </main>
+    </section>
   </div>
 </template>

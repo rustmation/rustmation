@@ -72,9 +72,10 @@ selection; the service rechecks its archive state and dependencies before removi
 the flow, versions and execution history. API clients use `flows:purge` for purge.
 The legacy `DeleteFlow` RPC now performs the same operation as `ArchiveFlow`.
 
-== Published fleet
+[[_published_fleet]]
+== Flow health
 
-Operators can open *Published fleet* to inspect published workflow versions,
+Operators can choose *Flows → Flow health* to inspect published workflow versions,
 including inactive ones. Expand a row to see its trigger health, flow
 dependencies, configured AI models, and node types. A missing target, a
 failed poll, and no production runs in the last 24 hours are shown
@@ -88,7 +89,7 @@ The same view is available via the `list_published_fleet` MCP tool with
 `flows:read` and `runs:read` scopes. Use `next_after` to page workflows, or
 set `flow_id` and `detail_offset` to continue a workflow's details.
 
-Editors can use *Export published fleet* to download all published graphs
+Editors can use *Export published flows* on the Flow health page to download all published graphs
 in a single portable bundle of up to 200 flows and 2 MiB. Its batches of at
 most 50 flows share one ID map, so a workflow can refer to a target in
 another batch. Missing or unpublished dependencies block the export.

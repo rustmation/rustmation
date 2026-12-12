@@ -42,6 +42,7 @@ async function openFlows(path = '/flows', role = 'viewer') {
     routes: [
       { path: '/flows', name: 'flows', component: FlowList },
       { path: '/flows/archive', name: 'flow-archive', component: { render: () => null } },
+      { path: '/flows/health', name: 'flow-health', component: { render: () => null } },
       { path: '/flows/:id', component: { render: () => null } },
     ],
   })
@@ -116,9 +117,10 @@ it('selects only visible flow rows and drops selection when those rows are hidde
   expect(view.text()).not.toContain('selected')
 })
 
-it('does not present flow selection to readers', async () => {
+it('does not present flow selection or Flow health to readers', async () => {
   const { view } = await openFlows('/flows?view=flat')
   expect(view.findAll('tbody a')).toHaveLength(2)
   expect(view.findAll('tbody a > svg.lucide-workflow[aria-hidden="true"]')).toHaveLength(2)
   expect(view.find('[aria-label="Select all visible flows"]').exists()).toBe(false)
+  expect(view.find('a[href="/flows/health"]').exists()).toBe(false)
 })

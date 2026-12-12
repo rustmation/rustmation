@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
-import { Archive, Copy, Download, FolderInput, FolderPlus, ListTree, Pencil, Plus, Search, Tags, Trash2, Upload, X } from '@lucide/vue'
+import { Activity, Archive, Copy, Download, FolderInput, FolderPlus, ListTree, Pencil, Plus, Search, Tags, Trash2, Upload, X } from '@lucide/vue'
 import { useStorage } from '@vueuse/core'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
@@ -747,6 +747,15 @@ function flowActions(flow: Flow): RowAction[] {
         >
           <RouterLink :to="{ name: 'flow-archive' }">
             <Archive /> Archive
+          </RouterLink>
+        </Button>
+        <Button
+          v-if="auth.operator"
+          variant="outline"
+          as-child
+        >
+          <RouterLink :to="{ name: 'flow-health' }">
+            <Activity /> Flow health
           </RouterLink>
         </Button>
         <SegmentedControl

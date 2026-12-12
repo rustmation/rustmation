@@ -9,7 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 import { adminSettingsPath, adminSettingsSections, navigation, visibleAdminSettings } from './navigation'
 
 const viewerLinks = ['/flows', '/library', '/tables']
-const operatorLinks = [...viewerLinks, '/published-fleet', '/executions', '/approvals']
+const operatorLinks = [...viewerLinks, '/executions', '/approvals']
 const editorLinks = [...operatorLinks, '/credentials', '/environments']
 const tenantSections = ['team', 'plugins', 'environment-variables', 'git-sync', 'workflow-endpoints']
 const installationSections = ['system', 'workers', 'tenants', 'deployment-environment', 'appearance']
@@ -53,6 +53,11 @@ describe('role-aware navigation', () => {
       await router.push(oldPath)
       const path = sections.includes(oldPath.slice(1)) ? `${adminSettingsPath}${oldPath}` : '/flows'
       expect(router.currentRoute.value.path, oldPath).toBe(path)
+    }
+
+    for (const path of ['/flows/health', '/published-fleet']) {
+      await router.push(path)
+      expect(router.currentRoute.value.name, path).toBe(role === 'viewer' ? 'flows' : 'flow-health')
     }
   })
 

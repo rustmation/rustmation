@@ -440,12 +440,22 @@ test('publish a workflow endpoint and revoke its client token', async ({ page })
   expect((await initialize()).status()).toBe(401)
 })
 
-test('inspect and export the published fleet', async ({ page }) => {
-  const name = 'Fleet inventory fixture'
+test('open Flow health from Flows, inspect a version, and export published flows', async ({ page }) => {
+  const name = 'Flow health published fixture'
+  const draft = 'Flow health draft fixture'
+  const folder = 'Flow health fixtures'
   await page.goto('/')
   await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
   await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByRole('button', { name: 'New folder', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Folder name' }).fill(folder)
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await page.getByRole('combobox', { name: 'Filter by folder' }).click()
+  await page.getByRole('option', { name: folder, exact: true }).click()
+  await expect(page).toHaveURL(/[?&]folder=/)
+  const folderUrl = page.url()
   await page.getByRole('button', { name: 'New flow', exact: true }).click()
   await expect(node(page, 'Start')).toBeVisible()
   await page.getByRole('textbox', { name: 'Flow name' }).fill(name)
@@ -453,11 +463,57 @@ test('inspect and export the published fleet', async ({ page }) => {
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
   await page.getByRole('button', { name: 'Confirm publish', exact: true }).click()
   await expect(page.getByRole('dialog', { name: /^Publish version/ })).toBeHidden()
+  const active = page.getByRole('switch', { name: 'Active', exact: true })
+  await expect(active).toBeEnabled()
+  if (await active.isChecked()) await active.click()
+  await expect(active).not.toBeChecked()
 
-  await page.goto('/published-fleet')
+  await page.goto(folderUrl)
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'draft-only.bundle.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      format: 1,
+      variables: {},
+      flows: [{
+        key: '911d81fe-1f5b-4bfc-ac4d-61159f1af472',
+        name: draft,
+        definition: { nodes: [{ id: 'start', type: 'trigger.start', config: {} }], edges: [] },
+        settings: {},
+        credentials: [],
+      }],
+    })),
+  })
+  await expect(page.getByRole('textbox', { name: 'Flow name' })).toHaveValue(draft)
+  await expect(page.getByRole('switch', { name: 'Active', exact: true })).toBeDisabled()
+
+  let healthRequests = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/ListPublishedFleet')) healthRequests++
+  })
+  await page.goto(folderUrl)
+  const search = page.getByRole('searchbox', { name: 'Search flows, tags, and folders' })
+  await search.fill('Flow health')
+  await expect(page).toHaveURL(/[?&]q=Flow\+health/)
+  await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
+  expect(healthRequests).toBe(0)
+  const filteredList = page.url()
+  const healthLink = page.getByRole('link', { name: 'Flow health', exact: true })
+  const nav = page.getByRole('navigation', { name: 'Main navigation' })
+  await expect(nav.getByRole('link', { name: 'Published fleet' })).toHaveCount(0)
+  await healthLink.click()
+  await expect(page).toHaveURL(/\/flows\/health$/)
+  await expect(page).toHaveTitle('Flow health · Wormation')
+  await expect(nav.getByRole('link', { name: 'Flows', exact: true })).toHaveAttribute('aria-current', 'page')
+  await page.goBack()
+  await expect(page).toHaveURL(filteredList)
+  await expect(search).toHaveValue('Flow health')
+  await expect(page.getByRole('combobox', { name: 'Filter by folder' })).toContainText(folder)
+  await healthLink.click()
+
   const row = page.locator('details').filter({ has: page.getByText(name, { exact: true }) })
   const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
-  const next = page.getByRole('navigation', { name: 'Fleet pages' }).getByRole('button', { name: 'Next', exact: true })
+  const next = page.getByRole('navigation', { name: 'Published flows pages' }).getByRole('button', { name: 'Next', exact: true })
   await expect(refresh).toBeEnabled()
   while (!await row.isVisible() && await next.isVisible() && await next.isEnabled()) {
     const response = page.waitForResponse((response) => response.url().endsWith('/ListPublishedFleet'))
@@ -465,16 +521,24 @@ test('inspect and export the published fleet', async ({ page }) => {
     await response
     await expect(refresh).toBeEnabled()
   }
+  await expect(row.getByText('Inactive', { exact: true })).toBeVisible()
+  await expect(page.getByText(draft, { exact: true })).toHaveCount(0)
   await expect(row.getByText('No production runs in 24 hours', { exact: true })).toBeVisible()
   await row.locator('summary').click()
   await expect(row.getByText('On demand', { exact: true })).toBeVisible()
   await expect(row.getByText('trigger.start', { exact: true })).toBeVisible()
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export published fleet' }).click()
+  await page.getByRole('button', { name: 'Export published flows' }).click()
   const file = await download
-  expect(file.suggestedFilename()).toBe('wormation-published-fleet.json')
+  expect(file.suggestedFilename()).toBe('wormation-published-fleet.bundle.json')
   const path = await file.path()
-  if (!path) throw new Error('The published fleet bundle is missing')
-  const bundle: unknown = JSON.parse(await readFile(path, 'utf8'))
+  if (!path) throw new Error('The published flow bundle is missing')
+  const json = await readFile(path, 'utf8')
+  const bundle: unknown = JSON.parse(json)
   expect(bundle).toMatchObject({ format: 2, batches: [expect.arrayContaining([expect.objectContaining({ name })])] })
+  expect(json).not.toContain(draft)
+
+  await page.goto('/published-fleet')
+  await expect(page).toHaveURL(/\/flows\/health$/)
+  await expect(page.getByRole('heading', { name: 'Flow health', exact: true })).toBeVisible()
 })
