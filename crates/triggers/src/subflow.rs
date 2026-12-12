@@ -13,6 +13,12 @@ pub const MAX_BATCH_SIZE: usize = 1_000;
 pub const MAX_BATCH_ITEMS: usize = 100_000;
 pub const DEFAULT_BATCH_SIZE: usize = 100;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Target {
+    Flow(Uuid),
+    Package(super::package::Reference),
+}
+
 pub fn is_batched(node: &wormation_engine::Node) -> bool {
     node.kind == EXECUTE_KIND && node.config["mode"] == BATCH_MODE
 }
@@ -61,7 +67,7 @@ pub struct Trigger {
     pub input_schema: InputSchema,
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct InputSchema {
     #[serde(rename = "type")]
@@ -70,14 +76,14 @@ pub struct InputSchema {
     pub required: Vec<String>,
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Object {
     #[default]
     Object,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Property {
     #[serde(rename = "type")]
@@ -88,7 +94,7 @@ pub struct Property {
     max_length: Option<u32>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Type {
     String,
@@ -115,35 +121,54 @@ impl Trigger {
         } else {
             serde_json::from_value(config.clone())?
         };
-        let schema = &trigger.input_schema;
-        if schema.properties.len() > 100
-            || schema.properties.keys().any(|name| name.trim().is_empty())
+        trigger.input_schema.validate()?;
+        Ok(trigger)
+    }
+
+    pub fn validate_item(&self, item: &Value) -> Result<(), crate::Error> {
+        self.input_schema.validate_item(item)
+    }
+}
+
+impl InputSchema {
+    pub fn validate(&self) -> Result<(), crate::Error> {
+        if self.properties.len() > 100 || self.properties.keys().any(|name| name.trim().is_empty())
         {
             return Err(crate::Error::Subflow(
                 "define up to 100 named input properties".into(),
             ));
         }
-        for field in &schema.required {
-            if !schema.properties.contains_key(field) {
+        for field in &self.required {
+            if !self.properties.contains_key(field) {
                 return Err(crate::Error::Subflow(format!(
                     "required field `{field}` is not defined"
                 )));
             }
         }
-        for (name, property) in &schema.properties {
+        for (name, property) in &self.properties {
             if property.max_length.is_some() && !matches!(property.kind, Type::String) {
                 return Err(crate::Error::Subflow(format!(
                     "field `{name}` uses maxLength but is not a string"
                 )));
             }
         }
-        Ok(trigger)
+        Ok(())
+    }
+
+    pub fn shape(&self) -> Value {
+        let properties: BTreeMap<_, _> = self
+            .properties
+            .iter()
+            .map(|(name, property)| (name, (&property.kind, property.max_length)))
+            .collect();
+        let required: std::collections::BTreeSet<_> = self.required.iter().collect();
+        serde_json::json!({ "properties": properties, "required": required })
     }
 
     pub fn validate_item(&self, item: &Value) -> Result<(), crate::Error> {
-        for (name, property) in &self.input_schema.properties {
+        for (name, property) in &self.properties {
             let Some(value) = item.get(name) else {
-                if self.input_schema.required.contains(name) {
+                if self.required.contains(name) {
                     return Err(crate::Error::Subflow(format!(
                         "missing required field `{name}`"
                     )));

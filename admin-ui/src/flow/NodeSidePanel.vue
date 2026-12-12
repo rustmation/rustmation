@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { PinOff, Play, Trash2, X } from '@lucide/vue'
+import { PinOff, Play, StepForward, Trash2, X } from '@lucide/vue'
 import { useStorage } from '@vueuse/core'
-import { computed, inject, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, inject, nextTick, provide, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 
 import NodeIcon from '@/components/NodeIcon.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import SimpleSelect, { type Option } from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -23,6 +24,7 @@ import { duration, formatTime, totalItems } from './runview'
 import { editorAssistant } from './assistant'
 import { categoryStyle } from './nodeCategories'
 import { type Config, ERROR, outputPorts } from './schema'
+import { expressionInputPage, expressionNodes, mappingTarget, type InputPage } from './dataMapping'
 
 const props = defineProps<{
   nodeId: string
@@ -40,12 +42,25 @@ const props = defineProps<{
   name?: string
   pinned?: boolean
   busy?: boolean
-  canReuse?: boolean
+  canTest?: boolean
+  testPackageFlow?: boolean
+  inputSources: { id: string; label: string }[]
+  inputTriggers: Option[]
+  inputTrigger?: string
+  upstreamNodes: Option[]
+  inputRun?: boolean
+  runFinished?: boolean
+  inputError?: string
+  canAttachRecorded?: boolean
+  recordedRunId?: string
+  recordedWiringMatches?: boolean
+  paused?: boolean
 }>()
 const emit = defineEmits<{
   'update:config': [Config]; 'update:settings': [NodeSettings]; 'update:name': [string]
-  run: [reuse: boolean]; pin: [port: string, items: unknown[]]; unpin: []
-  close: []; delete: []
+  run: [action: 'input' | 'test']; pin: [port: string, items: unknown[]]; unpin: []
+  'update:input-trigger': [id?: string]
+  close: []; delete: []; 'attach-recorded': []
 }>()
 
 const tab = ref('params')
@@ -61,33 +76,67 @@ function openOutput() {
   if (props.runId) tab.value = 'output'
 }
 
+function openInput() {
+  tab.value = canMap.value ? 'params' : 'input'
+  showMapping.value = true
+}
+
+function openRecordedData() {
+  if (props.nodeType?.trigger) tab.value = 'recorded-output'
+  else if (!props.recordedWiringMatches) tab.value = 'recorded-input'
+  else openInput()
+}
+
 function focusError() {
   errorPanel.value?.focus()
 }
 
-defineExpose({ openOutput, focusError })
+defineExpose({ openOutput, openInput, openRecordedData, focusError })
 
 const assistant = inject(editorAssistant)
-const showMapping = ref(false)
+const showMapping = ref(true)
+const inputPage = shallowRef<InputPage>()
+const insertField = shallowRef<(expression: string) => boolean>()
+provide(mappingTarget, (insert) => { insertField.value = insert })
+provide(expressionInputPage, computed(() => {
+  const page = inputPage.value
+  return page?.runId === mappingRunId.value && paneVisible.value ? page : undefined
+}))
+provide(expressionNodes, computed(() => props.upstreamNodes))
 const mappingPaneId = useId()
 const mappingHeading = useTemplateRef<HTMLHeadingElement>('mappingHeading')
 const editorId = useId()
-const mappableRunId = computed(() => !props.readonly && !props.nodeType?.trigger ? props.runId : undefined)
-const mappingRunId = computed(() => tab.value === 'params' && showMapping.value ? mappableRunId.value : undefined)
+const canMap = computed(() => !props.readonly && !props.nodeType?.trigger && !!props.inputSources.length)
+const paneVisible = computed(() => tab.value === 'params' && showMapping.value && canMap.value)
+const mappedHistory = computed(() => props.recordedWiringMatches ? props.recordedRunId : undefined)
+const mappingRunId = computed(() => paneVisible.value ? mappedHistory.value ?? props.runId : undefined)
+watch(mappingRunId, () => { inputPage.value = undefined })
+watch(() => props.recordedRunId, (id) => {
+  if (!id && tab.value.startsWith('recorded-')) tab.value = 'params'
+})
 
 const DEFAULT_EDITOR_WIDTH = 420
 const MIN_EDITOR_WIDTH = 320
-const MAPPING_WIDTH = 280
-const preferredWidth = useStorage('rustmation.node-panel.width', DEFAULT_EDITOR_WIDTH)
-const mappingWidth = computed(() => mappingRunId.value && props.maxWidth >= MIN_EDITOR_WIDTH + MAPPING_WIDTH
-  ? MAPPING_WIDTH
-  : 0)
-const maxEditorWidth = computed(() => props.maxWidth - mappingWidth.value)
-const minEditorWidth = computed(() => Math.min(MIN_EDITOR_WIDTH, maxEditorWidth.value))
+const MAX_EDITOR_WIDTH = 900
+const DEFAULT_MAPPING_WIDTH = 280
+const MIN_MAPPING_WIDTH = 240
+const preferredEditorWidth = useStorage('rustmation.node-panel.width', DEFAULT_EDITOR_WIDTH)
+const preferredMappingWidth = useStorage('rustmation.node-panel.input-width', DEFAULT_MAPPING_WIDTH)
+const sideBySide = computed(() => paneVisible.value && props.maxWidth >= MIN_EDITOR_WIDTH + DEFAULT_MAPPING_WIDTH)
+// Size the editor first so resizing Input cannot squeeze the Parameters pane.
+const editorWidthLimit = computed(() => Math.min(MAX_EDITOR_WIDTH, props.maxWidth - (sideBySide.value ? MIN_MAPPING_WIDTH : 0)))
+const minEditorWidth = computed(() => Math.min(MIN_EDITOR_WIDTH, editorWidthLimit.value))
 const editorWidth = computed(() => {
-  const preferred = Number.isFinite(preferredWidth.value) ? preferredWidth.value : DEFAULT_EDITOR_WIDTH
-  return Math.round(Math.min(maxEditorWidth.value, Math.max(minEditorWidth.value, preferred)))
+  const preferred = Number.isFinite(preferredEditorWidth.value) ? preferredEditorWidth.value : DEFAULT_EDITOR_WIDTH
+  return Math.round(Math.min(editorWidthLimit.value, Math.max(minEditorWidth.value, preferred)))
 })
+const maxMappingWidth = computed(() => props.maxWidth - editorWidth.value)
+const mappingWidth = computed(() => {
+  if (!sideBySide.value) return 0
+  const preferred = Number.isFinite(preferredMappingWidth.value) ? preferredMappingWidth.value : DEFAULT_MAPPING_WIDTH
+  return Math.round(Math.min(maxMappingWidth.value, Math.max(MIN_MAPPING_WIDTH, preferred)))
+})
+const maxEditorWidth = computed(() => Math.min(MAX_EDITOR_WIDTH, props.maxWidth - mappingWidth.value))
 
 async function toggleMapping(event: MouseEvent) {
   showMapping.value = !showMapping.value
@@ -109,6 +158,7 @@ watch(
 const version = computed(
   () => `${props.nodeState?.status ?? ''}:${props.nodeState?.finishedAt ?? ''}:${totalItems(props.nodeState)}:${!!props.runDataDiscarded}:${props.nodeState?.usageJson ?? ''}`,
 )
+const inputVersion = computed(() => `${props.runFinished}:${props.runDataDiscarded}`)
 const usage = computed(() => {
   if (!props.nodeState?.usageJson) return undefined
   try {
@@ -137,17 +187,18 @@ const usage = computed(() => {
     :style="{ width: `${editorWidth + mappingWidth}px` }"
   >
     <PanelResizeHandle
+      v-if="mappingWidth"
       side="left"
-      aria-label="Resize node editor"
-      :aria-controls="editorId"
-      :width="editorWidth"
-      :min-width="minEditorWidth"
-      :max-width="maxEditorWidth"
-      @resize="preferredWidth = $event"
-      @reset="preferredWidth = DEFAULT_EDITOR_WIDTH"
+      aria-label="Resize input pane"
+      :aria-controls="mappingPaneId"
+      :width="mappingWidth"
+      :min-width="MIN_MAPPING_WIDTH"
+      :max-width="maxMappingWidth"
+      @resize="preferredMappingWidth = $event"
+      @reset="preferredMappingWidth = DEFAULT_MAPPING_WIDTH"
     />
     <section
-      v-show="mappingRunId"
+      v-show="paneVisible"
       :id="mappingPaneId"
       :aria-labelledby="`${mappingPaneId}-title`"
       class="min-w-0 shrink-0 overflow-auto overscroll-contain border-l bg-card px-4 py-3"
@@ -160,21 +211,78 @@ const usage = computed(() => {
         class="text-sm font-semibold"
         tabindex="-1"
       >
-        Input fields
+        Input
       </h2>
       <p class="mt-1 mb-3 text-xs text-muted-foreground">
-        Drag a field into a parameter that accepts expressions, or select a field to copy its expression.
+        Select a field to insert it into the last focused parameter, or drag it to a parameter.
+      </p>
+      <div class="mb-3 space-y-2 border-b pb-3">
+        <SimpleSelect
+          v-if="inputTriggers.length > 1"
+          :options="inputTriggers"
+          :model-value="inputTrigger"
+          aria-label="Trigger to load input from"
+          @update:model-value="emit('update:input-trigger', $event)"
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          :disabled="busy || !inputTrigger"
+          @click="emit('run', 'input')"
+        >
+          <StepForward /> {{ inputRun && busy ? 'Loading input…' : 'Load input' }}
+        </Button>
+        <p class="text-xs text-muted-foreground">
+          Runs upstream steps and stops before this node.
+        </p>
+        <p
+          v-if="!inputTriggers.length"
+          class="text-xs text-muted-foreground"
+        >
+          Connect the upstream steps to a trigger.
+        </p>
+      </div>
+      <ul
+        v-if="!mappingRunId"
+        class="space-y-1 text-xs text-muted-foreground"
+      >
+        <li
+          v-for="source in inputSources"
+          :key="source.id"
+        >
+          {{ source.label }}
+        </li>
+      </ul>
+      <p
+        v-if="inputRun && inputError"
+        class="text-xs text-destructive"
+        role="status"
+      >
+        Upstream run failed: {{ inputError }}
       </p>
       <RunDataPanel
-        v-if="mappingRunId"
+        v-if="mappingRunId && (mappedHistory || !inputRun || runFinished)"
         :key="mappingRunId"
         :run-id="mappingRunId"
         :node-id="nodeId"
         side="input"
-        :version="version"
+        :version="mappedHistory ? 'recorded' : inputVersion"
+        :insert-field="insertField"
         mapping-only
+        @sample="inputPage = $event"
       />
     </section>
+    <PanelResizeHandle
+      side="left"
+      aria-label="Resize node editor"
+      :aria-controls="editorId"
+      :width="editorWidth"
+      :min-width="minEditorWidth"
+      :max-width="maxEditorWidth"
+      :style="{ marginLeft: `${mappingWidth}px` }"
+      @resize="preferredEditorWidth = $event"
+      @reset="preferredEditorWidth = DEFAULT_EDITOR_WIDTH"
+    />
     <aside
       :id="editorId"
       class="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto border-l bg-card"
@@ -193,6 +301,10 @@ const usage = computed(() => {
           v-if="nodeState"
           :status="nodeState.status === 'succeeded' && nodeState.errorCount ? 'succeeded_with_errors' : nodeState.status"
         />
+        <span
+          v-else-if="inputRun && runFinished"
+          class="text-xs text-muted-foreground"
+        >Not run</span>
         <Button
           v-if="!readonly && !protectFromDelete"
           title="Delete node"
@@ -217,12 +329,18 @@ const usage = computed(() => {
         v-if="nodeState?.finishedAt"
         class="mx-4 text-xs text-muted-foreground"
       >
-        {{ totalItems(nodeState) }} items · {{ duration(nodeState.startedAt, nodeState.finishedAt) }}
-        <template v-if="nodeState.attempts > 1">
-          · {{ nodeState.attempts }} attempts
+        {{ totalItems(nodeState) }} items
+        <template v-if="nodeState.reusedFrom">
+          · Reused from an earlier execution
         </template>
-        <template v-if="nodeState.errorCount">
-          · {{ nodeState.errorCount }} errors
+        <template v-else>
+          · {{ duration(nodeState.startedAt, nodeState.finishedAt) }}
+          <template v-if="nodeState.attempts > 1">
+            · {{ nodeState.attempts }} attempts
+          </template>
+          <template v-if="nodeState.errorCount">
+            · {{ nodeState.errorCount }} errors
+          </template>
         </template>
       </p>
       <p
@@ -266,24 +384,16 @@ const usage = computed(() => {
         {{ usage }}
       </p>
       <div
-        v-if="!readonly && nodeType?.type !== 'core.note'"
+        v-if="!readonly && (canMap || nodeType?.trigger || pinned)"
         class="mx-4 mt-2 flex flex-wrap gap-1"
       >
         <Button
+          v-if="canMap || nodeType?.trigger"
           size="sm"
-          variant="outline"
-          :disabled="busy"
-          @click="emit('run', false)"
+          :disabled="busy || !canTest"
+          @click="emit('run', 'test')"
         >
-          <Play /> Run through this node
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          :disabled="busy || !canReuse"
-          @click="emit('run', true)"
-        >
-          Run only this node
+          <Play /> {{ testPackageFlow ? 'Test flow from here' : 'Test this node' }}
         </Button>
         <Button
           v-if="pinned"
@@ -294,11 +404,43 @@ const usage = computed(() => {
           <PinOff /> Unpin
         </Button>
       </div>
+      <p
+        v-if="canMap && !canTest && !busy && !recordedRunId"
+        class="mx-4 mt-2 text-xs text-muted-foreground"
+      >
+        {{ runDataDiscarded ? 'The last run discarded its data.' : 'No reusable input is available.' }} Use Load input to get items for this node.
+      </p>
+      <p
+        v-if="recordedRunId && !paused"
+        class="mx-4 mt-2 text-xs text-muted-foreground"
+      >
+        <template v-if="!recordedWiringMatches">
+          Input wiring changed. Recorded input is available for inspection.
+        </template>
+        <template v-else-if="canTest && !nodeType?.trigger">
+          Test this node uses recorded input and can perform external actions.
+        </template>
+        <template v-else-if="!nodeType?.trigger">
+          Testing requires recorded input items and an enabled, unpinned node.
+        </template>
+      </p>
+      <div
+        v-if="canAttachRecorded"
+        class="mx-4 mt-2"
+      >
+        <Button
+          size="sm"
+          variant="secondary"
+          @click="emit('attach-recorded')"
+        >
+          Use execution data in editor
+        </Button>
+      </div>
       <Tabs
         v-model="tab"
         class="px-4 py-3"
       >
-        <TabsList class="w-full">
+        <TabsList class="h-auto w-full flex-wrap">
           <TabsTrigger value="params">
             Parameters
           </TabsTrigger>
@@ -306,6 +448,7 @@ const usage = computed(() => {
             Settings
           </TabsTrigger>
           <TabsTrigger
+            v-if="!canMap"
             value="input"
             :disabled="!runId"
           >
@@ -316,6 +459,18 @@ const usage = computed(() => {
             :disabled="!runId"
           >
             Output
+          </TabsTrigger>
+          <TabsTrigger
+            v-if="recordedRunId && !recordedWiringMatches"
+            value="recorded-input"
+          >
+            Recorded input
+          </TabsTrigger>
+          <TabsTrigger
+            v-if="recordedRunId"
+            value="recorded-output"
+          >
+            Recorded output
           </TabsTrigger>
           <TabsTrigger
             v-if="runId && nodeType?.type === 'ai.agent'"
@@ -342,22 +497,22 @@ const usage = computed(() => {
             />
           </div>
           <Button
-            v-if="mappableRunId"
+            v-if="canMap"
             class="mb-3"
             variant="outline"
             size="sm"
             :aria-controls="mappingPaneId"
-            :aria-expanded="!!mappingRunId"
+            :aria-expanded="paneVisible"
             @click="toggleMapping"
           >
-            {{ mappingRunId ? 'Hide input fields' : 'Map input fields' }}
+            {{ paneVisible ? 'Hide input' : 'Show input' }}
           </Button>
           <NodeConfigPanel
             :node-id="nodeId"
             :node-type="nodeType"
             :config="config"
             :readonly="readonly"
-            :run-id="runId"
+            :run-id="mappedHistory ?? runId"
             @update:config="emit('update:config', $event)"
           />
           <slot name="parameters" />
@@ -372,7 +527,7 @@ const usage = computed(() => {
         </TabsContent>
         <!-- Reka unmounts inactive tabs, so only the visible side loads data. -->
         <TabsContent
-          v-if="runId"
+          v-if="runId && !canMap"
           value="input"
         >
           <RunDataPanel
@@ -396,6 +551,28 @@ const usage = computed(() => {
             :version="version"
             :can-pin="!readonly"
             @pin="(port, items) => emit('pin', port, items)"
+          />
+        </TabsContent>
+        <TabsContent
+          v-if="recordedRunId && !recordedWiringMatches"
+          value="recorded-input"
+        >
+          <RunDataPanel
+            :run-id="recordedRunId"
+            :node-id="nodeId"
+            side="input"
+            version="recorded"
+          />
+        </TabsContent>
+        <TabsContent
+          v-if="recordedRunId"
+          value="recorded-output"
+        >
+          <RunDataPanel
+            :run-id="recordedRunId"
+            :node-id="nodeId"
+            side="output"
+            version="recorded"
           />
         </TabsContent>
         <TabsContent

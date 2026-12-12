@@ -1,105 +1,49 @@
 <script setup lang="ts">
-import { autocompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { javascript } from '@codemirror/lang-javascript'
-import { bracketMatching } from '@codemirror/language'
-import { EditorView, keymap } from '@codemirror/view'
-import { inject, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, ref, useTemplateRef, watch } from 'vue'
 
 import JsonView from '@/components/JsonView.vue'
-import { errorMessage, flowClient, runClient } from '@/api/client'
+import { errorMessage, flowClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { DataSide } from '@/gen/wormation/v1/run_pb'
+import { expressionInputPage } from '../dataMapping'
 import { editorEnvironment } from '../environment'
-import { codeAppearance } from './codeAppearance'
+import ExpressionEditor from './ExpressionEditor.vue'
 
-const props = defineProps<{ value?: string; nodeId: string; runId?: string; assistantAvailable?: boolean }>()
+const props = defineProps<{ value?: string; nodeId: string; runId?: string; assistantAvailable?: boolean; templateMode?: boolean }>()
 const environment = inject(editorEnvironment, ref(''))
+const page = inject(expressionInputPage)
+const sample = computed(() => {
+  const input = page?.value
+  return input?.nodeId === props.nodeId && input.runId === props.runId ? input : undefined
+})
 const emit = defineEmits<{ apply: [value: string]; close: []; ask: [source: string] }>()
-const source = ref(props.value?.includes('{{') ? props.value : `{{ ${props.value ? JSON.stringify(props.value) : '$json'} }}`)
-const container = ref<HTMLDivElement>()
-const completions = ref<Completion[]>([])
-const inputFields = ref<Completion[]>([])
+const source = ref(props.templateMode || props.value?.includes('{{') ? props.value ?? '' : `{{ ${props.value ? JSON.stringify(props.value) : '$json'} }}`)
+const editor = useTemplateRef('editor')
 const result = ref('')
 const error = ref('')
 const hint = ref('')
 const pending = ref(true)
-const controller = new AbortController()
-let editor: EditorView | undefined
-
-function complete(context: CompletionContext) {
-  const field = context.matchBefore(/\$json\.[\w$]*/)
-  if (field && inputFields.value.length) return { from: field.from, options: inputFields.value }
-  const word = context.matchBefore(/[\w$]*/)
-  if (!word || (!context.explicit && word.from === word.to)) return null
-  const method = word.from > 0 && context.state.sliceDoc(word.from - 1, word.from) === '.'
-  return {
-    from: word.from,
-    options: method ? completions.value : [
-      ...completions.value, ...inputFields.value,
-      ...['$json', '$input', '$run', '$vars', '$now', '$itemIndex'].map((label) => ({ label, type: 'variable' })),
-    ],
-  }
-}
-
-async function loadCompletions() {
-  try {
-    const { functions } = await flowClient.listExpressionFunctions({}, { signal: controller.signal })
-    completions.value = functions.map(({ name, signature, description }) => ({
-      label: name, detail: signature, info: description, type: 'function', apply: `${name}(`,
-    }))
-  } catch (error) {
-    if (!controller.signal.aborted) hint.value = errorMessage(error)
-  }
-}
-
-async function loadFields(runId: string) {
-  try {
-    const page = await runClient.getNodeData({ runId, nodeId: props.nodeId, side: DataSide.INPUT, limit: 1 }, { signal: controller.signal })
-    const items: unknown = JSON.parse(page.itemsJson)
-    if (!Array.isArray(items)) return
-    const first: unknown = items[0]
-    if (!first || typeof first !== 'object' || Array.isArray(first)) return
-    inputFields.value = Object.keys(first).slice(0, 100).map((field) => {
-      const path = /^[\w$]+$/.test(field) ? `$json.${field}` : `$json[${JSON.stringify(field)}]`
-      return { label: path, type: 'property' }
-    })
-  } catch (error) {
-    if (!controller.signal.aborted) hint.value = errorMessage(error)
-  }
-}
-
-watch(container, (parent) => {
-  editor?.destroy()
-  editor = undefined
-  if (!parent) return
-  editor = new EditorView({
-    parent,
-    doc: source.value,
-    extensions: [
-      javascript(),
-      codeAppearance,
-      bracketMatching(),
-      history(),
-      keymap.of([...defaultKeymap, ...historyKeymap]),
-      autocompletion({ override: [complete], maxRenderedOptions: 8 }),
-      EditorView.lineWrapping,
-      EditorView.contentAttributes.of({ 'aria-label': 'Expression' }),
-      EditorView.updateListener.of((update) => {
-        if (update.docChanged) source.value = update.state.doc.toString()
-      }),
-    ],
-  })
+const previewRunId = computed(() => !page || sample.value ? props.runId : undefined)
+const sampleDescription = computed(() => {
+  if (sample.value) return `${sample.value.label}, item ${sample.value.offset + 1}`
+  return previewRunId.value ? 'the first input item of the current run' : 'an empty input item'
 })
 
-watch([source, () => props.runId, environment], ([expression, runId, environment], _, cleanup) => {
+watch([source, previewRunId, sample, () => props.nodeId, environment], ([source, runId, sample, nodeId, environment], _, cleanup) => {
   const request = new AbortController()
   pending.value = true
   error.value = ''
+  result.value = ''
   const delay = setTimeout(async () => {
     try {
-      const response = await flowClient.previewExpression({ expression, runId, nodeId: props.nodeId, environment }, { signal: request.signal })
+      if (props.templateMode && !source.includes('{{')) {
+        result.value = JSON.stringify(source)
+        return
+      }
+      const response = await flowClient.previewExpression({
+        expression: source, runId, nodeId, environment,
+        sample: sample && { sourceNodeId: sample.sourceNodeId, sourcePort: sample.sourcePort, offset: sample.offset },
+      }, { signal: request.signal })
       if (!request.signal.aborted) {
         const value: unknown = JSON.parse(response.resultJson)
         result.value = JSON.stringify(value, null, 2)
@@ -115,13 +59,6 @@ watch([source, () => props.runId, environment], ([expression, runId, environment
     request.abort()
   })
 }, { immediate: true })
-
-void loadCompletions()
-if (props.runId) void loadFields(props.runId)
-onUnmounted(() => {
-  controller.abort()
-  editor?.destroy()
-})
 </script>
 
 <template>
@@ -132,12 +69,26 @@ onUnmounted(() => {
     <DialogContent class="sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>Edit expression</DialogTitle>
-        <DialogDescription>Preview uses {{ runId ? 'the first input item of the current execution' : 'an empty input item' }}. Use Ctrl+Space to see functions and fields.</DialogDescription>
+        <DialogDescription>
+          Preview uses {{ sampleDescription }}. The full input, item index and linked ancestry may differ when the node runs. Use Ctrl+Space for suggestions.
+        </DialogDescription>
       </DialogHeader>
-      <div
-        ref="container"
-        class="expression-editor rounded-md border bg-background"
+      <ExpressionEditor
+        ref="editor"
+        v-model="source"
+        label="Expression"
+        expanded
+        @catalog-error="hint = $event"
       />
+      <Button
+        type="button"
+        class="justify-self-start"
+        variant="ghost"
+        size="sm"
+        @click="editor?.insertPlaceholder()"
+      >
+        Insert placeholder
+      </Button>
       <div class="space-y-1">
         <h3 class="text-sm font-medium">
           Preview
@@ -177,8 +128,8 @@ onUnmounted(() => {
           Cancel
         </Button>
         <Button
-          :disabled="!source.trim()"
-          @click="emit('apply', source.includes('{{') ? source : `{{ ${source} }}`)"
+          :disabled="!templateMode && !source.trim()"
+          @click="emit('apply', templateMode || source.includes('{{') ? source : `{{ ${source} }}`)"
         >
           Apply expression
         </Button>
@@ -186,18 +137,3 @@ onUnmounted(() => {
     </DialogContent>
   </Dialog>
 </template>
-
-<style scoped>
-.expression-editor :deep(.cm-content) {
-  min-height: 5rem;
-  padding: 0.6rem;
-  font: inherit;
-  font-family: var(--font-mono, monospace);
-}
-.expression-editor :deep(.cm-editor) {
-  max-height: 35vh;
-}
-.expression-editor :deep(.cm-scroller) {
-  overflow: auto;
-}
-</style>

@@ -5,6 +5,7 @@ import { AuthService } from '@/gen/wormation/v1/auth_pb'
 import { AssistantService } from '@/gen/wormation/v1/assistant_pb'
 import { CredentialService } from '@/gen/wormation/v1/credential_pb'
 import { FlowService } from '@/gen/wormation/v1/flow_pb'
+import { FlowPackageService } from '@/gen/wormation/v1/flow_package_pb'
 import { PluginService } from '@/gen/wormation/v1/plugin_pb'
 import { RunService } from '@/gen/wormation/v1/run_pb'
 import { SystemService } from '@/gen/wormation/v1/system_pb'
@@ -36,6 +37,7 @@ export const authClient = createClient(AuthService, transport)
 export const assistantClient = createClient(AssistantService, transport)
 export const credentialClient = createClient(CredentialService, transport)
 export const flowClient = createClient(FlowService, transport)
+export const packageClient = createClient(FlowPackageService, transport)
 export const pluginClient = createClient(PluginService, transport)
 export const runClient = createClient(RunService, transport)
 export const systemClient = createClient(SystemService, transport)

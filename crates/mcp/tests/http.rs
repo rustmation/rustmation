@@ -66,6 +66,19 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
     )
     .await
     .unwrap();
+    let (admin, _) = api_tokens::issue(
+        &pool,
+        &owner,
+        "environment admin",
+        false,
+        [Scope::Admin, Scope::FlowsWrite].into(),
+        None,
+    )
+    .await
+    .unwrap();
+    wormation_app::environments::create(&pool, other.tenant_id, other.user_id, "other_only")
+        .await
+        .unwrap();
     let router = wormation_mcp::router(
         pool.clone(),
         Registry::with_builtins(&BuiltinOptions::default()),
@@ -83,6 +96,77 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
     };
     let writer_client = ().serve(transport(writer.clone())).await.unwrap();
     let reader_client = ().serve(transport(reader)).await.unwrap();
+    let admin_client = ().serve(transport(admin)).await.unwrap();
+    let denied = writer_client
+        .call_tool(tool("create_environment", json!({"name":"qa"})))
+        .await
+        .unwrap_err();
+    assert!(denied.to_string().contains("admin"), "{denied}");
+    admin_client
+        .call_tool(tool("create_environment", json!({"name":"qa"})))
+        .await
+        .unwrap();
+    let names = writer_client
+        .call_tool(tool("list_environments", json!({})))
+        .await
+        .unwrap();
+    assert_eq!(
+        names.structured_content.unwrap()["names"],
+        json!(["default", "qa"])
+    );
+    admin_client
+        .call_tool(tool(
+            "set_environment_variable",
+            json!({"environment":"qa", "name":"region", "value_json":"null", "create_only":true}),
+        ))
+        .await
+        .unwrap();
+    let variables = writer_client
+        .call_tool(tool(
+            "list_environment_variables",
+            json!({"environment":"qa"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        variables.structured_content.unwrap()["variables"],
+        json!([{"environment":"qa","name":"region","value":null}])
+    );
+    admin_client.cancel().await.unwrap();
+    let empty = reader_client
+        .call_tool(tool("list_package_releases", json!({})))
+        .await
+        .unwrap();
+    assert_eq!(empty.structured_content.unwrap()["releases"], json!([]));
+    let denied = reader_client
+        .call_tool(tool(
+            "manage_package_draft",
+            json!({"operation":{"action":"list"}}),
+        ))
+        .await
+        .unwrap_err();
+    assert!(denied.to_string().contains("flows:write"), "{denied}");
+    let draft = writer_client.call_tool(tool("manage_package_draft", json!({
+        "operation":{"action":"save", "package":"smoke/orders", "expected_revision":0, "manifest":{"title":"Orders"}}
+    }))).await.unwrap();
+    assert_eq!(draft.structured_content.unwrap()["package"], "smoke/orders");
+    let drafts = writer_client
+        .call_tool(tool("list_library_drafts", json!({"search":"ORDERS"})))
+        .await
+        .unwrap();
+    let row = &drafts.structured_content.unwrap()["drafts"][0];
+    assert_eq!(row["package_name"], "smoke/orders");
+    assert_eq!(row["has_installed_release"], false);
+    let denied = reader_client
+        .call_tool(tool("list_library_drafts", json!({})))
+        .await
+        .unwrap_err();
+    assert!(denied.to_string().contains("flows:write"), "{denied}");
+    let catalog = reader_client
+        .call_tool(tool("list_library_packages", json!({})))
+        .await
+        .unwrap();
+    assert_eq!(catalog.structured_content.unwrap()["packages"], json!([]));
     let resources = writer_client.list_all_resources().await.unwrap();
     assert_eq!(resources[0].uri, "wormation://docs/expressions");
     for uri in [resources[0].uri.as_str(), "rustmation://docs/expressions"] {
@@ -124,6 +208,18 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
         .as_array()
         .unwrap();
     assert!(node_types.iter().any(|entry| entry["type"] == "core.faker"));
+    for kind in ["core.parseDocument", "core.writeDocument"] {
+        assert!(node_types.iter().any(|entry| entry["type"] == kind));
+        let details = writer_client
+            .call_tool(tool("describe_node_type", json!({"type": kind})))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        let format = &details["configSchema"]["fields"][0];
+        assert_eq!(format["name"], "format");
+        assert_eq!(format["options"].as_array().unwrap().len(), 5);
+    }
     let faker = writer_client
         .call_tool(tool("describe_node_type", json!({"type": "core.faker"})))
         .await
@@ -212,6 +308,21 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
         .unwrap();
     assert_eq!(result["flows"][0]["id"], flow);
     assert_eq!(result["flows"][0]["folder_id"], folder["id"]);
+    assert!(
+        reader_client
+            .call_tool(tool("move_flows", json!({"ids":[flow]})))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("flows:write")
+    );
+    let result = writer_client
+        .call_tool(tool("move_flows", json!({"ids":[flow]})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(result["ids"], json!([flow]));
     assert!(
         reader_client
             .call_tool(tool("list_flows", json!({"filters":{"activity":"never"}})))
@@ -431,6 +542,73 @@ async fn scoped_mcp_roundtrip(pool: PgPool) {
     )
     .await
     .unwrap();
+    let historical = json!({
+        "flow_id": flow,
+        "draft": failed.definition.0,
+        "historical_source": {"run_id": failed.id, "node_id": "start", "mode": "reuse_output"},
+        "breakpoint_node_ids": ["set"],
+    });
+    let (execute_without_history, _) = api_tokens::issue(
+        &pool,
+        &owner,
+        "execute without history",
+        true,
+        [Scope::RunsExecute, Scope::FlowsWrite].into(),
+        None,
+    )
+    .await
+    .unwrap();
+    let executor_client = ().serve(transport(execute_without_history)).await.unwrap();
+    let denied = executor_client
+        .call_tool(tool("run_flow", historical.clone()))
+        .await
+        .unwrap_err();
+    assert!(denied.to_string().contains("runs:read"));
+    let result = writer_client
+        .call_tool(tool("run_flow", historical))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    let debug = queue::claim_next(&pool, "mcp-debug")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(json!(debug.id), result["run_id"]);
+    assert_eq!(debug.breakpoint_nodes.as_deref().unwrap(), ["set"]);
+    assert!(
+        queue::park_breakpoint(&pool, owner.tenant_id, debug.claim(), "set", None)
+            .await
+            .unwrap()
+    );
+    let state = writer_client
+        .call_tool(tool("get_run", json!({"id":debug.id})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(state["run"]["breakpoint"]["node_id"], "set");
+    let resume = json!({"run_id": debug.id, "pause_id": state["run"]["breakpoint"]["id"]});
+    assert!(
+        other_client
+            .call_tool(tool("continue_run", resume.clone()))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        writer_client
+            .call_tool(tool("continue_run", resume))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap()["status"],
+        "queued",
+    );
+    wormation_db::runs::request_cancel(&pool, owner.tenant_id, debug.id)
+        .await
+        .unwrap();
+    executor_client.cancel().await.unwrap();
+
     assert!(
         other_client
             .call_tool(tool("retry_run", json!({"id":failed.id, "from":"start"})))

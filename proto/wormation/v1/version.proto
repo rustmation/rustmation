@@ -10,6 +10,8 @@ service VersionService {
   rpc RestoreVersion(RestoreVersionRequest) returns (RestoreVersionResponse);
   rpc PublishFlow(PublishFlowRequest) returns (PublishFlowResponse);
   rpc SetFlowActive(SetFlowActiveRequest) returns (SetFlowActiveResponse);
+  rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse);
+  rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse);
   rpc ListVariables(ListVariablesRequest) returns (ListVariablesResponse);
   rpc SetVariable(SetVariableRequest) returns (SetVariableResponse);
   rpc ExportBundle(ExportBundleRequest) returns (ExportBundleResponse);
@@ -87,17 +89,28 @@ message SetFlowActiveRequest {
 }
 message SetFlowActiveResponse { Flow flow = 1; }
 
+message ListEnvironmentsRequest {}
+message ListEnvironmentsResponse { repeated string names = 1; }
+
+message CreateEnvironmentRequest { string name = 1; }
+message CreateEnvironmentResponse {}
+
 message EnvironmentVariable {
   string environment = 1;
   string name = 2;
   string value_json = 3;
 }
-message ListVariablesRequest {}
+message ListVariablesRequest {
+  // Omit to list variables across all environments, as in older clients.
+  optional string environment = 1;
+}
 message ListVariablesResponse { repeated EnvironmentVariable variables = 1; }
 
 message SetVariableRequest {
   EnvironmentVariable variable = 1;
   bool remove = 2;
+  // Reject duplicate keys instead of replacing their values.
+  bool create_only = 3;
 }
 message SetVariableResponse {}
 

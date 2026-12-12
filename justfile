@@ -25,12 +25,21 @@ dev:
     #!/usr/bin/env bash
     set -euo pipefail
     command -v curl >/dev/null || { echo "just dev requires curl" >&2; exit 1; }
+    listen="${WORMATION_LISTEN:-0.0.0.0:8080}"
+    if command -v lsof >/dev/null; then
+      for port in "${listen##*:}" 5173; do
+        if lsof -nP -t -a -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
+          echo "TCP port $port is already in use. Run 'just dev-free-port $port' to review and stop its listener." >&2
+          exit 1
+        fi
+      done
+    fi
+
     just dev-deps
     trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
     cargo run -p wormation-server &
     server_pid=$!
 
-    listen="${WORMATION_LISTEN:-0.0.0.0:8080}"
     case "$listen" in
       0.0.0.0:*) listen="127.0.0.1:${listen##*:}" ;;
       \[::\]:*) listen="[::1]:${listen##*:}" ;;
@@ -47,6 +56,49 @@ dev:
     cargo run -p wormation-worker &
     pnpm -C admin-ui dev &
     wait
+
+# Show and optionally stop the local processes listening on a TCP port
+dev-free-port port:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    port={{quote(port)}}
+    if [[ ! "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
+      echo "Provide a TCP port from 1 to 65535." >&2
+      exit 2
+    fi
+    command -v lsof >/dev/null || { echo "just dev-free-port requires lsof" >&2; exit 1; }
+
+    listener_pids() {
+      lsof -nP -t -a -iTCP:"$port" -sTCP:LISTEN
+    }
+
+    listeners=$(listener_pids || true)
+    if [[ -z "$listeners" ]]; then
+      echo "No visible TCP listener on port $port."
+      exit 0
+    fi
+    echo "TCP listeners on port $port:"
+    ps -o pid,user,comm -p "${listeners//$'\n'/,}"
+    if ! read -r -p "Send SIGTERM to these processes? [y/N] " answer || [[ ! "$answer" =~ ^[yY]([eE][sS])?$ ]]; then
+      echo "No processes stopped."
+      exit 0
+    fi
+    if [[ $(listener_pids || true) != "$listeners" ]]; then
+      echo "The listeners changed; run 'just dev-free-port $port' again." >&2
+      exit 1
+    fi
+
+    IFS=' ' read -r -a pids <<< "${listeners//$'\n'/ }"
+    kill -TERM "${pids[@]}"
+    for attempt in {1..10}; do
+      sleep 0.2
+      if ! listener_pids >/dev/null; then
+        echo "TCP port $port is free."
+        exit 0
+      fi
+    done
+    echo "TCP port $port is still in use after SIGTERM." >&2
+    exit 1
 
 # Run the server (applies migrations on start)
 server *args:

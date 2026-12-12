@@ -1,4 +1,4 @@
-import { Activity, Braces, Building2, ClipboardCheck, GitBranch, History, KeyRound, ListTree, Palette, Plug, Server, Settings, SlidersHorizontal, Terminal, Ticket, Users, Workflow, type LucideIcon } from '@lucide/vue'
+import { Activity, Braces, Building2, ClipboardCheck, GitBranch, History, KeyRound, ListTree, Package, Palette, Plug, Server, Settings, SlidersHorizontal, Terminal, Ticket, Users, Workflow, type LucideIcon } from '@lucide/vue'
 import type { RouteComponent } from 'vue-router'
 
 import type { useAuthStore } from '@/stores/auth'
@@ -42,6 +42,7 @@ export function visibleAdminSettings(auth: NavigationAuth) {
 
 export const navigation: readonly NavigationEntry[] = [
   { to: '/flows', label: 'Flows', icon: Workflow, visible: () => true, group: 'primary' },
+  { to: '/library', label: 'Library', icon: Package, visible: () => true, group: 'primary' },
   { to: '/published-fleet', label: 'Published fleet', icon: ListTree, visible: (auth) => auth.operator, group: 'primary' },
   { to: '/executions', label: 'Executions', icon: History, visible: (auth) => auth.operator, group: 'primary' },
   { to: '/approvals', label: 'Approvals', icon: ClipboardCheck, visible: (auth) => auth.operator, group: 'primary' },

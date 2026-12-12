@@ -5,11 +5,13 @@ import { computed, reactive, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { SubflowTargetStatus } from '@/gen/wormation/v1/flow_pb'
+import { flowEditorLocation } from './breadcrumbs'
 import { folderPath, type SubflowPage } from './directory'
 
 const props = defineProps<{
   ancestors: readonly string[]
   indent: number
+  selectionColumn: boolean
   pages: ReadonlyMap<string, SubflowPage>
   load: (id: string, offset?: number) => Promise<void>
 }>()
@@ -38,6 +40,7 @@ function toggle(id: string) {
     :key="row.id || index"
   >
     <TableRow class="bg-muted/25">
+      <TableCell v-if="selectionColumn" />
       <TableCell
         :colspan="5"
         :style="{ paddingInlineStart: `${Math.min(indent, 12) * 1.15 + 0.6}rem` }"
@@ -46,7 +49,7 @@ function toggle(id: string) {
           <CornerDownRight class="size-4 shrink-0 text-muted-foreground" />
           <RouterLink
             v-if="row.id"
-            :to="`/flows/${row.id}`"
+            :to="flowEditorLocation(row.id, ancestors)"
             class="font-medium text-primary-text hover:underline"
           >
             {{ row.name }}
@@ -89,11 +92,13 @@ function toggle(id: string) {
       v-if="row.id && row.subflowCount && ancestors.length < 10 && !ancestors.includes(row.id) && expanded.has(row.id)"
       :ancestors="[...ancestors, row.id]"
       :indent="indent + 1"
+      :selection-column="selectionColumn"
       :pages="pages"
       :load="load"
     />
   </template>
   <TableRow v-if="!page || page.loading || page.error || page.nextOffset !== undefined || page.rows.length === 0">
+    <TableCell v-if="selectionColumn" />
     <TableCell
       :colspan="5"
       :style="{ paddingInlineStart: `${Math.min(indent, 12) * 1.15 + 0.6}rem` }"

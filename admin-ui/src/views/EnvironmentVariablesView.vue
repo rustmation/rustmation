@@ -1,15 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-
 import EnvironmentVariables from '@/components/EnvironmentVariables.vue'
-
-const route = useRoute()
-const environment = ref('default')
-
-watch(() => route.query.environment, (value) => {
-  environment.value = typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : 'default'
-}, { immediate: true })
 </script>
 
 <template>
@@ -27,9 +17,6 @@ watch(() => route.query.environment, (value) => {
         Changes apply to future runs; queued and running executions keep their original values.
       </p>
     </header>
-    <EnvironmentVariables
-      v-model="environment"
-      editable
-    />
+    <EnvironmentVariables editable />
   </section>
 </template>

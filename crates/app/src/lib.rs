@@ -6,6 +6,7 @@ pub mod flow_directory;
 pub mod flows;
 pub mod git;
 pub mod mcp_workflows;
+pub mod packages;
 pub mod published_fleet;
 pub mod run_trace;
 pub mod runs;
@@ -41,8 +42,19 @@ impl From<DbError> for Error {
             DbError::FolderNotEmpty => {
                 Self::Conflict("move the flows and subfolders out before deleting this folder")
             }
+            DbError::Sqlx(sqlx::Error::Database(ref database))
+                if database.constraint() == Some("package_release_removed") =>
+            {
+                Self::Invalid(database.message().to_owned())
+            }
             other => Self::Database(other),
         }
+    }
+}
+
+impl From<sqlx::Error> for Error {
+    fn from(error: sqlx::Error) -> Self {
+        DbError::from(error).into()
     }
 }
 

@@ -256,7 +256,7 @@ impl Node for Service {
         let mut fields = vec![
             json!({"name":"operation","label":"Operation","type":"select","options":operations,"default":self.operations[0].id}),
             json!({"name":"credential","label":"Credential","type":"credential","required":credentials[0].required}),
-            json!({"name":"baseUrl","label":"API base URL","type":"string","default":self.origin}),
+            json!({"name":"baseUrl","label":"API base URL","type":"string","default":self.origin,"runtimeExpression":false}),
         ];
         let mut parameters_for_ops = std::collections::BTreeMap::<_, Vec<_>>::new();
         for operation in &self.operations {
@@ -273,7 +273,9 @@ impl Node for Service {
                 "showIf":{"field":"operation","values":operations}
             })
         }));
-        fields.push(json!({"name":"query","label":"Query parameters","type":"keyValue"}));
+        fields.push(json!({
+            "name":"query","label":"Query parameters","type":"keyValue","templateKeyValues":true
+        }));
         if self.operations.iter().any(|op| op.method == "POST") {
             fields.push(json!({"name":"body","label":"JSON payload","type":"code","expression":true,"default":"{}"}));
         }

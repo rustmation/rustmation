@@ -37,6 +37,12 @@ pub struct RunSummary {
     pub draft: bool,
     pub awaiting_node: Option<String>,
     pub flow_version: Option<i64>,
+    pub breakpoint_pause_id: Option<Uuid>,
+    pub breakpoint_node: Option<String>,
+    pub breakpoint_expires_at: Option<DateTime<Utc>>,
+    pub history_run_id: Option<Uuid>,
+    pub history_node_id: Option<String>,
+    pub history_test: bool,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -47,13 +53,17 @@ pub struct RunRow {
     pub settings: Json<FlowSettings>,
     pub variables: Json<Value>,
     pub stop_node: Option<String>,
+    pub stop_before_target: bool,
     pub trace_detail: bool,
 }
 
 macro_rules! summary_columns {
     () => {
         "r.id, r.flow_id, r.status, r.trigger, r.trigger_node, r.retry_of, r.mode, r.data_policy, r.error, r.attempts,
-         r.created_at, r.started_at, r.finished_at, r.run_after, r.awaiting_node,
+         r.created_at, r.started_at, r.finished_at,
+         coalesce(r.breakpoint_expires_at, r.run_after) AS run_after, r.awaiting_node,
+         r.breakpoint_pause_id, r.breakpoint_node, r.breakpoint_expires_at,
+         r.history_run_id, r.history_node_id, r.history_test,
          r.parent_run_id, r.parent_node_id, r.flow_version,
          (SELECT p.flow_id FROM runs p WHERE p.tenant_id = r.tenant_id AND p.id = r.parent_run_id) AS parent_flow_id,
          (r.flow_version IS NULL AND r.mode = 'manual' AND r.definition IS DISTINCT FROM f.definition) AS draft"
@@ -64,7 +74,7 @@ pub async fn get(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<Option<RunR
     Ok(sqlx::query_as(concat!(
         "SELECT ",
         summary_columns!(),
-        ", r.definition, r.settings, r.variables, r.stop_node, r.trace_detail
+        ", r.definition, r.settings, r.variables, r.stop_node, r.stop_before_target, r.trace_detail
           FROM runs r JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
          WHERE r.tenant_id = $1 AND r.id = $2"
     ))
@@ -333,7 +343,9 @@ pub async fn request_cancel(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<
                 AND child.status IN ('queued', 'waiting', 'running')
          ), updated AS (
          UPDATE runs SET
-             cancel_requested = true,
+              cancel_requested = true,
+              run_after = CASE WHEN breakpoint_pause_id IS NULL THEN run_after ELSE now() END,
+              breakpoint_pause_id = NULL, breakpoint_node = NULL, breakpoint_expires_at = NULL,
              status = CASE WHEN status IN ('queued', 'waiting') THEN 'cancelled'::run_status ELSE status END,
              finished_at = CASE WHEN status IN ('queued', 'waiting') THEN now() ELSE finished_at END
          WHERE tenant_id = $1 AND id IN (SELECT id FROM tree) AND status IN ('queued', 'waiting', 'running')
@@ -509,15 +521,17 @@ pub async fn preview_item(
     run: Uuid,
     node: &str,
     port: &str,
+    offset: i32,
 ) -> Result<Option<Json<Value>>> {
     Ok(sqlx::query_scalar(
-        "SELECT items->0 FROM node_run_outputs WHERE tenant_id = $4 AND run_id = $1 AND node_id = $2 AND port = $3
-         AND octet_length((items->0)::text) <= 1048576",
+        "SELECT items->$5::int FROM node_run_outputs WHERE tenant_id = $4 AND run_id = $1 AND node_id = $2 AND port = $3
+         AND octet_length((items->$5::int)::text) <= 1048576",
     )
     .bind(run)
     .bind(node)
     .bind(port)
     .bind(tenant)
+    .bind(offset)
     .fetch_optional(pool)
     .await?)
 }

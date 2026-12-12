@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { CircleAlert, Copy, Pin } from '@lucide/vue'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, onUnmounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
-import JsonView from '@/components/JsonView.vue'
 import { errorMessage, runClient } from '@/api/client'
+import DataTypeBadge from '@/components/DataTypeBadge.vue'
 import ItemPager from '@/components/ItemPager.vue'
+import JsonView from '@/components/JsonView.vue'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -14,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { DataSide, type DataSource } from '@/gen/wormation/v1/run_pb'
 
 import { MAIN } from './schema'
-import { dataFields, dragDataField } from './dataMapping'
+import { dataFields, dragDataField, expressionNodes, type InputPage } from './dataMapping'
 
 /**
  * Shows one page of a node's input or output. Nothing is loaded until the
@@ -29,9 +30,11 @@ const props = defineProps<{
   isTrigger?: boolean
   mappingOnly?: boolean
   canPin?: boolean
+  insertField?: (expression: string) => boolean
 }>()
-const emit = defineEmits<{ pin: [port: string, items: unknown[]] }>()
+const emit = defineEmits<{ pin: [port: string, items: unknown[]]; sample: [page?: InputPage] }>()
 const highlighted = defineModel<number>('highlighted')
+const upstreamNodes = inject(expressionNodes)
 
 const PAGE = 20
 const sources = ref<DataSource[]>([])
@@ -45,6 +48,12 @@ const loadError = ref('')
 const loading = ref(false)
 const dataDiscarded = ref(false)
 const view = ref<'table' | 'json' | 'schema'>(props.mappingOnly ? 'schema' : 'table')
+const tableView = { label: 'Table', value: 'table' }
+const jsonView = { label: 'JSON', value: 'json' }
+const fieldsView = { label: 'Fields', value: 'schema' }
+const viewOptions = computed(() => props.mappingOnly
+  ? [fieldsView, jsonView, tableView]
+  : [tableView, jsonView, fieldsView])
 const showValues = ref(false)
 const search = ref('')
 const pinning = ref(false)
@@ -54,7 +63,9 @@ onUnmounted(() => activeRequest?.abort())
 
 const key = (s: DataSource) => `${s.nodeId}:${s.port}`
 const sourceLabel = (s: DataSource) => {
-  const parts = props.side === 'input' ? [s.nodeId, s.port !== MAIN ? s.port : ''] : [s.port]
+  const name = upstreamNodes?.value.find(({ value }) => value === s.nodeId)?.label
+  const source = name && name !== s.nodeId ? `${name} (${s.nodeId})` : s.nodeId
+  const parts = props.side === 'input' ? [source, s.port !== MAIN ? s.port : ''] : [s.port]
   const target = props.side === 'input' && s.toPort !== MAIN ? ` → ${s.toPort}` : ''
   return `${parts.filter(Boolean).join(' · ')}${target} (${s.itemCount} items)`
 }
@@ -65,6 +76,7 @@ async function load() {
   activeRequest = request
   loading.value = true
   loadError.value = ''
+  if (props.mappingOnly) emit('sample')
   try {
     const [nodeId, port] = selectedKey.value ? selectedKey.value.split(/:(.*)/s) : ['', '']
     const res = await runClient.getNodeData({
@@ -86,6 +98,12 @@ async function load() {
     status.value = res.status
     nodeDisabled.value = res.nodeDisabled
     dataDiscarded.value = res.dataDiscarded
+    if (props.mappingOnly && res.selected && !res.dataDiscarded && page.length) {
+      emit('sample', {
+        runId: props.runId, nodeId: props.nodeId, sourceNodeId: res.selected.nodeId,
+        sourcePort: res.selected.port, offset: offset.value, label: sourceLabel(res.selected), items: page,
+      })
+    }
   } catch (err) {
     if (!request.signal.aborted) loadError.value = errorMessage(err)
   } finally {
@@ -140,6 +158,11 @@ async function copy(text: string) {
   } catch {
     toast.error('Clipboard is unavailable')
   }
+}
+
+function mapField(path: string) {
+  const expression = `{{ ${path} }}`
+  if (!props.insertField?.(expression)) void copy(expression)
 }
 
 async function pin() {
@@ -203,7 +226,7 @@ function cell(item: unknown, col: string): string {
       Trigger nodes have no input; their output is the run input.
     </p>
     <p
-      v-else-if="!status && !loading && (!mappingOnly || mappingReady)"
+      v-else-if="!mappingOnly && !status && !loading"
       class="muted"
     >
       This node has not run (yet).
@@ -243,7 +266,7 @@ function cell(item: unknown, col: string): string {
         class="muted"
       >{{ sourceLabel(sources[0]) }}</span>
       <Button
-        v-if="mappingOnly && (fields.length || showValues)"
+        v-if="mappingOnly && view === 'schema' && (fields.length || showValues)"
         type="button"
         size="sm"
         variant="outline"
@@ -253,13 +276,10 @@ function cell(item: unknown, col: string): string {
         {{ showValues ? 'Hide values' : 'Show values' }}
       </Button>
       <SegmentedControl
-        v-if="!mappingOnly"
+        v-if="!mappingOnly || items.length"
+        :aria-label="mappingOnly ? 'Input data view' : 'Run data view'"
         :model-value="view"
-        :options="[
-          { label: 'Table', value: 'table' },
-          { label: 'JSON', value: 'json' },
-          { label: 'Fields', value: 'schema' },
-        ]"
+        :options="viewOptions"
         @update:model-value="setView"
       />
     </div>
@@ -271,12 +291,18 @@ function cell(item: unknown, col: string): string {
       Each field shows its first available value on this page. Samples may come from different items.
     </p>
     <p
-      v-if="mappingOnly && mappingReady && !fields.length && (items.length || (status && (status !== 'skipped' || forwarded)))"
+      v-if="mappingOnly && mappingReady && view === 'schema' && items.length && !fields.length"
       class="muted"
     >
       No input fields on this page.
     </p>
-    <template v-if="items.length && (!mappingOnly || !dataDiscarded)">
+    <p
+      v-if="mappingOnly && mappingReady && sources.length && !items.length"
+      class="muted"
+    >
+      No items on this input branch.
+    </p>
+    <template v-if="items.length && (!mappingOnly || mappingReady)">
       <div
         v-if="!mappingOnly"
         class="flex items-center gap-1"
@@ -321,13 +347,16 @@ function cell(item: unknown, col: string): string {
             :disabled="mappingOnly && !mappingReady"
             class="block w-full cursor-grab rounded-sm py-1 pr-1 text-left font-mono text-xs hover:bg-muted disabled:cursor-default disabled:opacity-50"
             :style="{ paddingLeft: `${field.depth + 0.25}rem` }"
-            :title="`Drag or copy ${field.path}`"
+            :title="`Insert, drag or copy ${field.path}`"
             @dragstart="dragDataField($event, field)"
-            @click="copy(`{{ ${field.path} }}`)"
+            @click="mapField(field.path)"
           >
             <span class="flex items-center justify-between gap-2">
               <span class="truncate">{{ field.label }}</span>
-              <span class="text-muted-foreground">{{ field.type }}</span>
+              <DataTypeBadge
+                :type="field.type"
+                class="font-sans"
+              />
             </span>
             <span
               v-if="field.preview !== undefined"
@@ -385,7 +414,7 @@ function cell(item: unknown, col: string): string {
         </table>
       </div>
       <JsonView
-        v-else-if="!mappingOnly"
+        v-else
         class="json"
         :value="visibleItems.map(({ item }) => item)"
       />

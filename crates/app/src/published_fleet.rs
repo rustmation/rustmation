@@ -10,7 +10,7 @@ use wormation_db::{
     triggers::{self, SavedTrigger},
 };
 use wormation_engine::FlowDefinition;
-use wormation_triggers::{CRON, ERROR, MANUAL, WEBHOOK, event, subflow};
+use wormation_triggers::{CRON, ERROR, MANUAL, WEBHOOK, event, package, subflow};
 
 use crate::{Error, Result};
 
@@ -98,6 +98,7 @@ pub enum Relation {
     ExecuteFlow,
     AgentTool,
     ErrorFlow,
+    PackageEntry,
 }
 
 #[derive(Serialize)]
@@ -187,13 +188,47 @@ pub async fn list(pool: &PgPool, tenant: Uuid, query: Query) -> Result<Page> {
         });
     }
     let flow_ids: Vec<_> = rows.iter().map(|row| row.id).collect();
-    let prepared: Vec<_> = rows
-        .into_iter()
-        .map(|row| {
-            let links = references(&row.definition.0, row.settings.0.error_flow_id);
-            (row, links)
-        })
-        .collect();
+    let mut prepared = Vec::with_capacity(rows.len());
+    let mut package_entries = BTreeMap::new();
+    for row in rows {
+        let mut links = references(&row.definition.0, row.settings.0.error_flow_id);
+        for node in row
+            .definition
+            .nodes
+            .iter()
+            .filter(|node| !node.disabled && node.kind == package::CALL_KIND)
+        {
+            let mut dependency = Dependency {
+                relation: Relation::PackageEntry,
+                node_id: Some(label(&node.id)),
+                target_id: None,
+                target_name: None,
+                status: DependencyStatus::Invalid,
+            };
+            if let Ok(reference) = package::Reference::from_config(&node.config) {
+                dependency.target_name = Some(label(&format!(
+                    "{}@{} / {}",
+                    reference.release.package, reference.release.version, reference.entry
+                )));
+                dependency.status = match package_entries.entry(reference) {
+                    std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        let available =
+                            wormation_db::packages::resolve(&mut *tx, tenant, entry.key())
+                                .await?
+                                .is_some();
+                        *entry.insert(if available {
+                            DependencyStatus::Ready
+                        } else {
+                            DependencyStatus::Missing
+                        })
+                    }
+                };
+            }
+            links.push(dependency);
+        }
+        prepared.push((row, links));
+    }
     let target_ids: Vec<_> = prepared
         .iter()
         .flat_map(|(_, links)| links)

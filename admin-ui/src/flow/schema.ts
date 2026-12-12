@@ -21,6 +21,7 @@ export type FieldType =
   | 'rules'
   | 'credential'
   | 'subflow'
+  | 'packageEntry'
   | 'subflowMapping'
   | 'aiModel'
   | 'hidden'
@@ -36,11 +37,12 @@ export type Field = {
   namespaceLabel?: string
   placeholder?: string
   expression?: boolean
+  runtimeType?: RuntimeParameterType
   options?: { value: string; label: string }[]
   generators?: FakerGenerator[]
   maxFields?: number
   /** Show only while another field has one of these values. */
-  showIf?: Record<string, string[]>
+  showIf?: Record<string, string[]> | { field: string; values: string[] }
 }
 
 export type FakerParameter = { name: string; label: string } & (
@@ -57,6 +59,39 @@ export type FakerGenerator = {
 }
 
 export type Config = Record<string, unknown>
+export type RuntimeParameterType = 'string' | 'number' | 'boolean' | 'select' | 'array' | 'object' | 'json'
+
+const PARAMETER_EXPRESSIONS = '$expressions'
+
+export function parameterExpression(config: Config, name: string): string | undefined {
+  const bindings = config[PARAMETER_EXPRESSIONS]
+  if (typeof bindings !== 'object' || bindings === null || Array.isArray(bindings)) return undefined
+  const expression: unknown = Object.getOwnPropertyDescriptor(bindings, name)?.value
+  return typeof expression === 'string' ? expression : undefined
+}
+
+export function setParameterExpression(config: Config, name: string, expression?: string): Config {
+  const previous = config[PARAMETER_EXPRESSIONS]
+  const bindings: Config = typeof previous === 'object' && previous !== null && !Array.isArray(previous)
+    ? { ...previous, [name]: expression }
+    : { [name]: expression }
+  if (expression === undefined) delete bindings[name]
+  const updated = { ...config }
+  if (Object.keys(bindings).length) updated[PARAMETER_EXPRESSIONS] = bindings
+  else delete updated[PARAMETER_EXPRESSIONS]
+  return updated
+}
+
+export function hiddenFromPicker(type: NodeType): boolean {
+  if (!type.configSchemaJson) return false
+  try {
+    const schema: unknown = JSON.parse(type.configSchemaJson)
+    return typeof schema === 'object' && schema !== null
+      && 'hiddenFromPicker' in schema && schema.hiddenFromPicker === true
+  } catch {
+    return false
+  }
+}
 
 export function fields(type: NodeType | undefined): Field[] {
   if (!type?.configSchemaJson) return []
@@ -70,9 +105,14 @@ export function fields(type: NodeType | undefined): Field[] {
 export function isVisible(field: Field, config: Config, all: Field[]): boolean {
   if (field.type === 'hidden') return false
   if (!field.showIf) return true
-  return Object.entries(field.showIf).every(([other, values]) => {
+  const visibility = field.showIf
+  const conditions: [string, unknown][] = typeof visibility.field === 'string'
+    ? [[visibility.field, visibility.values]]
+    : Object.entries(visibility)
+  return conditions.every(([other, values]) => {
+    if (parameterExpression(config, other) !== undefined) return true
     const def = all.find((f) => f.name === other)?.default
-    return values.includes(String(config[other] ?? def ?? ''))
+    return Array.isArray(values) && values.includes(String(config[other] ?? def ?? ''))
   })
 }
 

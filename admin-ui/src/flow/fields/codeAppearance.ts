@@ -29,3 +29,10 @@ export const codeAppearance = [
     { tag: tags.invalid, color: 'var(--destructive)' },
   ])),
 ]
+
+export const expressionAppearance = syntaxHighlighting(HighlightStyle.define([
+  { tag: tags.variableName, color: 'var(--json-key)' },
+  { tag: tags.function(tags.variableName), fontWeight: '600' },
+  { tag: tags.operator, color: 'var(--muted-foreground)' },
+  { tag: tags.meta, color: 'var(--json-literal)', fontWeight: '600' },
+]))

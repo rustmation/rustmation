@@ -6,7 +6,7 @@ use reqwest::{Client, Url, header};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
-const LIMIT: u64 = 2 * 1024 * 1024;
+const LIMIT: u64 = 5 * 1024 * 1024;
 const PROTOCOL_VERSION: &str = "MCP-Protocol-Version";
 
 #[tokio::main]

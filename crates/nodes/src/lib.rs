@@ -5,6 +5,7 @@
 //! `wormation_engine` for the graph model.
 
 mod builtin;
+mod parameters;
 mod util;
 
 use std::borrow::Cow;
@@ -22,6 +23,7 @@ pub mod binary;
 
 pub use builtin::http_auth::{HTTP_CREDENTIALS, apply as apply_http_credential};
 pub use builtin::{HttpOptions, SHELL_KIND};
+pub use parameters::{execute_with_parameters, has_parameter_expressions, parameter_input_port};
 pub use wormation_engine::MAIN_PORT as MAIN;
 
 /// A list of items; every item is a JSON object.
@@ -101,7 +103,7 @@ pub enum NodeResult {
     },
     /// Ask the worker to enqueue saved sub-flows through the run queue.
     CallFlow {
-        flow: uuid::Uuid,
+        target: wormation_triggers::subflow::Target,
         wait: bool,
         inputs: Vec<Value>,
     },
@@ -354,7 +356,11 @@ impl Registry {
 
     /// Descriptors of all usable types, sorted by category and name.
     pub fn descriptors(&self) -> Vec<NodeDescriptor> {
-        let mut all: Vec<_> = self.nodes.values().map(|n| n.descriptor()).collect();
+        let mut all: Vec<_> = self
+            .nodes
+            .values()
+            .map(|n| parameters::describe(n.descriptor()))
+            .collect();
         all.sort_by(|a, b| {
             (!a.trigger, &a.category, &a.display_name).cmp(&(
                 !b.trigger,
@@ -434,7 +440,7 @@ impl NodeCatalog for Registry {
         self.nodes
             .get(node.kind.as_str())
             .map_or(Ok(()), |implementation| {
-                implementation.check_config(&node.config)
+                parameters::validate(implementation.as_ref(), &node.config)
             })
     }
 

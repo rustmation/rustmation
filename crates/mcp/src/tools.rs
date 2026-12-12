@@ -6,7 +6,9 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use wormation_app::{database_catalog, flow_directory, flows, mcp_workflows, run_trace, runs};
+use wormation_app::{
+    database_catalog, environments, flow_directory, flows, mcp_workflows, packages, run_trace, runs,
+};
 use wormation_auth::Scope;
 use wormation_db::{Uuid, credentials, mcp_workflows as workflow_store, runs::RunSummary};
 use wormation_engine::FlowDefinition;
@@ -48,6 +50,13 @@ fn run_info(run: &RunSummary) -> Value {
         "parent_run_id": run.parent_run_id, "parent_flow_id": run.parent_flow_id, "parent_node_id": run.parent_node_id,
         "error": run.error, "created_at": run.created_at, "finished_at": run.finished_at,
         "data_discarded": run.data_policy.outputs_discarded(run.status), "flow_version": run.flow_version,
+        "breakpoint": run.breakpoint_pause_id.map(|id| json!({
+            "id": id, "node_id": run.breakpoint_node, "expires_at": run.breakpoint_expires_at,
+        })),
+        "historical_source": run.history_run_id.map(|id| json!({
+            "run_id": id, "node_id": run.history_node_id,
+            "mode": if run.history_test { "test_node" } else { "reuse_output" },
+        })),
     })
 }
 
@@ -62,6 +71,185 @@ fn actor(parts: &Parts) -> Option<wormation_db::Uuid> {
         .extensions
         .get::<wormation_auth::Principal>()
         .and_then(|principal| principal.user_id)
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct EnvironmentName {
+    name: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct EnvironmentPage {
+    offset: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct EnvironmentVariablesPage {
+    environment: String,
+    offset: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct SetEnvironmentVariable {
+    environment: String,
+    name: String,
+    /// A JSON value encoded as text, for example `"\"hello\""` or `"null"`. Omit when removing.
+    value_json: Option<String>,
+    #[serde(default)]
+    create_only: bool,
+    #[serde(default)]
+    remove: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct LibraryPage {
+    search: Option<String>,
+    /// Omit to browse all packages, or pass an exact namespace/name.
+    package_name: Option<String>,
+    offset: Option<u32>,
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct LibraryDraftPage {
+    search: Option<String>,
+    offset: Option<u32>,
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackageVersion {
+    package: String,
+    version: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackageDelete {
+    package: String,
+    version: String,
+    digest: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackageReview {
+    package: String,
+    /// Omit to review the next major version. Explicit versions use MAJOR.MINOR.PATCH.
+    version: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackageExport {
+    package: String,
+    version: String,
+    /// Byte offset from the previous response, or zero. Concatenate the text chunks.
+    offset: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackageImport {
+    /// Portable package JSON.
+    artifact: String,
+    /// Omit for read-only preview. To install, supply environment and credential bindings.
+    bindings: Option<Value>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackagePublication {
+    package: String,
+    /// Omit if review selected the next version automatically.
+    version: Option<String>,
+    revision: String,
+    bindings: Value,
+    /// When present, test this draft entry instead of publishing.
+    test: Option<PackageTest>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackageTest {
+    entry: String,
+    items: Vec<Value>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackageMemberTestTarget {
+    package: String,
+    flow_id: String,
+    trigger_node: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackageMemberTestRun {
+    target: PackageMemberTestTarget,
+    revision: String,
+    bindings: Value,
+    items: Vec<Value>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackageMemberNodeTest {
+    target: PackageMemberTestTarget,
+    draft: Value,
+    node_id: String,
+    input: PackageMemberNodeInput,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+enum PackageMemberNodeInput {
+    Load {
+        items: Vec<Value>,
+        environment: String,
+    },
+    Reuse {
+        run_id: String,
+    },
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case")]
+enum PackageDraftAction {
+    List {
+        search: Option<String>,
+        offset: Option<u32>,
+    },
+    Read {
+        package: String,
+    },
+    Save {
+        package: String,
+        expected_revision: i64,
+        manifest: Value,
+    },
+    AddMembers {
+        package: String,
+        expected_revision: i64,
+        title: Option<String>,
+        flow_ids: Option<Vec<String>>,
+        folder: Option<Vec<String>>,
+    },
+    RemoveMember {
+        package: String,
+        expected_revision: i64,
+        key: String,
+    },
+    Seed {
+        package: String,
+        version: String,
+    },
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ManagePackageDraft {
+    operation: PackageDraftAction,
+}
+
+fn package_bindings(parts: &Parts, value: Value) -> Result<packages::Bindings, ErrorData> {
+    let bindings: packages::Bindings = serde_json::from_value(value)
+        .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+    if !bindings.credentials.is_empty() {
+        tenant(parts, Scope::CredentialsRead)?;
+    }
+    Ok(bindings)
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -193,6 +381,14 @@ struct MoveFlow {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct MoveFlows {
+    /// IDs of the flows to move together.
+    ids: Vec<String>,
+    /// Omit to move the flows to Unfiled.
+    folder_id: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct UpdateFlowTags {
     id: String,
     expected_draft_version: i64,
@@ -267,10 +463,34 @@ struct Start {
     input: Option<Value>,
     /// Optional graph with nodes and edges. This does not save the graph.
     draft: Option<Value>,
-    /// Defaults to the first trigger in the graph.
+    /// Defaults to the first trigger, or the only reachable trigger when loading input.
     trigger_node: Option<String>,
+    /// Restrict execution to the target node and its ancestors.
+    target_node: Option<String>,
+    /// With a draft and target, load the target's input without running it.
+    stop_before_target: Option<bool>,
+    /// Reuse a completed run's upstream output when testing the target alone.
+    reuse_run_id: Option<String>,
+    /// Use a retained execution in this flow as test input or in place of a node's output.
+    historical_source: Option<HistoricalSource>,
+    /// Explicit draft debugger opt-in; IDs of nodes at which to pause before execution.
+    #[serde(default)]
+    breakpoint_node_ids: Vec<String>,
     /// Wait up to this many seconds for the status, maximum 30.
     wait_seconds: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct HistoricalSource {
+    run_id: String,
+    node_id: String,
+    mode: runs::HistoricalMode,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ContinueRun {
+    run_id: String,
+    pause_id: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -314,6 +534,535 @@ struct NodeData {
 
 #[tool_router]
 impl Mcp {
+    #[tool(
+        description = "List installed packages, one row per package. Search by namespace/name or any installed release title.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_library_packages(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<LibraryPage>,
+    ) -> Tool {
+        let tenant_id = tenant(&parts, Scope::FlowsRead)?;
+        let include_drafts = tenant(&parts, Scope::FlowsWrite).is_ok();
+        let offset = input.offset.unwrap_or_default();
+        let limit = input.limit.unwrap_or(20).clamp(1, 50) as usize;
+        let mut packages = packages::library_packages(
+            &self.pool,
+            tenant_id,
+            input.search.as_deref().unwrap_or_default(),
+            input.package_name.as_deref().unwrap_or_default(),
+            offset,
+            include_drafts,
+        )
+        .await
+        .map_err(app_error)?;
+        let next_offset = (packages.len() > limit).then(|| offset.saturating_add(limit as u32));
+        packages.truncate(limit);
+        output(json!({ "packages": packages, "next_offset": next_offset }))
+    }
+
+    #[tool(
+        description = "List editable package drafts with their titles and whether they have installed releases. Search by namespace/name or draft title.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_library_drafts(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<LibraryDraftPage>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        let offset = input.offset.unwrap_or_default();
+        let limit = input.limit.unwrap_or(20).clamp(1, 50) as usize;
+        let mut drafts = packages::library_drafts(
+            &self.pool,
+            tenant,
+            input.search.as_deref().unwrap_or_default(),
+            offset,
+        )
+        .await
+        .map_err(app_error)?;
+        let next_offset = (drafts.len() > limit).then(|| offset.saturating_add(limit as u32));
+        drafts.truncate(limit);
+        output(json!({ "drafts": drafts, "next_offset": next_offset }))
+    }
+
+    #[tool(
+        description = "List installed package releases and their callable entry contracts. Search by namespace/name or title; results are paged.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_package_releases(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<LibraryPage>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsRead)?;
+        let offset = input.offset.unwrap_or_default();
+        let limit = input.limit.unwrap_or(4).clamp(1, 10) as usize;
+        let mut releases = packages::catalog_filtered(
+            &self.pool,
+            tenant,
+            input.search.as_deref().unwrap_or_default(),
+            input.package_name.as_deref().unwrap_or_default(),
+            offset,
+        )
+        .await
+        .map_err(app_error)?;
+        let next_offset = (releases.len() > limit).then(|| offset.saturating_add(limit as u32));
+        releases.truncate(limit);
+        output(json!({ "releases": releases, "next_offset": next_offset }))
+    }
+
+    #[tool(
+        description = "Read or manage package drafts: list, read, save the manifest, add or copy members, remove a member, or seed from a release. Edit member graphs with patch_flow."
+    )]
+    async fn manage_package_draft(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<ManagePackageDraft>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        let state = match input.operation {
+            PackageDraftAction::List { search, offset } => {
+                let offset = offset.unwrap_or_default();
+                let mut names = packages::draft_names(
+                    &self.pool,
+                    tenant,
+                    search.as_deref().unwrap_or_default(),
+                    offset,
+                )
+                .await
+                .map_err(app_error)?;
+                let next_offset = (names.len() > 50).then(|| offset.saturating_add(50));
+                names.truncate(50);
+                return output(json!({ "packages": names, "next_offset": next_offset }));
+            }
+            PackageDraftAction::Read { package } => {
+                packages::get_draft(&self.pool, tenant, &package).await
+            }
+            PackageDraftAction::Save {
+                package,
+                expected_revision,
+                manifest,
+            } => {
+                if manifest.to_string().len() > 128 * 1024 {
+                    return Err(ErrorData::invalid_params(
+                        "package manifest exceeds 128 KiB",
+                        None,
+                    ));
+                }
+                let draft = serde_json::from_value(manifest)
+                    .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
+                packages::save_draft(&self.pool, tenant, &package, expected_revision, draft).await
+            }
+            PackageDraftAction::AddMembers {
+                package,
+                expected_revision,
+                title,
+                flow_ids,
+                folder,
+            } => {
+                let ids = flow_ids
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|value| id(value))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let registry = self.tenant_nodes(tenant).await?;
+                packages::add_members(
+                    &self.pool,
+                    &registry,
+                    tenant,
+                    packages::AddMembers {
+                        package: &package,
+                        expected: expected_revision,
+                        title: title.as_deref().unwrap_or_default(),
+                        copy: &ids,
+                        folder: folder.as_deref().unwrap_or_default(),
+                        actor: actor(&parts),
+                    },
+                )
+                .await
+            }
+            PackageDraftAction::RemoveMember {
+                package,
+                expected_revision,
+                key,
+            } => {
+                packages::remove_member(&self.pool, tenant, &package, expected_revision, id(&key)?)
+                    .await
+            }
+            PackageDraftAction::Seed { package, version } => {
+                let registry = self.tenant_nodes(tenant).await?;
+                packages::seed(
+                    &self.pool,
+                    &registry,
+                    tenant,
+                    &package,
+                    &version,
+                    actor(&parts),
+                )
+                .await
+            }
+        }
+        .map_err(app_error)?;
+        output(json!(state))
+    }
+
+    #[tool(
+        description = "Review package entries and requirements for the next release before publishing or testing. Pass the returned revision token to publish_package.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn review_package(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PackageReview>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        let registry = self.tenant_nodes(tenant).await?;
+        let value = packages::review(
+            &self.pool,
+            &registry,
+            tenant,
+            &input.package,
+            input.version.as_deref().unwrap_or_default(),
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!(value))
+    }
+
+    #[tool(
+        description = "Publish an immutable package release, or run one draft entry test by supplying test.entry and test.items. Supply a reviewed revision and bindings."
+    )]
+    async fn publish_package(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PackagePublication>,
+    ) -> Tool {
+        tenant(&parts, Scope::FlowsWrite)?;
+        let permission = if input.test.is_some() {
+            Scope::RunsExecute
+        } else {
+            wormation_auth::publish_scope()
+        };
+        let tenant = tenant(&parts, permission)?;
+        let bindings = package_bindings(&parts, input.bindings)?;
+        let registry = self.tenant_nodes(tenant).await?;
+        let request = packages::Publish {
+            package: &input.package,
+            version: input.version.as_deref().unwrap_or_default(),
+            revision: &input.revision,
+            bindings,
+            actor: actor(&parts),
+        };
+        if let Some(test) = input.test {
+            let (run_id, flow_id) = packages::test_draft(
+                &self.pool,
+                &registry,
+                tenant,
+                request,
+                &test.entry,
+                test.items,
+            )
+            .await
+            .map_err(app_error)?;
+            output(json!({ "run_id": run_id, "flow_id": flow_id }))
+        } else {
+            let value = packages::publish(&self.pool, &registry, tenant, request)
+                .await
+                .map_err(app_error)?;
+            output(json!(value))
+        }
+    }
+
+    #[tool(
+        description = "Review a saved package member and Sub-flow trigger for direct testing, including bindings and the input contract. No public entry is needed.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn review_package_member_test(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PackageMemberTestTarget>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        let registry = self.tenant_nodes(tenant).await?;
+        let value = packages::review_member_test(
+            &self.pool,
+            &registry,
+            tenant,
+            &input.package,
+            packages::MemberTest {
+                flow_id: id(&input.flow_id)?,
+                trigger_node: &input.trigger_node,
+            },
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!(value))
+    }
+
+    #[tool(
+        description = "Test a saved package member using a reviewed revision, bindings, and input items. Creates a temporary run snapshot, not an installed release."
+    )]
+    async fn test_package_member(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PackageMemberTestRun>,
+    ) -> Tool {
+        tenant(&parts, Scope::FlowsWrite)?;
+        let tenant = tenant(&parts, Scope::RunsExecute)?;
+        let bindings = package_bindings(&parts, input.bindings)?;
+        let registry = self.tenant_nodes(tenant).await?;
+        let (run_id, flow_id) = packages::test_member(
+            &self.pool,
+            &registry,
+            tenant,
+            packages::Publish {
+                package: &input.target.package,
+                version: "",
+                revision: &input.revision,
+                bindings,
+                actor: actor(&parts),
+            },
+            packages::MemberTest {
+                flow_id: id(&input.target.flow_id)?,
+                trigger_node: &input.target.trigger_node,
+            },
+            input.items,
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({ "run_id": run_id, "flow_id": flow_id }))
+    }
+
+    #[tool(
+        description = "Load upstream input for a node in an editable package member, or test only that node by reusing a compatible run. Takes the current draft with nodes and edges. Uses configured credentials and an isolated snapshot."
+    )]
+    async fn test_package_member_node(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PackageMemberNodeTest>,
+    ) -> Tool {
+        tenant(&parts, Scope::FlowsWrite)?;
+        tenant(&parts, Scope::CredentialsRead)?;
+        let tenant_id = tenant(&parts, Scope::RunsExecute)?;
+        let execution_input = match input.input {
+            PackageMemberNodeInput::Load {
+                items,
+                ref environment,
+            } => packages::NodeInput::Load { items, environment },
+            PackageMemberNodeInput::Reuse { ref run_id } => {
+                tenant(&parts, Scope::RunsRead)?;
+                packages::NodeInput::Reuse(id(run_id)?)
+            }
+        };
+        let definition = graph(input.draft)?;
+        let registry = self.tenant_nodes(tenant_id).await?;
+        let run_id = packages::test_member_node(
+            &self.pool,
+            &registry,
+            tenant_id,
+            packages::NodeTest {
+                package: &input.target.package,
+                member: packages::MemberTest {
+                    flow_id: id(&input.target.flow_id)?,
+                    trigger_node: &input.target.trigger_node,
+                },
+                definition,
+                target_node: &input.node_id,
+                input: execution_input,
+                actor: actor(&parts),
+                trace_detail: false,
+            },
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({ "run_id": run_id }))
+    }
+
+    #[tool(
+        description = "Export an exact package release as portable JSON. Read successive chunks until next_offset is absent.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn export_package(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PackageExport>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        let artifact = packages::export(&self.pool, tenant, &input.package, &input.version)
+            .await
+            .map_err(app_error)?;
+        let offset = input.offset.unwrap_or_default();
+        if !artifact.is_char_boundary(offset) {
+            return Err(ErrorData::invalid_params("invalid artifact offset", None));
+        }
+        let end = artifact.floor_char_boundary(offset.saturating_add(8 * 1024).min(artifact.len()));
+        output(
+            json!({ "chunk": &artifact[offset..end], "next_offset": (end < artifact.len()).then_some(end) }),
+        )
+    }
+
+    #[tool(
+        description = "Preview or install a package file. Omit bindings for preview; installation is atomic and never starts a run."
+    )]
+    async fn import_package(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PackageImport>,
+    ) -> Tool {
+        let tenant_id = tenant(&parts, Scope::FlowsWrite)?;
+        let registry = self.tenant_nodes(tenant_id).await?;
+        if let Some(value) = input.bindings {
+            tenant(&parts, wormation_auth::publish_scope())?;
+            let bindings = package_bindings(&parts, value)?;
+            let release = packages::install(
+                &self.pool,
+                &registry,
+                tenant_id,
+                &input.artifact,
+                bindings,
+                actor(&parts),
+            )
+            .await
+            .map_err(app_error)?;
+            output(json!(release))
+        } else {
+            let value = packages::preview(&self.pool, &registry, tenant_id, &input.artifact)
+                .await
+                .map_err(app_error)?;
+            output(json!(value))
+        }
+    }
+
+    #[tool(
+        description = "Deprecate a package release. Existing callers can still use the pinned release."
+    )]
+    async fn deprecate_package(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PackageVersion>,
+    ) -> Tool {
+        tenant(&parts, Scope::FlowsWrite)?;
+        let tenant = tenant(&parts, wormation_auth::publish_scope())?;
+        packages::deprecate(
+            &self.pool,
+            tenant,
+            &input.package,
+            &input.version,
+            actor(&parts),
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({ "deprecated": true }))
+    }
+
+    #[tool(
+        description = "Delete an exact deprecated package release from the tenant. Fails if a saved flow, run or other package still references it.",
+        annotations(destructive_hint = true, open_world_hint = false)
+    )]
+    async fn delete_package_release(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PackageDelete>,
+    ) -> Tool {
+        tenant(&parts, Scope::FlowsWrite)?;
+        let tenant = tenant(&parts, wormation_auth::publish_scope())?;
+        packages::delete_release(
+            &self.pool,
+            tenant,
+            &input.package,
+            &input.version,
+            &input.digest,
+            actor(&parts),
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({ "deleted": true }))
+    }
+
+    #[tool(
+        description = "List available workflow environment names in the authenticated tenant. Requires flow write scope."
+    )]
+    async fn list_environments(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<EnvironmentPage>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        let names = environments::list(&self.pool, tenant)
+            .await
+            .map_err(app_error)?;
+        let offset = input.offset.unwrap_or_default().min(names.len());
+        let end = (offset + 100).min(names.len());
+        output(json!({
+            "names": &names[offset..end],
+            "next_offset": (end < names.len()).then_some(end),
+        }))
+    }
+
+    #[tool(
+        description = "Create a workflow environment in the authenticated tenant. Requires admin scope."
+    )]
+    async fn create_environment(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<EnvironmentName>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::Admin)?;
+        environments::create(&self.pool, tenant, actor(&parts), &input.name)
+            .await
+            .map_err(app_error)?;
+        output(json!({ "name": input.name }))
+    }
+
+    #[tool(
+        description = "List non-secret variables for one workflow environment. Requires flow write scope."
+    )]
+    async fn list_environment_variables(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<EnvironmentVariablesPage>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        let variables = environments::list_variables(&self.pool, tenant, Some(&input.environment))
+            .await
+            .map_err(app_error)?;
+        let offset = input.offset.unwrap_or_default().min(variables.len());
+        let end = (offset + 10).min(variables.len());
+        output(json!({
+            "variables": &variables[offset..end],
+            "next_offset": (end < variables.len()).then_some(end),
+        }))
+    }
+
+    #[tool(
+        description = "Set or remove a non-secret variable in the authenticated tenant. Set create_only to reject an existing key. Requires admin scope.",
+        annotations(destructive_hint = true, open_world_hint = false)
+    )]
+    async fn set_environment_variable(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<SetEnvironmentVariable>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::Admin)?;
+        let mode = environments::VariableChange::from_flags(input.remove, input.create_only)
+            .map_err(app_error)?;
+        let value = mode
+            .parse_value(input.value_json.as_deref().unwrap_or_default())
+            .map_err(app_error)?;
+        environments::change(
+            &self.pool,
+            tenant,
+            actor(&parts),
+            wormation_db::environments::Variable::new(input.environment, input.name, value),
+            mode,
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({ "ok": true }))
+    }
+
     #[tool(
         description = "List versioned workflow MCP endpoints in the authenticated tenant. Requires admin scope."
     )]
@@ -593,6 +1342,36 @@ impl Mcp {
     }
 
     #[tool(
+        description = "Move several flows to a folder or to Unfiled in one operation without changing their versions.",
+        annotations(
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn move_flows(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<MoveFlows>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        let ids = input
+            .ids
+            .iter()
+            .map(|value| id(value))
+            .collect::<Result<_, _>>()?;
+        flow_directory::move_flows(
+            &self.pool,
+            tenant,
+            ids,
+            input.folder_id.as_deref().map(id).transpose()?,
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({"ids": input.ids, "folder_id": input.folder_id}))
+    }
+
+    #[tool(
         description = "Replace a flow's tags in the expected draft without editing its graph.",
         annotations(destructive_hint = false, open_world_hint = false)
     )]
@@ -648,7 +1427,15 @@ impl Mcp {
         Parameters(page): Parameters<FlowPage>,
     ) -> Tool {
         let tenant = tenant(&parts, Scope::FlowsRead)?;
-        let mut flow = flows::get(&self.pool, tenant, id(&page.id)?)
+        let flow_id = id(&page.id)?;
+        if wormation_db::packages::membership(&self.pool, tenant, flow_id)
+            .await
+            .map_err(|error| app_error(error.into()))?
+            .is_some()
+        {
+            crate::tenant(&parts, Scope::FlowsWrite)?;
+        }
+        let mut flow = flows::get(&self.pool, tenant, flow_id)
             .await
             .map_err(app_error)?;
         if !parts
@@ -851,6 +1638,24 @@ impl Mcp {
         if input.wait_seconds.unwrap_or_default() > 0 {
             crate::tenant(&parts, Scope::RunsRead)?;
         }
+        if input.reuse_run_id.is_some() || input.historical_source.is_some() {
+            crate::tenant(&parts, Scope::RunsRead)?;
+        }
+        let historical = if let Some(source) = &input.historical_source {
+            if input.input.is_some() {
+                return Err(ErrorData::invalid_params(
+                    "recorded data supplies the run input",
+                    None,
+                ));
+            }
+            Some(runs::HistoricalSource {
+                run: id(&source.run_id)?,
+                node: &source.node_id,
+                mode: source.mode,
+            })
+        } else {
+            None
+        };
         let draft = input.draft.map(graph).transpose()?;
         let empty = json!({});
         let registry = self.tenant_nodes(tenant).await?;
@@ -863,8 +1668,11 @@ impl Mcp {
                 draft: draft.as_ref(),
                 trace_detail: self.editor_trace_detail,
                 trigger_node: input.trigger_node.as_deref(),
-                target_node: None,
-                reuse_run: None,
+                target_node: input.target_node.as_deref(),
+                stop_before_target: input.stop_before_target.unwrap_or_default(),
+                reuse_run: input.reuse_run_id.as_deref().map(id).transpose()?,
+                historical,
+                breakpoint_nodes: &input.breakpoint_node_ids,
                 settings: None,
                 input: input.input.as_ref().unwrap_or(&empty),
             },
@@ -901,6 +1709,27 @@ impl Mcp {
             .await
             .map_err(app_error)?;
         output(json!({"status": status.as_str()}))
+    }
+
+    #[tool(
+        description = "Continue an execution from a specific debugger pause. This can execute nodes that make external changes.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = true
+        )
+    )]
+    async fn continue_run(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<ContinueRun>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::RunsExecute)?;
+        runs::continue_breakpoint(&self.pool, tenant, id(&input.run_id)?, id(&input.pause_id)?)
+            .await
+            .map_err(app_error)?;
+        output(json!({"status": "queued"}))
     }
 
     #[tool(

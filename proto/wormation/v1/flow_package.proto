@@ -1,0 +1,267 @@
+syntax = "proto3";
+
+package wormation.v1;
+
+import "wormation/v1/flow.proto";
+
+service FlowPackageService {
+  rpc ListLibraryPackages(ListLibraryPackagesRequest) returns (ListLibraryPackagesResponse);
+  rpc ListLibraryDrafts(ListLibraryDraftsRequest) returns (ListLibraryDraftsResponse);
+  rpc ListPackageReleases(ListPackageReleasesRequest) returns (ListPackageReleasesResponse);
+  rpc ListPackageDrafts(ListPackageDraftsRequest) returns (ListPackageDraftsResponse);
+  rpc GetPackageDraft(GetPackageDraftRequest) returns (GetPackageDraftResponse);
+  rpc SavePackageDraft(SavePackageDraftRequest) returns (SavePackageDraftResponse);
+  rpc AddPackageMembers(AddPackageMembersRequest) returns (AddPackageMembersResponse);
+  rpc RemovePackageMember(RemovePackageMemberRequest) returns (RemovePackageMemberResponse);
+  rpc ReviewPackage(ReviewPackageRequest) returns (ReviewPackageResponse);
+  rpc PublishPackage(PublishPackageRequest) returns (PublishPackageResponse);
+  rpc TestPackageDraft(TestPackageDraftRequest) returns (TestPackageDraftResponse);
+  rpc ReviewPackageMemberTest(ReviewPackageMemberTestRequest) returns (ReviewPackageMemberTestResponse);
+  rpc TestPackageMember(TestPackageMemberRequest) returns (TestPackageMemberResponse);
+  rpc TestPackageMemberNode(TestPackageMemberNodeRequest) returns (TestPackageMemberNodeResponse);
+  rpc SeedPackageDraft(SeedPackageDraftRequest) returns (SeedPackageDraftResponse);
+  rpc ExportPackage(ExportPackageRequest) returns (ExportPackageResponse);
+  rpc PreviewPackageImport(PreviewPackageImportRequest) returns (PreviewPackageImportResponse);
+  rpc InstallPackage(InstallPackageRequest) returns (InstallPackageResponse);
+  rpc DeprecatePackage(DeprecatePackageRequest) returns (DeprecatePackageResponse);
+  rpc DeletePackageRelease(DeletePackageReleaseRequest) returns (DeletePackageReleaseResponse);
+}
+
+message PackageReleaseKey {
+  string package_name = 1;
+  string version = 2;
+  string digest = 3;
+}
+
+message PackageEntryContract {
+  string key = 1;
+  string title = 2;
+  string description = 3;
+  string input_schema_json = 4;
+  string output_schema_json = 5;
+}
+
+message PackageReleaseSummary {
+  PackageReleaseKey release = 1;
+  string title = 2;
+  string description = 3;
+  repeated PackageEntryContract entries = 4;
+  uint32 member_count = 5;
+  repeated PackageReleaseKey dependencies = 6;
+  bool deprecated = 7;
+}
+
+message ListPackageReleasesRequest {
+  string search = 1;
+  uint32 offset = 2;
+  // When set, limit results to this exact package name.
+  string package_name = 3;
+}
+message ListPackageReleasesResponse {
+  repeated PackageReleaseSummary releases = 1;
+  optional uint32 next_offset = 2;
+}
+message ListPackageDraftsRequest {
+  string search = 1;
+  uint32 offset = 2;
+}
+message ListPackageDraftsResponse {
+  repeated string package_names = 1;
+  optional uint32 next_offset = 2;
+}
+
+message LibraryPackageSummary {
+  string package_name = 1;
+  string version = 2;
+  string title = 3;
+  string description = 4;
+  uint32 member_count = 5;
+  uint32 entry_count = 6;
+  bool all_releases_deprecated = 7;
+  // Only present for callers allowed to read package drafts.
+  optional bool has_draft = 8;
+}
+message ListLibraryPackagesRequest {
+  string search = 1;
+  uint32 offset = 2;
+  string package_name = 3;
+}
+message ListLibraryPackagesResponse {
+  repeated LibraryPackageSummary packages = 1;
+  optional uint32 next_offset = 2;
+}
+
+message LibraryDraftSummary {
+  string package_name = 1;
+  string title = 2;
+  string description = 3;
+  bool has_installed_release = 4;
+}
+message ListLibraryDraftsRequest {
+  string search = 1;
+  uint32 offset = 2;
+}
+message ListLibraryDraftsResponse {
+  repeated LibraryDraftSummary drafts = 1;
+  optional uint32 next_offset = 2;
+}
+
+message PackageMember {
+  string id = 1;
+  string key = 2;
+  string name = 3;
+  int64 draft_version = 4;
+}
+message PackageFolderPath { repeated string segments = 1; }
+message PackageDraftEntry {
+  string title = 1;
+  string description = 2;
+  string member_key = 3;
+  string trigger_node = 4;
+  string result_node = 5;
+  string result_port = 6;
+  string output_schema_json = 7;
+}
+message PackageDraftManifest {
+  string title = 1;
+  string description = 2;
+  repeated PackageFolderPath folders = 3;
+  map<string, PackageFolderPath> placement = 4;
+  map<string, PackageDraftEntry> entries = 5;
+  repeated string variables = 6;
+}
+message PackageDraft {
+  string package_name = 1;
+  int64 revision = 2;
+  PackageDraftManifest manifest = 3;
+  repeated PackageMember members = 4;
+}
+message GetPackageDraftRequest { string package_name = 1; }
+message GetPackageDraftResponse { PackageDraft draft = 1; }
+message SavePackageDraftRequest {
+  string package_name = 1;
+  int64 expected_revision = 2;
+  PackageDraftManifest manifest = 3;
+}
+message SavePackageDraftResponse { PackageDraft draft = 1; }
+message AddPackageMembersRequest {
+  string package_name = 1;
+  int64 expected_revision = 2;
+  string member_title = 3;
+  repeated string copy_flow_ids = 4;
+  // Omit to create or copy members at the package root.
+  PackageFolderPath folder = 5;
+}
+message AddPackageMembersResponse { PackageDraft draft = 1; }
+message RemovePackageMemberRequest {
+  string package_name = 1;
+  int64 expected_revision = 2;
+  string member_key = 3;
+}
+message RemovePackageMemberResponse { PackageDraft draft = 1; }
+
+message PackageCredentialAlias {
+  string alias = 1;
+  string credential_type = 2;
+}
+message PackageCredentialBinding {
+  PackageCredentialAlias alias = 1;
+  string credential_id = 2;
+}
+message PackageBindings {
+  string environment = 1;
+  repeated PackageCredentialBinding credentials = 2;
+}
+message PackagePreview {
+  PackageReleaseSummary summary = 1;
+  repeated PackageCredentialAlias credentials = 2;
+  repeated string variables = 3;
+  repeated string problems = 4;
+}
+message ReviewPackageRequest {
+  string package_name = 1;
+  // Omit to review the next major version. An explicit version uses MAJOR.MINOR.PATCH.
+  string version = 2;
+}
+message ReviewPackageResponse {
+  string revision = 1;
+  PackagePreview preview = 2;
+  repeated string entry_changes = 3;
+}
+message PublishPackageRequest {
+  string package_name = 1;
+  // Omit if review selected the next version automatically.
+  string version = 2;
+  string revision = 3;
+  PackageBindings bindings = 4;
+}
+message PublishPackageResponse { PackageReleaseSummary summary = 1; }
+message TestPackageDraftRequest {
+  PublishPackageRequest reviewed_draft = 1;
+  string entry_key = 2;
+  string items_json = 3;
+}
+message TestPackageDraftResponse {
+  string run_id = 1;
+  string flow_id = 2;
+}
+message PackageMemberTestTarget {
+  string package_name = 1;
+  string flow_id = 2;
+  string trigger_node = 3;
+}
+message ReviewPackageMemberTestRequest { PackageMemberTestTarget target = 1; }
+message ReviewPackageMemberTestResponse {
+  string revision = 1;
+  PackagePreview preview = 2;
+}
+message TestPackageMemberRequest {
+  PackageMemberTestTarget target = 1;
+  string revision = 2;
+  PackageBindings bindings = 3;
+  string items_json = 4;
+}
+message TestPackageMemberResponse {
+  string run_id = 1;
+  string flow_id = 2;
+}
+message PackageMemberNodeInput {
+  string items_json = 1;
+  string environment = 2;
+}
+message TestPackageMemberNodeRequest {
+  PackageMemberTestTarget target = 1;
+  Flow draft = 2;
+  string node_id = 3;
+  oneof input {
+    PackageMemberNodeInput load = 4;
+    string reuse_run_id = 5;
+  }
+}
+message TestPackageMemberNodeResponse { string run_id = 1; }
+message SeedPackageDraftRequest {
+  string package_name = 1;
+  string version = 2;
+}
+message SeedPackageDraftResponse { PackageDraft draft = 1; }
+message ExportPackageRequest {
+  string package_name = 1;
+  string version = 2;
+}
+message ExportPackageResponse { bytes artifact = 1; }
+message PreviewPackageImportRequest { bytes artifact = 1; }
+message PreviewPackageImportResponse { PackagePreview preview = 1; }
+message InstallPackageRequest {
+  bytes artifact = 1;
+  PackageBindings bindings = 2;
+}
+message InstallPackageResponse { PackageReleaseSummary summary = 1; }
+message DeprecatePackageRequest {
+  string package_name = 1;
+  string version = 2;
+}
+message DeprecatePackageResponse {}
+message DeletePackageReleaseRequest {
+  PackageReleaseKey release = 1;
+}
+message DeletePackageReleaseResponse {}

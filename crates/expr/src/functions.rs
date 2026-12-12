@@ -18,6 +18,18 @@ pub struct Function {
     pub group: &'static str,
 }
 
+impl Function {
+    pub fn method_signature(&self) -> Option<String> {
+        let (_, arguments) = self.signature.split_once('(')?;
+        let arguments = arguments.strip_suffix(')')?;
+        if !arguments.is_empty() {
+            let rest = arguments.split_once(", ").map_or("", |(_, rest)| rest);
+            return Some(format!("{}({rest})", self.name));
+        }
+        None
+    }
+}
+
 macro_rules! catalog {
     ($($group:literal => { $($name:ident($min:literal $(, $max:literal)?) => $signature:literal, $description:literal;)* })*) => {
         pub const FUNCTIONS: &[Function] = &[
@@ -75,6 +87,9 @@ catalog! {
         sort(1, 2) => "sort(array, path?)", "Sort values or sort objects by a dot path.";
         flatten(1) => "flatten(array)", "Flatten one level.";
         includes(2) => "includes(array, value)", "Check whether an array includes a value.";
+        mapBy(2) => "mapBy(array, expression)", "Transform each element using $value and $index.";
+        filterBy(2) => "filterBy(array, predicate)", "Keep elements where the predicate returns true.";
+        findBy(2) => "findBy(array, predicate)", "Return the first element matching the predicate, or null.";
     }
     "Objects" => {
         keys(1) => "keys(object)", "List object keys.";

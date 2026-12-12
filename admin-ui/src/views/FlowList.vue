@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
-import { ChevronRight, Copy, Download, FolderClosed, FolderInput, FolderPlus, GripVertical, ListTree, Pencil, Plus, Tags, Trash2, Upload, X } from '@lucide/vue'
+import { Copy, Download, FolderInput, FolderPlus, ListTree, Pencil, Plus, Search, Tags, Trash2, Upload, X } from '@lucide/vue'
+import { useStorage } from '@vueuse/core'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -16,14 +17,18 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirm } from '@/composables/useConfirm'
+import FlowDirectoryFolderRow from '@/flow/FlowDirectoryFolderRow.vue'
+import FlowDragHandle from '@/flow/FlowDragHandle.vue'
+import FlowFolderDialog from '@/flow/FlowFolderDialog.vue'
 import FlowRowMenu, { type RowAction } from '@/flow/FlowRowMenu.vue'
 import FlowSubflowRows from '@/flow/FlowSubflowRows.vue'
 import FolderPicker from '@/flow/FolderPicker.vue'
 import SavedFlowViews from '@/flow/SavedFlowViews.vue'
 import TagPicker from '@/flow/TagPicker.vue'
-import { folderPath, groupBy, type SubflowPage } from '@/flow/directory'
+import { directoryIndent, folderPath, groupBy, type SubflowPage } from '@/flow/directory'
 import { flowListQuery, hasFlowListQuery } from '@/flow/listViewState'
 import { formatTime } from '@/flow/runview'
+import { useDirectoryDrag, type DirectoryItem } from '@/flow/useDirectoryDrag'
 import { FlowActivityFilter, FlowListStateSchema, FlowSchema, FlowVersionView, SubflowRole, type Flow, type FlowFolder, type FlowListState, type SavedFlowListView } from '@/gen/wormation/v1/flow_pb'
 import { useAuthStore } from '@/stores/auth'
 
@@ -32,13 +37,10 @@ type ListRow =
   | FolderRow
   | { kind: 'flow'; id: string; flow: Flow; depth: number }
 
-type DraggedItem =
-  | { kind: 'folder'; folder: FlowFolder }
-  | { kind: 'flow'; flow: Flow }
-
 type ListDialog =
   | { kind: 'folder'; folder?: FlowFolder }
   | { kind: 'move'; flow: Flow }
+  | { kind: 'bulk-move'; ids: string[] }
   | { kind: 'tags'; flow: Flow }
   | { kind: 'filter-tags' }
 
@@ -56,7 +58,22 @@ const loading = ref(true)
 const listError = ref('')
 const catalogueError = ref('')
 const refreshNumber = ref(0)
-const collapsedFolders = reactive(new Set<string>())
+const expandedFolders = useStorage(
+  () => `wormation.flowList.expandedFolders:${auth.user?.tenantId}:${auth.user?.id}`,
+  new Set<string>(),
+  undefined,
+  {
+    writeDefaults: false,
+    serializer: {
+      read(raw) {
+        const ids: unknown = JSON.parse(raw)
+        return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [])
+      },
+      write: (ids) => JSON.stringify([...ids]),
+    },
+  },
+)
+const collapsedWhileFiltering = reactive(new Set<string>())
 const expandedFlows = reactive(new Set<string>())
 const pages = ref(new Map<string, SubflowPage>())
 let branchRequest = new AbortController()
@@ -64,11 +81,11 @@ const dialog = ref<ListDialog>()
 const dialogBusy = ref(false)
 const dialogError = ref('')
 const selectedFolder = ref('')
+const bulkDestination = ref<string>()
+const selectedIds = reactive(new Set<string>())
 const folderName = ref('')
 const selectedTags = ref<string[]>([])
 const selectUntagged = ref(false)
-const draggedItem = ref<DraggedItem>()
-const hoveredFolder = ref<string>()
 const movingItem = ref(false)
 const prefsReady = ref(false)
 const savedViews = ref<SavedFlowListView[]>([])
@@ -77,8 +94,6 @@ const prefsRequest = new AbortController()
 let changedOnMount = false
 let pendingState: FlowListState | undefined
 let remembering = false
-let expandFolderTimer: ReturnType<typeof setTimeout> | undefined
-const directoryDragType = 'application/x-wormation-directory-item'
 const unfiledGroup = 'unfiled'
 
 const viewOptions = [{ value: 'folders', label: 'Folders' }, { value: 'flat', label: 'Flat list' }]
@@ -213,12 +228,12 @@ function storeSavedView(saved: SavedFlowListView) {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-const folderFilters = computed(() => [
-  { value: 'all', label: 'All folders' },
+const folderOptions = computed(() => [
   { value: 'unfiled', label: 'Unfiled' },
   ...folders.value.map((folder) => ({ value: folder.id, label: folderPath(folder.path) }))
     .sort((a, b) => a.label.localeCompare(b.label)),
 ])
+const folderFilters = computed(() => [{ value: 'all', label: 'All folders' }, ...folderOptions.value])
 const chips = computed<{ label: string; clear: LocationQueryRaw }[]>(() => {
   const result = tags.value.map((tag) => ({ label: tag, clear: { tag: tags.value.filter((item) => item !== tag) } }))
   const choices: { label?: string; clear: LocationQueryRaw }[] = [
@@ -235,6 +250,22 @@ const chips = computed<{ label: string; clear: LocationQueryRaw }[]>(() => {
 const filtering = computed(() => chips.value.some(({ clear }) => Object.keys(clear)[0] !== 'mode'))
 const foldersById = computed(() => new Map(folders.value.map((folder) => [folder.id, folder])))
 
+function isFolderExpanded(id: string) {
+  // Reveal matching flows without changing the remembered folder state.
+  return filtering.value ? !collapsedWhileFiltering.has(id) : expandedFolders.value.has(id)
+}
+
+function setFolderExpanded(id: string, expanded: boolean) {
+  if (expanded) collapsedWhileFiltering.delete(id)
+  else if (filtering.value) collapsedWhileFiltering.add(id)
+
+  if (expanded === expandedFolders.value.has(id)) return
+  const next = new Set(expandedFolders.value)
+  if (expanded) next.add(id)
+  else next.delete(id)
+  expandedFolders.value = next
+}
+
 function isWithinFolder(id: string, ancestor: string) {
   let folder = foldersById.value.get(id)
   while (folder) {
@@ -244,24 +275,41 @@ function isWithinFolder(id: string, ancestor: string) {
   return false
 }
 
+const { draggedItem, hoveredFolder, startDrag, endDrag, hoverFolder, leaveFolder, dropOnFolder } = useDirectoryDrag({
+  enabled: () => auth.editor && view.value === 'folders' && !movingItem.value && !loading.value,
+  canDrop,
+  isExpanded: isFolderExpanded,
+  expand: (id) => setFolderExpanded(id, true),
+  move: moveDroppedItem,
+})
+
 const dialogFolders = computed(() => {
   if (dialog.value?.kind !== 'folder' || !dialog.value.folder) return folders.value
   const excluded = dialog.value.folder.id
   return folders.value.filter((folder) => !isWithinFolder(folder.id, excluded))
 })
+const folderContents = computed(() => {
+  const visible = new Set<string>()
+  if (filtering.value) {
+    function includeFolder(id: string) {
+      while (id && !visible.has(id)) {
+        visible.add(id)
+        id = foldersById.value.get(id)?.parentId ?? ''
+      }
+    }
+    includeFolder(folderId.value)
+    for (const flow of flows.value) includeFolder(flow.folderId)
+  }
+  return {
+    folders: groupBy(folders.value.filter((folder) => !filtering.value || visible.has(folder.id)), (folder) => folder.parentId),
+    flows: groupBy(flows.value, (flow) => foldersById.value.has(flow.folderId) ? flow.folderId : ''),
+  }
+})
+
 const rows = computed<ListRow[]>(() => {
   if (view.value === 'flat') return flows.value.map((flow) => ({ kind: 'flow', id: flow.id, flow, depth: 0 }))
 
-  const visible = new Set<string>()
-  for (const flow of flows.value) {
-    let id = flow.folderId
-    while (id && !visible.has(id)) {
-      visible.add(id)
-      id = foldersById.value.get(id)?.parentId ?? ''
-    }
-  }
-  const folderChildren = groupBy(folders.value.filter((folder) => !filtering.value || visible.has(folder.id)), (folder) => folder.parentId)
-  const flowChildren = groupBy(flows.value, (flow) => foldersById.value.has(flow.folderId) ? flow.folderId : '')
+  const { folders: folderChildren, flows: flowChildren } = folderContents.value
   const entries: ListRow[] = []
   function appendFlows(id: string, depth: number) {
     for (const flow of flowChildren.get(id) ?? []) entries.push({ kind: 'flow', id: flow.id, flow, depth })
@@ -269,7 +317,7 @@ const rows = computed<ListRow[]>(() => {
   function appendFolders(parent: string, depth: number) {
     for (const folder of folderChildren.get(parent) ?? []) {
       entries.push({ kind: 'folder', id: folder.id, folder, depth })
-      if (collapsedFolders.has(folder.id)) continue
+      if (!isFolderExpanded(folder.id)) continue
       appendFolders(folder.id, depth + 1)
       appendFlows(folder.id, depth + 1)
     }
@@ -277,10 +325,42 @@ const rows = computed<ListRow[]>(() => {
   appendFolders('', 0)
   if (!filtering.value || flowChildren.has('') || draggedItem.value) {
     entries.push({ kind: 'folder', id: unfiledGroup, depth: 0 })
-    if (!collapsedFolders.has(unfiledGroup)) appendFlows('', 1)
+    if (isFolderExpanded(unfiledGroup)) appendFlows('', 1)
   }
   return entries
 })
+
+const visibleIds = computed(() => new Set(rows.value.flatMap((row) => row.kind === 'flow' ? [row.id] : [])))
+const allVisibleSelected = computed(() => visibleIds.value.size > 0 && selectedIds.size === visibleIds.value.size)
+const selectionLocked = computed(() => loading.value || !!listError.value || movingItem.value || dialogBusy.value || !!auth.switchingTenant)
+const columnCount = computed(() => auth.editor ? 6 : 5)
+const canMoveSelection = computed(() => {
+  const current = dialog.value
+  return current?.kind === 'bulk-move' && auth.editor && !selectionLocked.value
+    && current.ids.every((id) => selectedIds.has(id))
+    && folderOptions.value.some(({ value }) => value === bulkDestination.value)
+})
+
+watch(visibleIds, (ids) => {
+  for (const id of selectedIds) {
+    if (!ids.has(id)) selectedIds.delete(id)
+  }
+})
+watch([() => auth.user?.id, () => auth.user?.tenantId, () => auth.editor], () => selectedIds.clear())
+
+function toggleVisibleSelection() {
+  if (allVisibleSelected.value) {
+    selectedIds.clear()
+    return
+  }
+  for (const id of visibleIds.value) selectedIds.add(id)
+}
+
+function openBulkMove() {
+  if (selectionLocked.value || !selectedIds.size) return
+  bulkDestination.value = undefined
+  openDialog({ kind: 'bulk-move', ids: [...selectedIds] })
+}
 
 function invalidateBranches() {
   branchRequest.abort()
@@ -292,8 +372,12 @@ watch(versionValue, () => {
   expandedFlows.clear()
   invalidateBranches()
 })
-watch(() => JSON.stringify(filters.value), () => collapsedFolders.clear())
-watch([() => JSON.stringify(filters.value), refreshNumber, prefsReady], async (_, __, onCleanup) => {
+const filterKey = computed(() => JSON.stringify(filters.value))
+watch(filterKey, () => {
+  collapsedWhileFiltering.clear()
+  selectedIds.clear()
+})
+watch([filterKey, refreshNumber, prefsReady], async (_, __, onCleanup) => {
   if (!prefsReady.value) return
   const request = new AbortController()
   onCleanup(() => request.abort())
@@ -323,11 +407,9 @@ watch(refreshNumber, async (_, __, onCleanup) => {
     if (!request.signal.aborted) catalogueError.value = errorMessage(error)
   }
 }, { immediate: true })
-watch([view, () => auth.editor], endDrag)
 onBeforeUnmount(() => {
   prefsRequest.abort()
   branchRequest.abort()
-  endDrag()
 })
 
 function refresh() {
@@ -355,80 +437,36 @@ function toggle(set: Set<string>, value: string) {
   if (!set.delete(value)) set.add(value)
 }
 
-function startDrag(event: DragEvent, item: DraggedItem) {
-  if (!auth.editor || view.value !== 'folders' || movingItem.value || loading.value || !event.dataTransfer) {
-    event.preventDefault()
-    return
-  }
-  const source = item.kind === 'flow' ? item.flow : item.folder
-  event.dataTransfer.setData(directoryDragType, source.id)
-  event.dataTransfer.effectAllowed = 'move'
-  draggedItem.value = item
+function canDrop(item: DirectoryItem, folderId: string) {
+  const destination = folderId === unfiledGroup ? '' : folderId
+  return item.parentId !== destination && (item.kind === 'flow' || !isWithinFolder(destination, item.id))
 }
 
-function clearHoveredFolder() {
-  clearTimeout(expandFolderTimer)
-  hoveredFolder.value = undefined
-}
-
-function endDrag() {
-  clearHoveredFolder()
-  draggedItem.value = undefined
-}
-
-function canDrop(item: DraggedItem, row: FolderRow) {
-  const destination = row.folder?.id ?? ''
-  if (item.kind === 'flow') return item.flow.folderId !== destination
-  return item.folder.parentId !== destination && !isWithinFolder(destination, item.folder.id)
-}
-
-function hoverFolder(event: DragEvent, row: FolderRow) {
+function folderHint(row: FolderRow) {
+  if (row.folder) return row.folder.hasContents ? undefined : 'Empty folder'
   const item = draggedItem.value
-  if (!item || !event.dataTransfer?.types.includes(directoryDragType) || !canDrop(item, row)) return
-  event.preventDefault()
-  event.dataTransfer.dropEffect = 'move'
-  if (hoveredFolder.value === row.id) return
-
-  clearHoveredFolder()
-  hoveredFolder.value = row.id
-  if (row.folder && collapsedFolders.has(row.id)) {
-    expandFolderTimer = setTimeout(() => collapsedFolders.delete(row.id), 450)
-  }
+  if (item && canDrop(item, row.id)) return item.kind === 'folder' ? 'Drop here to move to top level' : 'Drop here to unfile'
 }
 
-function leaveFolder(event: DragEvent, id: string) {
-  if (hoveredFolder.value !== id) return
-  if (event.currentTarget instanceof Node && event.relatedTarget instanceof Node
-    && event.currentTarget.contains(event.relatedTarget)) return
-  clearHoveredFolder()
-}
-
-async function moveItem(item: DraggedItem, destination: string) {
+async function moveItem(item: Pick<DirectoryItem, 'kind' | 'id'>, destination: string) {
   if (item.kind === 'flow') {
-    await flowClient.moveFlow({ id: item.flow.id, folderId: destination })
+    await flowClient.moveFlow({ id: item.id, folderId: destination })
   } else {
-    await flowClient.saveFlowFolder({ id: item.folder.id, parentId: destination, keepName: true })
+    await flowClient.saveFlowFolder({ id: item.id, parentId: destination, keepName: true })
   }
-  collapsedFolders.delete(destination || unfiledGroup)
+  if (destination || item.kind === 'flow') setFolderExpanded(destination || unfiledGroup, true)
 }
 
-async function dropOnFolder(event: DragEvent, row: FolderRow) {
-  const item = draggedItem.value
-  if (!item) return
-  event.preventDefault()
-  const source = item.kind === 'flow' ? item.flow : item.folder
-  const accepted = event.dataTransfer?.getData(directoryDragType) === source.id && canDrop(item, row)
-  endDrag()
-  if (!accepted) return
-
+async function moveDroppedItem(item: DirectoryItem, folderId: string) {
+  const folder = foldersById.value.get(folderId)
   movingItem.value = true
   try {
-    await moveItem(item, row.folder?.id ?? '')
-    const destination = row.folder?.name ?? (item.kind === 'flow' ? 'Unfiled' : 'Top level')
-    toast.success(`Moved ${source.name} to ${destination}`)
+    await moveItem(item, folder?.id ?? '')
+    const destination = folder?.name ?? (item.kind === 'flow' ? 'Unfiled' : 'Top level')
+    toast.success(`Moved ${item.name} to ${destination}`)
     refresh()
   } catch (error) {
-    toast.error(`Could not move ${source.name}`, { description: errorMessage(error) })
+    toast.error(`Could not move ${item.name}`, { description: errorMessage(error) })
   } finally {
     movingItem.value = false
   }
@@ -454,8 +492,8 @@ function openDialog(next: ListDialog, folder = '') {
 
 const dialogTitle = computed(() => {
   switch (dialog.value?.kind) {
-    case 'folder': return dialog.value.folder ? 'Edit folder' : 'New folder'
     case 'move': return 'Move to folder'
+    case 'bulk-move': return 'Move selected flows'
     case 'tags': return 'Edit tags'
     case 'filter-tags': return 'Filter by tags'
     default: return ''
@@ -465,17 +503,32 @@ const dialogTitle = computed(() => {
 async function saveDialog() {
   const current = dialog.value
   if (!current || dialogBusy.value) return
+  if (current.kind === 'bulk-move' && !canMoveSelection.value) return
   dialogError.value = ''
   dialogBusy.value = true
   try {
     switch (current.kind) {
       case 'folder':
         await flowClient.saveFlowFolder({ id: current.folder?.id, parentId: selectedFolder.value, name: folderName.value.trim() })
-        collapsedFolders.delete(selectedFolder.value)
+        if (selectedFolder.value) setFolderExpanded(selectedFolder.value, true)
         break
       case 'move':
-        await moveItem({ kind: 'flow', flow: current.flow }, selectedFolder.value)
+        await moveItem({ kind: 'flow', id: current.flow.id }, selectedFolder.value)
         break
+      case 'bulk-move': {
+        const target = folderOptions.value.find(({ value }) => value === bulkDestination.value)
+        if (!target) return
+        const destination = target.value === 'unfiled' ? '' : target.value
+        await flowClient.moveFlows({ ids: current.ids, folderId: destination })
+        if (!destination) setFolderExpanded(unfiledGroup, true)
+        for (let folder = foldersById.value.get(destination); folder; folder = foldersById.value.get(folder.parentId)) {
+          setFolderExpanded(folder.id, true)
+        }
+        selectedIds.clear()
+        const count = current.ids.length
+        toast.success(`Moved ${count} ${count === 1 ? 'flow' : 'flows'} to ${target.label}`)
+        break
+      }
       case 'tags':
         await flowClient.updateFlowTags({ id: current.flow.id, tags: selectedTags.value, expectedDraftVersion: current.flow.draftVersion })
         break
@@ -490,6 +543,9 @@ async function saveDialog() {
     if (current.kind === 'tags' && ConnectError.from(error).code === Code.FailedPrecondition) {
       toast.error('The flow draft changed. Reopen Edit tags to apply your changes.')
       dialog.value = undefined
+      refresh()
+    } else if (current.kind === 'bulk-move' && ConnectError.from(error).code === Code.NotFound) {
+      dialogError.value = 'A selected flow or the destination is no longer available. Review your selection or choose another folder.'
       refresh()
     } else {
       dialogError.value = errorMessage(error)
@@ -541,6 +597,7 @@ async function removeFolder(folder: FlowFolder) {
   if (!ok) return
   try {
     await flowClient.deleteFlowFolder({ id: folder.id })
+    setFolderExpanded(folder.id, false)
     if (folderId.value === folder.id) await setFilter('folder', undefined)
     refresh()
   } catch (error) {
@@ -690,13 +747,20 @@ function flowActions(flow: Flow): RowAction[] {
 
     <div class="mb-3 space-y-3 rounded-lg border bg-muted/25 p-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <Input
-          v-model="searchInput"
-          class="w-full sm:max-w-sm"
-          placeholder="Search flows, tags, and folders"
-          aria-label="Search flows, tags, and folders"
-          :maxlength="300"
-        />
+        <div class="relative w-full sm:max-w-sm">
+          <Search
+            aria-hidden="true"
+            class="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            v-model="searchInput"
+            type="search"
+            class="ps-8"
+            placeholder="Search flows, tags, and folders"
+            aria-label="Search flows, tags, and folders"
+            :maxlength="300"
+          />
+        </div>
         <div class="flex items-center gap-2 whitespace-nowrap text-sm text-muted-foreground">
           Sub-flow links
           <SegmentedControl
@@ -830,16 +894,65 @@ function flowActions(flow: Flow): RowAction[] {
         Retry
       </Button>
     </div>
-    <p
-      v-if="loading"
-      class="mb-2 text-sm text-muted-foreground"
-      role="status"
-    >
-      Loading flows…
-    </p>
+    <div class="sticky top-0 z-10 mb-1 flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b bg-background pb-1 text-sm">
+      <p
+        role="status"
+        class="tabular-nums text-muted-foreground"
+      >
+        <template v-if="loading">
+          Loading flows…
+        </template>
+        <template v-else-if="!listError && visibleIds.size !== flows.length">
+          {{ visibleIds.size }} of {{ flows.length }} flows visible
+        </template>
+        <template v-else-if="!listError">
+          {{ flows.length }} {{ flows.length === 1 ? 'flow' : 'flows' }}
+        </template>
+      </p>
+      <div
+        v-if="auth.editor && selectedIds.size"
+        class="flex flex-wrap items-center gap-2"
+      >
+        <p
+          role="status"
+          class="font-medium tabular-nums"
+        >
+          {{ selectedIds.size }} selected
+        </p>
+        <Button
+          size="sm"
+          :disabled="selectionLocked"
+          @click="openBulkMove"
+        >
+          <FolderInput /> Move to folder
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          :disabled="dialogBusy"
+          @click="selectedIds.clear()"
+        >
+          Clear selection
+        </Button>
+      </div>
+    </div>
     <Table :aria-busy="loading">
       <TableHeader>
         <TableRow>
+          <TableHead
+            v-if="auth.editor"
+            class="w-10 text-center"
+          >
+            <input
+              type="checkbox"
+              aria-label="Select all visible flows"
+              class="size-4 align-middle accent-primary focus-visible:ring-2 disabled:opacity-50"
+              :checked="allVisibleSelected"
+              :indeterminate.prop="selectedIds.size > 0 && !allVisibleSelected"
+              :disabled="selectionLocked || !visibleIds.size"
+              @change="toggleVisibleSelection"
+            >
+          </TableHead>
           <TableHead>Name</TableHead>
           <TableHead>Active</TableHead>
           <TableHead>{{ activity !== 'off' ? 'Last execution started' : 'Last run' }}</TableHead>
@@ -854,74 +967,66 @@ function flowActions(flow: Flow): RowAction[] {
           v-for="row in rows"
           :key="`${row.kind}:${row.id}`"
         >
-          <TableRow
+          <FlowDirectoryFolderRow
             v-if="row.kind === 'folder'"
-            class="bg-muted/45 data-[drop-active=true]:bg-primary/15 data-[drop-active=true]:outline data-[drop-active=true]:-outline-offset-1 data-[drop-active=true]:outline-primary/60"
-            :data-drop-active="hoveredFolder === row.id ? true : undefined"
-            @dragover="hoverFolder($event, row)"
+            :name="row.folder?.name ?? 'Unfiled'"
+            :depth="row.depth"
+            :expanded="isFolderExpanded(row.id)"
+            :drop-active="hoveredFolder === row.id"
+            :colspan="4"
+            :hint="folderHint(row)"
+            @toggle="setFolderExpanded(row.id, !isFolderExpanded(row.id))"
+            @dragover="hoverFolder($event, row.id, !!row.folder)"
             @dragleave="leaveFolder($event, row.id)"
-            @drop="dropOnFolder($event, row)"
+            @drop="dropOnFolder($event, row.id)"
           >
-            <TableCell
-              :colspan="4"
-              :style="{ paddingInlineStart: `${Math.min(row.depth, 12) * 1.15 + 0.6}rem` }"
-            >
-              <div class="flex flex-wrap items-center gap-x-1.5">
-                <span
-                  v-if="auth.editor && row.folder"
-                  :draggable="!movingItem && !loading"
-                  :title="`Drag folder ${row.folder.name}`"
-                  aria-hidden="true"
-                  class="inline-flex cursor-grab select-none items-center rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"
-                  @dragstart="startDrag($event, { kind: 'folder', folder: row.folder })"
-                  @dragend="endDrag"
-                >
-                  <GripVertical class="pointer-events-none size-4" />
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  class="font-semibold"
-                  :aria-expanded="!collapsedFolders.has(row.id)"
-                  @click="toggle(collapsedFolders, row.id)"
-                >
-                  <ChevronRight :class="{ 'rotate-90': !collapsedFolders.has(row.id) }" />
-                  <FolderClosed class="text-muted-foreground" />
-                  {{ row.folder?.name ?? 'Unfiled' }}
-                </Button>
-                <small
-                  v-if="row.folder && !row.folder.hasContents"
-                  class="text-muted-foreground"
-                >Empty folder</small>
-                <small
-                  v-else-if="!row.folder && draggedItem && canDrop(draggedItem, row)"
-                  class="text-muted-foreground"
-                >{{ draggedItem.kind === 'folder' ? 'Drop here to move to top level' : 'Drop here to unfile' }}</small>
-              </div>
-            </TableCell>
-            <TableCell class="text-right">
+            <template #leading>
+              <TableCell v-if="auth.editor" />
+            </template>
+            <template #handle>
+              <FlowDragHandle
+                v-if="auth.editor && row.folder"
+                :label="`Drag folder ${row.folder.name}`"
+                :enabled="!movingItem && !loading"
+                @dragstart="startDrag($event, { kind: 'folder', id: row.id, name: row.folder.name, parentId: row.folder.parentId })"
+                @dragend="endDrag"
+              />
+            </template>
+            <template #actions>
               <FlowRowMenu
                 v-if="row.folder && auth.editor"
                 :label="`Actions for folder ${row.folder.name}`"
                 :actions="folderActions(row.folder)"
               />
-            </TableCell>
-          </TableRow>
+            </template>
+          </FlowDirectoryFolderRow>
           <template v-else>
-            <TableRow>
-              <TableCell :style="{ paddingInlineStart: `${Math.min(row.depth, 12) * 1.15 + 0.6}rem` }">
+            <TableRow
+              class="data-[selected=true]:bg-primary/10"
+              :data-selected="auth.editor && selectedIds.has(row.id) ? true : undefined"
+            >
+              <TableCell
+                v-if="auth.editor"
+                class="text-center"
+              >
+                <input
+                  type="checkbox"
+                  :aria-label="`Select flow ${row.flow.name}`"
+                  class="size-4 align-middle accent-primary focus-visible:ring-2 disabled:opacity-50"
+                  :checked="selectedIds.has(row.id)"
+                  :disabled="selectionLocked"
+                  @change="toggle(selectedIds, row.id)"
+                >
+              </TableCell>
+              <TableCell :style="{ paddingInlineStart: directoryIndent(row.depth) }">
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span
+                  <FlowDragHandle
                     v-if="auth.editor && view === 'folders'"
-                    :draggable="!movingItem && !loading"
-                    :title="`Drag flow ${row.flow.name}`"
-                    aria-hidden="true"
-                    class="inline-flex cursor-grab select-none items-center rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing"
-                    @dragstart="startDrag($event, { kind: 'flow', flow: row.flow })"
+                    :label="`Drag flow ${row.flow.name}`"
+                    :enabled="!movingItem && !loading"
+                    @dragstart="startDrag($event, { kind: 'flow', id: row.id, name: row.flow.name, parentId: row.flow.folderId })"
                     @dragend="endDrag"
-                  >
-                    <GripVertical class="pointer-events-none size-4" />
-                  </span>
+                  />
                   <RouterLink
                     :to="`/flows/${row.id}`"
                     class="font-medium text-primary-text hover:underline"
@@ -944,7 +1049,10 @@ function flowActions(flow: Flow): RowAction[] {
                     class="text-xs text-muted-foreground"
                   >Not published</span>
                 </div>
-                <div class="mt-1 flex flex-wrap items-center gap-1">
+                <div
+                  v-if="view === 'flat' || row.flow.settings?.tags.length"
+                  class="mt-1 flex flex-wrap items-center gap-1"
+                >
                   <span
                     v-if="view === 'flat'"
                     class="text-xs text-muted-foreground"
@@ -999,6 +1107,7 @@ function flowActions(flow: Flow): RowAction[] {
             <FlowSubflowRows
               v-if="row.flow.subflowCount && expandedFlows.has(row.id)"
               :ancestors="[row.id]"
+              :selection-column="auth.editor"
               :indent="row.depth + 1"
               :pages="pages"
               :load="loadBranch"
@@ -1007,25 +1116,36 @@ function flowActions(flow: Flow): RowAction[] {
         </template>
         <TableEmpty
           v-if="!loading && !listError && !flows.length"
-          :colspan="5"
+          :colspan="columnCount"
         >
           {{ filtering ? 'No flows match the current filters.' : 'No flows yet.' }}
         </TableEmpty>
       </TableBody>
     </Table>
 
+    <FlowFolderDialog
+      v-model:name="folderName"
+      v-model:parent="selectedFolder"
+      :open="dialog?.kind === 'folder'"
+      :folders="dialogFolders"
+      :editing="dialog?.kind === 'folder' && !!dialog.folder"
+      :busy="dialogBusy"
+      :error="dialogError"
+      @update:open="(open) => { if (!open && dialog?.kind === 'folder') dialog = undefined }"
+      @save="saveDialog"
+    />
     <Dialog
-      :open="!!dialog"
+      :open="!!dialog && dialog.kind !== 'folder'"
       @update:open="(open) => { if (!open && !dialogBusy) dialog = undefined }"
     >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{{ dialogTitle }}</DialogTitle>
-          <DialogDescription v-if="dialog?.kind === 'folder'">
-            Choose a name and a parent folder.
-          </DialogDescription>
-          <DialogDescription v-else-if="dialog?.kind === 'move'">
+          <DialogDescription v-if="dialog?.kind === 'move'">
             Choose a folder for {{ dialog.flow.name }}.
+          </DialogDescription>
+          <DialogDescription v-else-if="dialog?.kind === 'bulk-move'">
+            Choose a destination for {{ dialog.ids.length }} {{ dialog.ids.length === 1 ? 'flow' : 'flows' }}.
           </DialogDescription>
           <DialogDescription v-else-if="dialog?.kind === 'tags'">
             Tag changes for {{ dialog.flow.name }} are saved to its draft and appear here immediately.
@@ -1038,26 +1158,19 @@ function flowActions(flow: Flow): RowAction[] {
           class="space-y-4"
           @submit.prevent="saveDialog"
         >
-          <template v-if="dialog?.kind === 'folder'">
-            <Input
-              v-model="folderName"
-              aria-label="Folder name"
-              :maxlength="120"
-              placeholder="Folder name"
-              required
-            />
-            <FolderPicker
-              v-model="selectedFolder"
-              :folders="dialogFolders"
-              empty-label="Top level"
-              aria-label="Parent folder"
-            />
-          </template>
           <FolderPicker
-            v-else-if="dialog?.kind === 'move'"
+            v-if="dialog?.kind === 'move'"
             v-model="selectedFolder"
             :folders="folders"
             aria-label="Destination folder"
+          />
+          <SimpleSelect
+            v-else-if="dialog?.kind === 'bulk-move'"
+            v-model="bulkDestination"
+            :options="folderOptions"
+            :disabled="dialogBusy"
+            aria-label="Destination folder"
+            placeholder="Choose a destination…"
           />
           <template v-else>
             <TagPicker
@@ -1095,9 +1208,14 @@ function flowActions(flow: Flow): RowAction[] {
             </Button>
             <Button
               type="submit"
-              :disabled="dialogBusy || (dialog?.kind === 'folder' && !folderName.trim())"
+              :disabled="dialogBusy || (dialog?.kind === 'bulk-move' && !canMoveSelection)"
             >
-              {{ dialog?.kind === 'filter-tags' ? 'Apply filters' : 'Save' }}
+              <template v-if="dialog?.kind === 'bulk-move'">
+                {{ dialogBusy ? 'Moving…' : `Move ${dialog.ids.length} ${dialog.ids.length === 1 ? 'flow' : 'flows'}` }}
+              </template>
+              <template v-else>
+                {{ dialog?.kind === 'filter-tags' ? 'Apply filters' : 'Save' }}
+              </template>
             </Button>
           </DialogFooter>
         </form>

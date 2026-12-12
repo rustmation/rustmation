@@ -35,7 +35,7 @@ pub struct Brief {
 
 pub async fn list_page(pool: &PgPool, tenant: Uuid, offset: i64, limit: i64) -> Result<Vec<Brief>> {
     Ok(sqlx::query_as(
-        "SELECT id, name, enabled, updated_at, draft_version, published_version, folder_id FROM flows WHERE tenant_id = $1
+        "SELECT id, name, enabled, updated_at, draft_version, published_version, folder_id FROM flows WHERE tenant_id = $1 AND package_name IS NULL
          ORDER BY lower(name), id LIMIT $3 OFFSET $2",
     )
     .bind(tenant)
@@ -133,7 +133,7 @@ pub async fn save_in(
                      settings = coalesce($5::jsonb - 'folder', settings),
                      draft_version = draft_version + 1,
                      updated_at = greatest(clock_timestamp(), updated_at + interval '1 microsecond')
-               WHERE tenant_id = $1 AND id = $2
+               WHERE tenant_id = $1 AND id = $2 AND package_release_id IS NULL
                  AND ($6::timestamptz IS NULL OR updated_at = $6)
                  AND ($7::bigint IS NULL OR draft_version = $7)
                RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version",
@@ -237,7 +237,7 @@ pub async fn validate_error_flow<'e>(
         return Err(crate::DbError::InvalidErrorFlow);
     }
     let usable: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM flows WHERE tenant_id = $1 AND id = $2
+        "SELECT EXISTS(SELECT 1 FROM flows WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL
          AND definition->'nodes' @> '[{\"type\":\"trigger.error\"}]'::jsonb)",
     )
     .bind(tenant)
@@ -252,10 +252,11 @@ pub async fn validate_error_flow<'e>(
 
 /// Deletes a flow and (by cascade) its runs. Returns whether it existed.
 pub async fn delete(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<bool> {
-    let done = sqlx::query("DELETE FROM flows WHERE tenant_id = $1 AND id = $2")
-        .bind(tenant_id)
-        .bind(id)
-        .execute(pool)
-        .await?;
+    let done =
+        sqlx::query("DELETE FROM flows WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL")
+            .bind(tenant_id)
+            .bind(id)
+            .execute(pool)
+            .await?;
     Ok(done.rows_affected() > 0)
 }

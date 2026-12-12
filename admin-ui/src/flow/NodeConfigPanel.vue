@@ -9,14 +9,16 @@ import { ModelListPurpose } from '@/gen/wormation/v1/credential_pb'
 import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 
 import FieldInput from './fields/FieldInput.vue'
+import PackageEntryField from './fields/PackageEntryField.vue'
 import ExpressionButton from './fields/ExpressionButton.vue'
+import ExpressionModeField from './fields/ExpressionModeField.vue'
 import SubflowField from './fields/SubflowField.vue'
+import SubflowInputSchemaField from './fields/SubflowInputSchemaField.vue'
 import AiModelField from './fields/AiModelField.vue'
 import DatabaseCatalogPicker from './fields/DatabaseCatalogPicker.vue'
 import DatabaseSelectField from './fields/DatabaseSelectField.vue'
 import CredentialPicker from '@/components/CredentialPicker.vue'
-import { type Config, fields, inputPorts, isVisible } from './schema'
-import { allowMapping, insertMapping } from './dataMapping'
+import { type Config, type Field, fields, inputPorts, isVisible, parameterExpression, setParameterExpression } from './schema'
 
 const JavascriptField = defineAsyncComponent(() => import('./fields/JavascriptField.vue'))
 const props = defineProps<{ nodeId: string; nodeType?: NodeType; config: Config; readonly?: boolean; runId?: string }>()
@@ -54,6 +56,14 @@ function change(patch: Partial<Config>) {
 
 const database = computed(() => all.value.some((field) => field.type === 'databaseTarget'))
 const clearedColumns = { columns: undefined, filters: undefined, sort: undefined, uniqueSort: undefined, offset: undefined }
+const relationParameter = computed(() => {
+  const config = props.config
+  if (stringValue('operation') === 'select' || parameterExpression(config, 'relation') !== undefined) return 'relation'
+  if (parameterExpression(config, 'table') !== undefined) return 'table'
+  return !stringValue('namespace') && !stringValue('relation')
+    && parameterExpression(config, 'namespace') === undefined && typeof config.table === 'string'
+    ? 'table' : 'relation'
+})
 
 function setCredential(name: string, id: string | undefined) {
   if (database.value && stringValue(name) && stringValue(name) !== id) {
@@ -68,9 +78,16 @@ function setRelation(relation: string | undefined, fromPicker: boolean) {
   change({ ...clearedColumns, table: useLegacy ? relation : undefined, relation: useLegacy ? undefined : relation })
 }
 
-function map(event: DragEvent, name: string, enabled: boolean) {
-  const mapped = insertMapping(event, value(name), enabled && !props.readonly)
-  if (mapped !== undefined) set(name, mapped)
+function hasValueMode(field: Field) {
+  return !!field.runtimeType || (!!field.expression && ['string', 'text', 'code'].includes(field.type))
+}
+
+function isSubflowInputSchema(field: Field) {
+  return props.nodeType?.type === 'trigger.subflow' && field.name === 'inputSchema'
+}
+
+function setBinding(name: string, expression?: string) {
+  emit('update:config', setParameterExpression(props.config, name, expression))
 }
 
 // Raw JSON view, for anything the form does not cover.
@@ -123,12 +140,10 @@ function applyJson() {
           v-for="field in visible"
           :key="field.name"
           class="field"
-          :class="{ inline: field.type === 'boolean' }"
-          @dragover="allowMapping($event, !!field.expression && !readonly && ['string', 'text', 'code'].includes(field.type))"
-          @drop="map($event, field.name, !!field.expression && ['string', 'text', 'code'].includes(field.type))"
+          :class="{ inline: field.type === 'boolean' && !field.runtimeType }"
         >
           <label
-            v-if="field.type !== 'databaseTarget' && field.type !== 'databaseSelect'"
+            v-if="field.type !== 'databaseTarget' && field.type !== 'databaseSelect' && !isSubflowInputSchema(field)"
             :for="`${nodeId}-${field.name}`"
           >{{ field.label }}</label>
           <CredentialPicker
@@ -151,8 +166,27 @@ function applyJson() {
             @update:flow-id="emit('update:config', { ...config, [field.name]: $event, mapping: [] })"
             @update:mapping="set('mapping', $event)"
           />
+          <SubflowInputSchemaField
+            v-else-if="isSubflowInputSchema(field)"
+            :key="nodeId"
+            :input-id="`${nodeId}-${field.name}`"
+            :readonly="readonly"
+            :model-value="config[field.name]"
+            @update:model-value="set(field.name, $event)"
+          />
+          <PackageEntryField
+            v-else-if="field.type === 'packageEntry'"
+            :input-id="`${nodeId}-${field.name}`"
+            :node-id="nodeId"
+            :run-id="runId"
+            :target="value(field.name)"
+            :mapping="config.mapping"
+            :readonly="readonly"
+            @update:target="set(field.name, $event)"
+            @update:mapping="set('mapping', $event)"
+          />
           <AiModelField
-            v-else-if="field.type === 'aiModel'"
+            v-else-if="field.type === 'aiModel' && !field.runtimeType"
             :input-id="`${nodeId}-${field.name}`"
             :credential="stringValue('credential')"
             :purpose="nodeType?.type === 'ai.embed' ? ModelListPurpose.EMBEDDING : ModelListPurpose.CHAT"
@@ -162,24 +196,48 @@ function applyJson() {
           />
           <template v-else-if="field.type === 'databaseTarget'">
             <label :for="`${nodeId}-database-namespace`">{{ field.namespaceLabel }}</label>
-            <DatabaseCatalogPicker
+            <ExpressionModeField
               :input-id="`${nodeId}-database-namespace`"
               :label="field.namespaceLabel ?? 'Schema'"
+              :node-id="nodeId"
+              :run-id="runId"
+              runtime-type="string"
               :model-value="stringValue('namespace')"
-              :credential="stringValue('credential')"
+              :binding="parameterExpression(config, 'namespace')"
               :readonly="readonly"
-              @update:model-value="change({ ...clearedColumns, namespace: $event, relation: undefined, table: undefined })"
-            />
+              @update:binding="setBinding('namespace', $event)"
+            >
+              <DatabaseCatalogPicker
+                :input-id="`${nodeId}-database-namespace`"
+                :label="field.namespaceLabel ?? 'Schema'"
+                :model-value="stringValue('namespace')"
+                :credential="stringValue('credential')"
+                :readonly="readonly"
+                @update:model-value="change({ ...clearedColumns, namespace: $event, relation: undefined, table: undefined })"
+              />
+            </ExpressionModeField>
             <label :for="`${nodeId}-database-relation`">Table or view</label>
-            <DatabaseCatalogPicker
+            <ExpressionModeField
               :input-id="`${nodeId}-database-relation`"
               label="Table or view"
+              :node-id="nodeId"
+              :run-id="runId"
+              runtime-type="string"
               :model-value="stringValue('relation') ?? stringValue('table')"
-              :credential="stringValue('namespace') ? stringValue('credential') : undefined"
-              :namespace="stringValue('namespace')"
+              :binding="parameterExpression(config, relationParameter)"
               :readonly="readonly"
-              @update:model-value="setRelation($event, !!stringValue('namespace'))"
-            />
+              @update:binding="setBinding(relationParameter, $event)"
+            >
+              <DatabaseCatalogPicker
+                :input-id="`${nodeId}-database-relation`"
+                label="Table or view"
+                :model-value="stringValue('relation') ?? stringValue('table')"
+                :credential="stringValue('namespace') ? stringValue('credential') : undefined"
+                :namespace="stringValue('namespace')"
+                :readonly="readonly"
+                @update:model-value="setRelation($event, !!stringValue('namespace'))"
+              />
+            </ExpressionModeField>
           </template>
           <DatabaseSelectField
             v-else-if="field.type === 'databaseSelect'"
@@ -190,6 +248,7 @@ function applyJson() {
             :credential="stringValue('credential')"
             :namespace="stringValue('namespace')"
             :relation="stringValue('relation')"
+            @binding="setBinding"
             @change="change"
           />
           <JavascriptField
@@ -200,6 +259,41 @@ function applyJson() {
             :model-value="stringValue(field.name) || ''"
             @update:model-value="set(field.name, $event)"
           />
+          <ExpressionModeField
+            v-else-if="hasValueMode(field) && (!readonly || field.runtimeType)"
+            :node-id="nodeId"
+            :run-id="runId"
+            :input-id="`${nodeId}-${field.name}`"
+            :label="field.label"
+            :model-value="value(field.name)"
+            :runtime-type="field.runtimeType"
+            :binding="parameterExpression(config, field.name)"
+            :readonly="readonly"
+            @update:model-value="set(field.name, $event)"
+            @update:binding="setBinding(field.name, $event)"
+          >
+            <template #default="{ value: plainValue, update }">
+              <AiModelField
+                v-if="field.type === 'aiModel'"
+                :input-id="`${nodeId}-${field.name}`"
+                :credential="stringValue('credential')"
+                :purpose="nodeType?.type === 'ai.embed' ? ModelListPurpose.EMBEDDING : ModelListPurpose.CHAT"
+                :model-value="typeof plainValue === 'string' ? plainValue : undefined"
+                :readonly="readonly"
+                @update:model-value="update"
+              />
+              <FieldInput
+                v-else
+                :field="field"
+                :node-id="nodeId"
+                :run-id="runId"
+                :input-id="`${nodeId}-${field.name}`"
+                :model-value="plainValue"
+                :readonly="readonly"
+                @update:model-value="update"
+              />
+            </template>
+          </ExpressionModeField>
           <FieldInput
             v-else
             :field="field"
@@ -211,7 +305,7 @@ function applyJson() {
             @update:model-value="set(field.name, $event)"
           />
           <p
-            v-if="isMerge && field.name === 'branch' && !field.options?.some((option) => option.value === value(field.name))"
+            v-if="isMerge && field.name === 'branch' && !parameterExpression(config, field.name) && !field.options?.some((option) => option.value === value(field.name))"
             class="text-xs text-destructive"
           >
             Choose one of the configured inputs.
@@ -233,7 +327,7 @@ function applyJson() {
             </Button>
           </div>
           <ExpressionButton
-            v-if="!readonly && field.expression"
+            v-if="!readonly && field.expression && !hasValueMode(field)"
             class="self-end"
             :value="stringValue(field.name)"
             :node-id="nodeId"
@@ -264,7 +358,7 @@ function applyJson() {
       {{ showJson ? 'Back to form' : 'Edit as JSON' }}
     </button>
     <p class="hint">
-      Text fields accept expressions like <code v-pre>{{ $json.field }}</code>, <code v-pre>{{ $run.input }}</code>
+      Use Expression mode to enter values such as <code v-pre>{{ $json.field }}</code>, <code v-pre>{{ $run.input }}</code>
       or <code v-pre>{{ $itemIndex }}</code>.
     </p>
   </div>

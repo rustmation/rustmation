@@ -57,6 +57,7 @@ const relations: Record<PublishedDependencyRelation, string> = {
   [PublishedDependencyRelation.EXECUTE_FLOW]: 'Execute Flow',
   [PublishedDependencyRelation.AGENT_TOOL]: 'Agent tool',
   [PublishedDependencyRelation.ERROR_FLOW]: 'Error flow',
+  [PublishedDependencyRelation.PACKAGE_ENTRY]: 'Package entry',
 }
 
 watch(tenant, () => {

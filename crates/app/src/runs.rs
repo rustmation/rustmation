@@ -46,9 +46,26 @@ pub struct Start<'a> {
     pub trace_detail: bool,
     pub trigger_node: Option<&'a str>,
     pub target_node: Option<&'a str>,
+    pub stop_before_target: bool,
     pub reuse_run: Option<Uuid>,
+    pub historical: Option<HistoricalSource<'a>>,
+    pub breakpoint_nodes: &'a [String],
     pub settings: Option<&'a FlowSettings>,
     pub input: &'a Value,
+}
+
+#[derive(Clone, Copy)]
+pub struct HistoricalSource<'a> {
+    pub run: Uuid,
+    pub node: &'a str,
+    pub mode: HistoricalMode,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoricalMode {
+    TestNode,
+    ReuseOutput,
 }
 
 pub async fn start(
@@ -57,33 +74,163 @@ pub async fn start(
     tenant: Uuid,
     input: Start<'_>,
 ) -> Result<Uuid> {
+    if wormation_db::packages::membership(pool, tenant, input.flow)
+        .await?
+        .is_some()
+    {
+        return Err(Error::Conflict(
+            "run package members through an entry point or the package draft test",
+        ));
+    }
     let saved = flows::get(pool, tenant, input.flow).await?;
     let definition = input.draft.unwrap_or(&saved.definition.0);
-    flows::validate(registry, definition)?;
+    if !input.breakpoint_nodes.is_empty()
+        && (input.draft.is_none()
+            || input.stop_before_target
+            || input.breakpoint_nodes.len() > 50
+            || input.breakpoint_nodes.iter().any(|id| {
+                definition
+                    .node(id)
+                    .is_none_or(|node| node.kind == "core.note")
+            }))
+    {
+        return Err(Error::Invalid(
+            "breakpoints require a draft test and up to 50 valid node IDs".into(),
+        ));
+    }
+    let historical = input.historical;
+    if historical.is_some()
+        && (input.draft.is_none()
+            || input.stop_before_target
+            || input.target_node.is_some()
+            || input.reuse_run.is_some())
+    {
+        return Err(Error::Invalid(
+            "recorded data requires a draft without other target or reuse options".into(),
+        ));
+    }
+    if input.reuse_run.is_some() && input.target_node.is_none() {
+        return Err(Error::Invalid(
+            "reusing output requires a target node".into(),
+        ));
+    }
+    let history_test = historical.filter(|source| source.mode == HistoricalMode::TestNode);
+    if let Some(source) = history_test {
+        let target = definition
+            .node(source.node)
+            .ok_or(Error::NotFound("target node"))?;
+        if registry.is_trigger(&target.kind)
+            || target.kind == "core.note"
+            || target.disabled
+            || !target.pin_data.is_empty()
+        {
+            return Err(Error::Invalid(
+                "testing with recorded input requires an enabled, unpinned non-trigger node".into(),
+            ));
+        }
+        definition
+            .validate_through(registry, source.node)
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+    } else if input.stop_before_target {
+        let target = input
+            .target_node
+            .and_then(|id| definition.node(id))
+            .filter(|node| !registry.is_trigger(&node.kind))
+            .ok_or_else(|| Error::Invalid("loading input requires a non-trigger target".into()))?;
+        if input.draft.is_none() || input.reuse_run.is_some() {
+            return Err(Error::Invalid(
+                "loading input requires a draft without run reuse".into(),
+            ));
+        }
+        definition
+            .validate_before(registry, &target.id)
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+    } else {
+        flows::validate(registry, definition)?;
+    }
     wormation_db::flows::validate_error_flow(pool, tenant, Some(input.flow), input.settings)
         .await?;
-    let trigger = definition
-        .select_trigger(registry, input.trigger_node)
-        .map_err(|error| Error::Invalid(error.to_string()))?;
-    let path = if let Some(target) = input.target_node {
+    let reuse_target = historical.map(|source| source.node).or(input.target_node);
+    let path = if let Some(target) = reuse_target {
         if definition.node(target).is_none() {
             return Err(Error::NotFound("target node"));
         }
-        let path = definition.path_to(target);
-        if !path.contains(trigger.id.as_str()) {
-            return Err(Error::Invalid(
-                "select a trigger that reaches the target node".into(),
-            ));
-        }
-        Some(path)
+        Some(definition.path_to(target))
     } else {
         None
     };
+    let mut tx = if historical.is_some() || input.reuse_run.is_some() {
+        Some(pool.begin().await.map_err(wormation_db::DbError::from)?)
+    } else {
+        None
+    };
+    let source_id = historical.map(|source| source.run).or(input.reuse_run);
+    let source = if let (Some(tx), Some(id)) = (&mut tx, source_id) {
+        Some(
+            queue::reuse_source(&mut **tx, tenant, input.flow, id, historical.is_some())
+                .await?
+                .ok_or(Error::Conflict(
+                    "select a finished run with retained output from this flow",
+                ))?,
+        )
+    } else {
+        None
+    };
+    let historical_trigger = if let (Some(_), Some(source)) = (historical, source.as_ref()) {
+        let trigger = source
+            .definition
+            .select_trigger(registry, source.trigger_node.as_deref())
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+        if input.trigger_node.is_some_and(|id| id != trigger.id) {
+            return Err(Error::Conflict(
+                "select the trigger recorded in the source run",
+            ));
+        }
+        Some(trigger.id.as_str())
+    } else {
+        None
+    };
+    let trigger_node = match (
+        historical_trigger.or(input.trigger_node),
+        path.as_ref().filter(|_| input.stop_before_target),
+    ) {
+        (None, Some(path)) => {
+            let mut candidates = definition
+                .nodes
+                .iter()
+                .filter(|node| path.contains(node.id.as_str()) && registry.is_trigger(&node.kind));
+            let trigger = candidates.next().ok_or_else(|| {
+                Error::Invalid("connect the target node to a trigger before loading input".into())
+            })?;
+            if candidates.next().is_some() {
+                return Err(Error::Invalid(
+                    "choose which upstream trigger to use for loading input".into(),
+                ));
+            }
+            Some(trigger.id.as_str())
+        }
+        (trigger, _) => trigger,
+    };
+    let trigger = definition
+        .select_trigger(registry, trigger_node)
+        .map_err(|error| Error::Invalid(error.to_string()))?;
+    if path
+        .as_ref()
+        .is_some_and(|path| !path.contains(trigger.id.as_str()))
+    {
+        return Err(Error::Invalid(
+            "select a trigger that reaches the target node".into(),
+        ));
+    }
     let start = queue::Start {
         node: Some(&trigger.id),
         settings: input.settings.or(Some(&saved.settings.0)),
-        stop_node: input.target_node,
-        trace_detail: input.trace_detail && input.draft.is_some(),
+        stop_node: history_test.map(|source| source.node).or(input.target_node),
+        stop_before_target: input.stop_before_target,
+        trace_detail: (input.trace_detail && input.draft.is_some())
+            || !input.breakpoint_nodes.is_empty(),
+        history_source: historical.map(|source| (source.run, source.node)),
+        breakpoint_nodes: input.breakpoint_nodes,
         version: (definition == &saved.definition.0
             && input
                 .settings
@@ -91,7 +238,7 @@ pub async fn start(
         .then_some(saved.draft_version),
         ..queue::Start::new("manual", queue::RunMode::Manual)
     };
-    let Some(source_id) = input.reuse_run else {
+    let (Some(source_id), Some(source), Some(mut tx)) = (source_id, source, tx) else {
         return queue::enqueue(
             pool,
             tenant,
@@ -103,37 +250,91 @@ pub async fn start(
         .await?
         .ok_or(Error::NotFound("flow"));
     };
-    let (Some(mut path), Some(target)) = (path, input.target_node) else {
+    let (Some(mut path), Some(target)) = (path, reuse_target) else {
         return Err(Error::Invalid(
             "reusing output requires a target node".into(),
         ));
     };
-    path.remove(target);
+    if historical.is_none() || history_test.is_some() {
+        path.remove(target);
+    }
     if definition
         .nodes
         .iter()
         .any(|node| node.kind == wormation_engine::APPROVAL_KIND && path.contains(node.id.as_str()))
     {
         return Err(Error::Conflict(
-            "upstream approvals cannot be reused; use Run through this node",
+            "upstream approvals cannot be reused; run the flow from its trigger to test this path",
         ));
     }
-    let mut tx = pool.begin().await.map_err(wormation_db::DbError::from)?;
-    let source = queue::reuse_source(&mut *tx, tenant, input.flow, source_id)
-        .await?
-        .ok_or(Error::Conflict(
-            "select a finished run with retained output from this flow",
-        ))?;
     let old_trigger = source
         .definition
         .select_trigger(registry, source.trigger_node.as_deref())
         .map_err(|error| Error::Invalid(error.to_string()))?;
     if old_trigger.id != trigger.id
         || !compatible(definition, &source.definition, &path, source.manual)
+        || !definition
+            .incoming(target)
+            .eq(source.definition.incoming(target))
     {
         return Err(Error::Conflict(
-            "the upstream graph or trigger changed; use Run through this node",
+            "the upstream graph or trigger changed; use Load input",
         ));
+    }
+    let ancestors: Vec<_> = path.into_iter().collect();
+    if historical.is_some() {
+        let same_target = definition
+            .node(target)
+            .zip(source.definition.node(target))
+            .is_some_and(|(current, old)| {
+                current.kind == old.kind
+                    && registry.input_ports(current) == registry.input_ports(old)
+            });
+        if !same_target {
+            return Err(Error::Conflict(
+                "the source node type or input ports changed",
+            ));
+        }
+        if source.environment.as_deref()
+            != start
+                .settings
+                .and_then(|settings| settings.environment.as_deref())
+        {
+            return Err(Error::Conflict("the execution environment changed"));
+        }
+        let (missing, binary) =
+            queue::historical_payload_state(&mut tx, tenant, source_id, &ancestors).await?;
+        if missing {
+            return Err(Error::Conflict(
+                "the source run is missing retained output items",
+            ));
+        }
+        if binary {
+            return Err(Error::Conflict(
+                "recorded data containing binary file references cannot be reused",
+            ));
+        }
+        let states = queue::node_states(&mut *tx, tenant, source_id).await?;
+        if history_test.is_some() {
+            let has_input = definition.incoming(target).any(|edge| {
+                states
+                    .iter()
+                    .any(|state| state.node_id == edge.from && state.count(&edge.from_port) > 0)
+            });
+            if !has_input {
+                return Err(Error::Conflict("the recorded input contains no items"));
+            }
+        } else if !states.iter().any(|state| {
+            state.node_id == target
+                && (state.status == wormation_db::RunStatus::Succeeded
+                    || (state.status == wormation_db::RunStatus::Skipped
+                        && definition.node(target).is_some_and(|node| node.disabled)
+                        && state.item_counts.0.values().any(|&count| count > 0)))
+        }) {
+            return Err(Error::Conflict(
+                "the source node has no completed output checkpoint",
+            ));
+        }
     }
     let run = queue::enqueue(
         &mut *tx,
@@ -154,14 +355,21 @@ pub async fn start(
             .map_err(wormation_db::DbError::from)?;
     if source.variables.0 != variables.0 {
         return Err(Error::Conflict(
-            "environment variables changed; use Run through this node",
+            "environment variables changed; use Load input",
         ));
     }
-    let ancestors: Vec<_> = path.into_iter().collect();
-    let copied = queue::copy_completed(&mut tx, tenant, run, source_id, Some(&ancestors)).await?;
+    let copied = queue::copy_completed(
+        &mut tx,
+        tenant,
+        run,
+        source_id,
+        Some(&ancestors),
+        historical.is_some(),
+    )
+    .await?;
     if copied != ancestors.len() as u64 {
         return Err(Error::Conflict(
-            "the source run did not finish all upstream nodes; use Run through this node",
+            "the source run did not finish all upstream nodes; use Load input",
         ));
     }
     tx.commit().await.map_err(wormation_db::DbError::from)?;
@@ -414,6 +622,18 @@ pub async fn cancel(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<wormation_d
         .ok_or(Error::Conflict("run is not active"))
 }
 
+pub async fn continue_breakpoint(
+    pool: &PgPool,
+    tenant: Uuid,
+    run: Uuid,
+    pause: Uuid,
+) -> Result<()> {
+    if !queue::continue_breakpoint(pool, tenant, run, pause).await? {
+        return Err(Error::Conflict("that breakpoint pause is no longer active"));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RetryFrom {
@@ -443,6 +663,9 @@ pub async fn retry(
         )),
         RetryResult::RequiresFreshApproval => Err(Error::Conflict(
             "approval decisions cannot be reused; retry from the start",
+        )),
+        RetryResult::HistoricalSource => Err(Error::Conflict(
+            "repeat this run from the editor with its recorded source",
         )),
     }
 }

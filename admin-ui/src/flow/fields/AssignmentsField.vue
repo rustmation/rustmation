@@ -6,10 +6,9 @@ import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
-import ExpressionButton from './ExpressionButton.vue'
-import { allowMapping, insertMapping } from '../dataMapping'
+import ExpressionModeField from './ExpressionModeField.vue'
 
-const props = defineProps<{ nodeId: string; runId?: string; readonly?: boolean }>()
+defineProps<{ nodeId: string; runId?: string; readonly?: boolean }>()
 type Assignment = { name: string; value: string; type?: string }
 const TYPES = ['auto', 'string', 'number', 'boolean', 'json'].map((t) => ({ value: t, label: t }))
 
@@ -18,10 +17,6 @@ const rows = computed(() => model.value ?? [])
 
 function update(i: number, patch: Partial<Assignment>) {
   model.value = rows.value.map((r, j) => (j === i ? { ...r, ...patch } : r))
-}
-function map(event: DragEvent, index: number, current: string) {
-  const value = insertMapping(event, current, !props.readonly)
-  if (value !== undefined) update(index, { value })
 }
 </script>
 
@@ -53,23 +48,23 @@ function map(event: DragEvent, index: number, current: string) {
           <X />
         </Button>
       </div>
-      <div class="flex items-center gap-1">
+      <ExpressionModeField
+        v-if="!readonly"
+        :model-value="row.value"
+        :node-id="nodeId"
+        :run-id="runId"
+        :input-id="`${nodeId}-assignment-${i}`"
+        :label="row.name || `Assignment ${i + 1}`"
+        placeholder="Value"
+        @update:model-value="update(i, { value: String($event) })"
+      />
+      <template v-else>
         <Input
           :model-value="row.value"
-          placeholder="value or {{ $json.field }}"
           class="h-8 font-mono"
-          @update:model-value="update(i, { value: String($event) })"
-          @dragover="allowMapping($event, !readonly)"
-          @drop="map($event, i, row.value)"
+          readonly
         />
-        <ExpressionButton
-          v-if="!readonly"
-          :value="row.value"
-          :node-id="nodeId"
-          :run-id="runId"
-          @apply="update(i, { value: $event })"
-        />
-      </div>
+      </template>
     </div>
     <Button
       variant="ghost"

@@ -79,7 +79,7 @@ pub async fn targets(
                 coalesce(v.definition @? '$.nodes[*] ? (@.type == \"trigger.error\")', false) AS error_trigger
            FROM flows f LEFT JOIN flow_versions v
              ON v.tenant_id = f.tenant_id AND v.flow_id = f.id AND v.version = f.published_version
-          WHERE f.tenant_id = $1 AND f.id = ANY($2)",
+           WHERE f.tenant_id = $1 AND f.id = ANY($2) AND f.package_name IS NULL",
     )
     .bind(tenant)
     .bind(ids)

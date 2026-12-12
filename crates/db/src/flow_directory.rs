@@ -93,7 +93,7 @@ pub async fn list(
                 ) END
              ) AS started_at WHERE $4
          ) latest ON true
-         WHERE f.tenant_id = $1 ORDER BY lower(f.name), f.id",
+         WHERE f.tenant_id = $1 AND f.package_name IS NULL ORDER BY lower(f.name), f.id",
     )
     .bind(tenant)
     .bind(published)
@@ -143,11 +143,12 @@ pub async fn subflows(
              CROSS JOIN LATERAL rustmation_flow_call_targets(
                  CASE WHEN $3 THEN source_version.definition ELSE source.definition END
              ) calls
-             LEFT JOIN flows target ON target.tenant_id = $1
+              LEFT JOIN flows target ON target.tenant_id = $1
                  AND target.id = CASE WHEN pg_input_is_valid(calls.target, 'uuid') THEN calls.target::uuid END
+                 AND target.package_name IS NULL
              LEFT JOIN flow_versions target_version ON $3 AND target_version.tenant_id = $1
                   AND target_version.flow_id = target.id AND target_version.version = target.published_version
-             WHERE source.tenant_id = $1 AND source.id = $2
+              WHERE source.tenant_id = $1 AND source.id = $2 AND source.package_name IS NULL
              ORDER BY lower(target.name) NULLS LAST, calls.target LIMIT $5 OFFSET $4
          )
          SELECT p.id, p.name, coalesce(d.path, '{}') AS folder_path, p.call_sites,
@@ -332,22 +333,29 @@ pub async fn delete_folder(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<()> 
     Ok(())
 }
 
-pub async fn move_flow(
+pub async fn move_flows(
     pool: &PgPool,
     tenant: Uuid,
-    id: Uuid,
+    ids: &[Uuid],
     folder: Option<Uuid>,
 ) -> Result<bool> {
     let mut tx = pool.begin().await?;
+    lock_folders(&mut tx, tenant).await?;
     require_folder(&mut tx, tenant, folder).await?;
-    let updated = sqlx::query("UPDATE flows SET folder_id = $3 WHERE tenant_id = $1 AND id = $2")
-        .bind(tenant)
-        .bind(id)
-        .bind(folder)
-        .execute(&mut *tx)
-        .await?;
+    let updated = sqlx::query(
+        "UPDATE flows SET folder_id = $3
+         WHERE tenant_id = $1 AND id = ANY($2) AND package_name IS NULL",
+    )
+    .bind(tenant)
+    .bind(ids)
+    .bind(folder)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() != ids.len() as u64 {
+        return Ok(false);
+    }
     tx.commit().await?;
-    Ok(updated.rows_affected() != 0)
+    Ok(true)
 }
 
 #[derive(PartialEq, Eq)]
@@ -367,7 +375,7 @@ pub async fn update_tags(
 ) -> Result<TagUpdate> {
     let mut tx = pool.begin().await?;
     let Some((version, current)) = sqlx::query_as::<_, (i64, Option<Json<Vec<String>>>)>(
-        "SELECT draft_version, settings->'tags' FROM flows WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+        "SELECT draft_version, settings->'tags' FROM flows WHERE tenant_id = $1 AND id = $2 AND package_release_id IS NULL FOR UPDATE",
     )
     .bind(tenant)
     .bind(id)

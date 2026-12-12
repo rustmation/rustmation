@@ -11,8 +11,8 @@ records the version it used when a saved version was available.
 . Activate a published flow using the *Active* switch. Deactivation removes the
   production trigger registrations and preserves the published version.
 
-Use *Versions* to compare any saved version with the current draft. *Restore as
-draft* saves a new version without changing the published one. By default,
+Use the *Version history* button (document with a clock) to compare any saved version with
+the current draft. *Restore as draft* saves a new version without changing the published one. By default,
 editors can publish. Set `WORMATION_PUBLISH_ADMIN_ONLY=true` on each server
 replica to require a tenant administrator.
 
@@ -24,10 +24,15 @@ production controls. In MCP, use `publish_flow` with the reviewed version number
 
 == Variables
 
-In *Environments*, editors can look up non-secret JSON values. Tenant
-administrators can add, edit, or remove values under *Admin settings* →
-*Environment variables*.
-Choose an environment in the flow settings, or leave it empty to use `default`.
+In *Environments*, editors can search the tenant's environments and look up
+non-secret JSON values. Use *Manage variables* to open the selected environment
+in *Admin settings* → *Environment variables*. Tenant administrators can create
+environments and add, edit, or remove variables there. An environment remains
+available when it has no variables. Every tenant has a `default` environment.
+
+Choose an environment from the list in *Flow settings*. Simply browsing the
+environment list does not change any flow. The flow's draft uses the choice once
+applied; production triggers stay on the published assignment until you publish.
 Expressions can reference values as `\{{ $vars.region }}` or
 `\{{ $vars["service-url"] }}`. Variable edits apply to future runs; queued and
 running executions keep the values snapshotted when they were enqueued.

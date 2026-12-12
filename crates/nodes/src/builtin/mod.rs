@@ -40,6 +40,7 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     registry.register(Arc::new(triggers::Respond));
     registry.register(Arc::new(subflow::Start));
     registry.register(Arc::new(subflow::Execute));
+    registry.register(Arc::new(subflow::CallPackage));
     registry.register(Arc::new(basic::NoOp));
     registry.register(Arc::new(basic::Note));
     registry.register(Arc::new(basic::Log));

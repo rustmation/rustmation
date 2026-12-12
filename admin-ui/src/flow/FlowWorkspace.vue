@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { clone, create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
 import { Background, type Connection, ConnectionLineType, Controls, type Edge, type EdgeMouseEvent, type FinalConnectionState, MiniMap, type Node, type NodeMouseEvent, type OnBeforeDelete, PanOnScrollMode, VueFlow, useConnection, useVueFlow } from '@xyflow/vue'
-import { Bug, History, Info, Play, Save, Search, Settings, SlidersHorizontal, Sparkles, Square, StickyNote, TriangleAlert } from '@lucide/vue'
+import { ArrowLeft, Bug, FileClock, FileJson, History, Info, Play, Save, Search, Settings, Sparkles, Square, StickyNote, Trash2, TriangleAlert } from '@lucide/vue'
 import { useElementBounding, useWindowSize } from '@vueuse/core'
 import { ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot } from 'reka-ui'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, useId, watch, watchEffect } from 'vue'
-import { onBeforeRouteLeave, useRoute } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import '@xyflow/vue/dist/style.css'
 
+import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
 import JsonTextarea from '@/components/JsonTextarea.vue'
-import { errorMessage, flowClient, runClient, versionClient } from '@/api/client'
+import { errorMessage, flowClient, packageClient, runClient, versionClient } from '@/api/client'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -19,8 +20,10 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { useConfirm } from '@/composables/useConfirm'
 import { AssistantPurpose } from '@/gen/wormation/v1/assistant_pb'
 import { type Flow, type FlowFolder, FlowSchema, FlowSettingsSchema, type NodeSettings } from '@/gen/wormation/v1/flow_pb'
+import { HistoricalRunMode } from '@/gen/wormation/v1/run_pb'
 import { setPageTitle } from '@/lib/pageTitle'
 import { useFlowStore } from '@/stores/flows'
 import { useAuthStore } from '@/stores/auth'
@@ -30,6 +33,7 @@ import DebugPanel from './DebugPanel.vue'
 import RunTracePanel from './RunTracePanel.vue'
 import ExecutionError from './ExecutionError.vue'
 import ExecutionsDrawer from './ExecutionsDrawer.vue'
+import FlowBreadcrumbs from './FlowBreadcrumbs.vue'
 import FlowEdge from './FlowEdge.vue'
 import FlowNode from './FlowNode.vue'
 import FolderPicker from './FolderPicker.vue'
@@ -37,36 +41,43 @@ import NodeActions from './NodeActions.vue'
 import NodePalette from './NodePalette.vue'
 import QuickAddPopup from './QuickAddPopup.vue'
 import NodeSidePanel from './NodeSidePanel.vue'
+import PackageMemberTestDialog from './PackageMemberTestDialog.vue'
 import TagPicker from './TagPicker.vue'
 import TriggerPanel from './TriggerPanel.vue'
 import VersionDialog from './VersionDialog.vue'
 import { type EdgeData, NODE_COMPONENT, type NodeData, fromGraph, graphEdge, nextNodeId, parseConfig, port, toGraph } from './convert'
 import { dataPolicies } from './dataPolicy'
-import { debugEntries, debugLogNames, edgeItems, failedNode, LOG_NODE_TYPE } from './runview'
+import { debugEntries, debugLogNames, edgeItems, failedNode, formatTime, LOG_NODE_TYPE, totalItems } from './runview'
 import { editorEnvironment } from './environment'
 import { type AssistantEntry, editorAssistant } from './assistant'
 import { connectionAvailable, insertionPorts, sameConnection, splitEdge } from './connections'
 import { copyGraph, duplicateGraph, EditorHistory, layoutGraph, preservesTrigger } from './editorCommands'
 import { type Config, DRAG_TYPE, bypassPort, defaultConfig, hasRuntimePorts, inputPorts, outputPorts } from './schema'
 import type { PortNeed } from './nodeSearch'
+import { flowPackage } from './packageContext'
 import { type QuickAddLink, type XY, inputPortFree, outputKey, overlaps, placeAtPoint, quickAddConnection, quickAddKey } from './quickAdd'
 import { rememberNodeType } from './recentNodes'
 
 const props = defineProps<{ id: string }>()
 const route = useRoute()
+const router = useRouter()
 const store = useFlowStore()
 const run = useRunStore()
 const { screenToFlowPosition, flowToScreenPosition, fitView, getViewport, setViewport, setCenter, getInternalNode, addSelectedNodes, addSelectedEdges, deleteElements } = useVueFlow<Node<NodeData>, Edge<EdgeData>>()
 const auth = useAuthStore()
+const confirm = useConfirm()
 const DELETE_KEYS = ['Delete', 'Backspace']
 const ZOOM_KEYS = ['Meta', 'Control']
 const FIT_VIEW_OPTIONS = { maxZoom: 1 }
 const arrowId = `flow-arrow-${useId()}`
-const arrowColors = { main: 'var(--flow-edge-color)', error: 'var(--destructive)' }
+const arrowColors = { main: 'var(--flow-edge-color)', routed: 'var(--success)', error: 'var(--destructive)' }
 
 const loaded = ref(false)
 const loadError = ref('')
 const name = ref('')
+const packageName = ref('')
+const packageSnapshot = ref(false)
+provide(flowPackage, packageName)
 watchEffect(() => {
   if (route.name === 'flow' && route.params.id === props.id) {
     const fallbackTitle = route.meta.title
@@ -81,6 +92,28 @@ const versionMode = ref<'history' | 'publish'>('history')
 const activating = ref(false)
 const nodes = ref<Node<NodeData>[]>([])
 const edges = ref<Edge<EdgeData>[]>([])
+const breakpoints = shallowRef(new Set<string>())
+const honorBreakpoints = ref(false)
+const markedNodeIds = computed(() => nodes.value.filter((node) => breakpoints.value.has(node.id)).map((node) => node.id))
+const continuing = ref(false)
+type RecordedData = {
+  selection: 'node' | 'execution'
+  runId: string
+  nodeId: string
+  type: string
+  label: string
+  timestamp: string
+  trigger: string
+  wiring: string
+  hasInput: boolean
+  hasOutput: boolean
+}
+const recorded = shallowRef<RecordedData>()
+watch(() => props.id, () => {
+  recorded.value = undefined
+  breakpoints.value = new Set()
+  honorBreakpoints.value = false
+})
 const selectedId = ref<string>()
 const selectedEdgeId = ref<string>()
 const canvas = ref<HTMLElement>()
@@ -89,7 +122,7 @@ const nodePanel = ref<InstanceType<typeof NodeSidePanel>>()
 const { width: windowWidth } = useWindowSize({ includeScrollbar: false })
 const { left: canvasLeft } = useElementBounding(canvas, { windowScroll: false })
 // Leave space for the canvas after accounting for the palette's current width.
-const maxNodeEditorWidth = computed(() => Math.min(900, Math.max(0, Math.floor((windowWidth.value - canvasLeft.value) * 0.8))))
+const maxNodePanelWidth = computed(() => Math.max(0, Math.floor((windowWidth.value - canvasLeft.value) * 0.8)))
 const nodeMenu = ref<{ id: string; point?: { x: number; y: number } }>()
 const canvasMenuPoint = ref<XY>()
 const canvasMenuReference = computed(() => {
@@ -104,7 +137,15 @@ const showDebug = ref(false)
 const traceJump = ref<{ nodeId: string; key: number }>()
 const debugPanelId = useId()
 const debugRun = shallowRef<{ id: string; names: ReadonlyMap<string, string> }>()
+const partialRun = shallowRef<{ id: string; nodeId: string; action: 'input' | 'test' }>()
+const inputTrigger = ref<string>()
+watch(selectedId, () => { inputTrigger.value = undefined })
 const showInput = ref(false)
+const runAfterInputEdit = shallowRef<() => Promise<void>>()
+const showMemberTest = ref(false)
+const memberTestTrigger = ref<string>()
+const memberInputLoad = shallowRef<{ draft: Flow; nodeId: string; items: string; environment: string }>()
+const memberSamples = ref({ items: '[{}]', environment: 'default' })
 const showSettings = ref(false)
 const showSearch = ref(false)
 const canvasSearch = ref('')
@@ -126,6 +167,7 @@ const folders = ref<FlowFolder[]>([])
 const knownTags = ref<string[]>([])
 const loadingFolders = ref(false)
 const applyingSettings = ref(false)
+const deletingFlow = ref(false)
 const errorFlows = ref<{ value: string; label: string }[]>([])
 const errorFlowOptions = computed(() => {
   const selected = pendingSettings.value.errorFlowId
@@ -138,6 +180,12 @@ const errorFlowOptions = computed(() => {
 const policyOptions = dataPolicies.map(({ label, policy }) => ({ label, value: String(policy) }))
 const policyDetail = computed(() => dataPolicies.find(({ policy }) => policy === pendingSettings.value.dataPolicy)?.detail)
 
+async function loadFolderCatalogue() {
+  const result = await flowClient.listFlowFolders({})
+  folders.value = result.folders
+  knownTags.value = result.tags
+}
+
 async function openSettings() {
   pendingSettings.value = clone(FlowSettingsSchema, flowSettings.value)
   pendingFolder.value = folderId.value
@@ -148,10 +196,7 @@ async function openSettings() {
       errorFlows.value = flows.filter((flow) => flow.hasErrorTrigger && flow.id !== props.id)
         .map((flow) => ({ value: flow.id, label: flow.name }))
     }).catch((error: unknown) => fail(error, 'Could not load error flows')),
-    flowClient.listFlowFolders({}).then((result) => {
-      folders.value = result.folders
-      knownTags.value = result.tags
-    }).catch((error: unknown) => fail(error, 'Could not load folders and tags'))
+    loadFolderCatalogue().catch((error: unknown) => fail(error, 'Could not load folders and tags'))
       .finally(() => { loadingFolders.value = false }),
   ])
 }
@@ -162,7 +207,7 @@ function selectPolicy(value: string | undefined) {
 }
 
 async function applySettings() {
-  if (applyingSettings.value) return
+  if (applyingSettings.value || deletingFlow.value) return
   applyingSettings.value = true
   try {
     const destination = pendingFolder.value
@@ -179,9 +224,36 @@ async function applySettings() {
   }
 }
 
+async function deleteFlow() {
+  if (readonly.value || packageName.value || applyingSettings.value || saving.value || deletingFlow.value) return
+  const id = props.id
+  deletingFlow.value = true
+  try {
+    const accepted = await confirm({
+      title: 'Delete flow',
+      message: `Delete “${name.value.trim() || 'Untitled flow'}” and all of its executions?`
+        + (unsaved.value ? ' Unsaved changes will also be lost.' : ''),
+      confirmLabel: 'Delete',
+      destructive: true,
+    })
+    if (!accepted || route.params.id !== id) return
+    await flowClient.deleteFlow({ id })
+    if (route.params.id !== id) return
+    // The deletion confirmation already covered discarding the editor draft.
+    savedSnapshot.value = snapshot(stash.value)
+    showSettings.value = false
+    toast.success('Flow deleted')
+    await router.replace({ name: 'flows' })
+  } catch (error) {
+    fail(error, 'Could not delete flow')
+  } finally {
+    deletingFlow.value = false
+  }
+}
+
 // While a past execution is open, the editable graph is parked here.
 const stash = ref<{ nodes: Node<NodeData>[]; edges: Edge<EdgeData>[] }>()
-const readonly = computed(() => !!stash.value || !auth.editor)
+const readonly = computed(() => !!stash.value || packageSnapshot.value || !auth.editor)
 const canAddStickyNote = computed(() => loaded.value && !readonly.value && store.typeMap.has('core.note'))
 const activeEdge = computed(() =>
   !readonly.value && loaded.value && selectedEdgeId.value && !selectedId.value
@@ -259,10 +331,13 @@ function fail(err: unknown, summary = 'Request failed') {
 }
 
 // --- dirty tracking -------------------------------------------------------
-const snapshot = () =>
-  JSON.stringify({ name: name.value, settings: flowSettings.value, ...fromGraph(nodes.value, edges.value) })
+const snapshot = (graph = { nodes: nodes.value, edges: edges.value }) =>
+  JSON.stringify({ name: name.value, settings: flowSettings.value, ...fromGraph(graph.nodes, graph.edges) })
 const savedSnapshot = ref('')
 const dirty = computed(() => loaded.value && !readonly.value && snapshot() !== savedSnapshot.value)
+const unsaved = computed(() => stash.value
+  ? auth.editor && !packageSnapshot.value && snapshot(stash.value) !== savedSnapshot.value
+  : dirty.value)
 watch(snapshot, () => {
   if (loaded.value && !readonly.value && !applyingHistory && !dragging && !batching) recordHistory()
 }, { flush: 'post' })
@@ -292,12 +367,15 @@ onMounted(async () => {
     await store.loadNodeTypes()
     const { flow } = await flowClient.getFlow({ id: props.id })
     if (!flow) throw new Error('flow not found')
+    packageName.value = flow.packageName
+    packageSnapshot.value = flow.packageSnapshot
     folderId.value = flow.folderId
+    if (flow.folderId) void loadFolderCatalogue().catch(() => { /* The folder trail is optional. */ })
     applySavedFlow(flow)
     loaded.value = true
     recordHistory()
     runInput.value = localStorage.getItem(inputKey()) ?? '{}'
-    if (typeof route.query.run === 'string') await openRun(route.query.run)
+    await openExecutionFromRoute()
   } catch (err) {
     loadError.value = errorMessage(err)
   }
@@ -313,10 +391,15 @@ onUnmounted(() => {
   run.clear()
 })
 
-onBeforeRouteLeave(() => !dirty.value || window.confirm('Discard unsaved changes?'))
+function confirmLeave() {
+  return !unsaved.value || window.confirm('Discard unsaved changes?')
+}
+
+onBeforeRouteLeave(confirmLeave)
+onBeforeRouteUpdate((to, from) => to.params.id === from.params.id || confirmLeave())
 
 function onUnload(e: BeforeUnloadEvent) {
-  if (dirty.value) e.preventDefault()
+  if (unsaved.value) e.preventDefault()
 }
 
 function onKey(e: KeyboardEvent) {
@@ -341,7 +424,7 @@ function onKey(e: KeyboardEvent) {
     void save()
   } else if (e.key === 'Enter') {
     e.preventDefault()
-    void execute()
+    void executeFlow()
   } else if (e.key.toLowerCase() === 'k') {
     e.preventDefault()
     openCanvasSearch()
@@ -499,7 +582,7 @@ const canvasResults = computed(() => {
 })
 
 async function save() {
-  if (readonly.value || saving.value) return
+  if (readonly.value || saving.value || deletingFlow.value) return
   saving.value = true
   try {
     const savingSnapshot = snapshot()
@@ -1030,6 +1113,10 @@ const beforeDelete: OnBeforeDelete<Node<NodeData>, Edge<EdgeData>> = async ({ no
 
 function onNodesDeleted(removed: Node<NodeData>[]) {
   if (removed.some((node) => node.id === selectedId.value)) selectedId.value = undefined
+  const remaining = new Set(breakpoints.value)
+  let changed = false
+  for (const node of removed) changed = remaining.delete(node.id) || changed
+  if (changed) breakpoints.value = remaining
 }
 
 async function deleteNode(id: string, focusCanvas = false) {
@@ -1041,7 +1128,8 @@ async function deleteNode(id: string, focusCanvas = false) {
 }
 
 // --- execution --------------------------------------------------------------
-const runBusy = computed(() => starting.value || run.active)
+const runBusy = computed(() => starting.value || run.active
+  || (!!debugRun.value && debugRun.value.id === run.runId && !run.state && !run.watchError))
 const runInput = ref('{}')
 const inputKey = () => `rustmation.input.${props.id}`
 const inputError = computed(() => {
@@ -1123,9 +1211,247 @@ async function showFailedNode(node: Node<NodeData> | undefined) {
   nodePanel.value?.focusError()
 }
 
-async function execute(targetNodeId?: string, reuse = false) {
+const incomingByNode = computed(() => {
+  const incoming = new Map<string, Edge<EdgeData>[]>()
+  for (const edge of edges.value) {
+    const list = incoming.get(edge.target) ?? []
+    list.push(edge)
+    incoming.set(edge.target, list)
+  }
+  return incoming
+})
+
+const upstreamIds = computed(() => {
+  const upstream = new Set<string>()
+  const pending = selectedId.value ? [selectedId.value] : []
+  while (pending.length) {
+    const nodeId = pending.pop()
+    if (!nodeId) continue
+    for (const edge of incomingByNode.value.get(nodeId) ?? []) {
+      if (upstream.has(edge.source) || edge.source === selectedId.value) continue
+      upstream.add(edge.source)
+      pending.push(edge.source)
+    }
+  }
+  return upstream
+})
+const upstreamNodes = computed<{ value: string; label: string }[]>((previous) => {
+  const options = nodes.value.filter((node) => upstreamIds.value.has(node.id)).map((node) => ({
+    value: node.id, label: node.data?.name || store.typeMap.get(node.data?.type ?? '')?.displayName || node.id,
+  }))
+  if (previous?.length === options.length
+    && options.every((option, i) => option.value === previous[i]?.value && option.label === previous[i]?.label)) {
+    return previous
+  }
+  return options
+})
+const inputTriggers = computed(() => {
+  const triggers = upstreamNodes.value.filter(({ value }) => packageName.value
+    ? memberTestTriggers.value.some((trigger) => trigger.value === value)
+    : typeOf(value)?.trigger)
+  return triggers.map(({ value, label }) => ({ value, label: label === value ? label : `${label} (${value})` }))
+})
+const inputTriggerId = computed(() => {
+  const previous = inputTrigger.value ?? runStatus.value?.triggerNodeId
+  if (inputTriggers.value.some(({ value }) => value === previous)) return previous
+  return inputTriggers.value.length === 1 ? inputTriggers.value[0]?.value : undefined
+})
+const inputSources = computed(() => (incomingByNode.value.get(selectedId.value ?? '') ?? []).map((edge) => ({
+  id: edge.id,
+  label: `${nodes.value.find((node) => node.id === edge.source)?.data?.name || edge.source} · ${port(edge.sourceHandle)} → ${port(edge.targetHandle)}`,
+})))
+
+function inputWiring(id: string) {
+  return JSON.stringify((incomingByNode.value.get(id) ?? []).map((edge) => [
+    edge.source, port(edge.sourceHandle), port(edge.targetHandle),
+  ]))
+}
+
+const recordedNode = computed(() => {
+  const source = recorded.value
+  const node = source && nodes.value.find((candidate) => candidate.id === source.nodeId)
+  return node?.data?.type === source?.type ? node : undefined
+})
+const recordedWiringMatches = computed(() => !!recordedNode.value
+  && inputWiring(recordedNode.value.id) === recorded.value?.wiring)
+const selectedRecorded = computed(() => !stash.value && recordedNode.value?.id === selectedId.value
+  ? recorded.value : undefined)
+const canSelectExecution = computed(() => auth.editor && auth.operator && !packageName.value && !packageSnapshot.value)
+const canAttachRecorded = computed(() => !!stash.value && canSelectExecution.value
+  && !!runStatus.value?.finishedAt && !runStatus.value.dataDiscarded
+  && !!selected.value?.data && selected.value.data.type !== 'core.note')
+const canReplayRecorded = computed(() => !!recorded.value?.hasOutput && recordedWiringMatches.value)
+const usingExecution = computed(() => recorded.value?.selection === 'execution')
+
+function useRecordedData() {
+  const status = runStatus.value
+  const node = selected.value
+  if (!canAttachRecorded.value || !status || !node?.data) return
+  const state = run.nodes.get(node.id)
+  attachRecorded({
+    selection: 'node',
+    runId: status.id,
+    nodeId: node.id,
+    type: node.data.type,
+    label: node.data.name || typeOf(node.id)?.displayName || node.id,
+    timestamp: status.createdAt,
+    trigger: status.triggerNodeId || status.trigger,
+    wiring: inputWiring(node.id),
+    hasInput: (incomingByNode.value.get(node.id) ?? []).some((edge) => (edgeItems(run.nodes, edge) ?? 0) > 0),
+    hasOutput: state?.status === 'succeeded' || (!!node.data.disabled && totalItems(state) > 0),
+  })
+}
+
+function attachRecorded(source: RecordedData) {
+  const draftNode = (stash.value?.nodes ?? nodes.value).find((candidate) => candidate.id === source.nodeId)
+  if (draftNode?.data?.type !== source.type) {
+    toast.error('The recorded node was removed or replaced in the current draft.')
+    return
+  }
+  recorded.value = source
+  backToEditor()
+  if (source.selection === 'execution') {
+    selectedId.value = undefined
+    return
+  }
+  openNodeDetails(source.nodeId)
+  void nextTick(() => {
+    if (selectedId.value !== source.nodeId || recorded.value !== source) return
+    nodePanel.value?.openRecordedData()
+    centerCanvasOnNode(draftNode)
+  })
+}
+
+function toggleBreakpoint(nodeId: string) {
+  if (readonly.value || packageName.value || !auth.operator) return
+  const next = new Set(breakpoints.value)
+  if (!next.delete(nodeId)) {
+    if (next.size >= 50) {
+      toast.error('A debug run can have up to 50 breakpoints.')
+      return
+    }
+    next.add(nodeId)
+  }
+  breakpoints.value = next
+}
+
+const memberTestTriggers = computed(() => nodes.value.flatMap((node) =>
+  node.data?.type === 'trigger.subflow' && !node.data.disabled
+    ? [{ value: node.id, label: node.data.name ? `${node.data.name} (${node.id})` : node.id }]
+    : [],
+))
+const canTestMember = computed(() => !!packageName.value && loaded.value && !readonly.value
+  && !dirty.value && !saving.value && !runBusy.value && !!memberTestTriggers.value.length)
+
+function openMemberTest(triggerNodeId = selectedId.value) {
+  if (!canTestMember.value) return
+  memberTestTrigger.value = memberTestTriggers.value.find(({ value }) => value === triggerNodeId)?.value
+  showMemberTest.value = true
+}
+
+function canTest(id: string) {
+  const source = !stash.value && recorded.value?.nodeId === id ? recorded.value : undefined
+  if (source && !typeOf(id)?.trigger) {
+    return source.hasInput && recordedWiringMatches.value
+      && !recordedNode.value?.data?.disabled && !recordedNode.value?.data?.pinData
+  }
+  if (typeOf(id)?.trigger) {
+    return !packageName.value || (canTestMember.value && memberTestTriggers.value.some(({ value }) => value === id))
+  }
+  if (packageName.value && (partialRun.value?.id !== run.runId || partialRun.value?.nodeId !== id)) return false
+  const status = runStatus.value
+  return !!run.runId && !!status?.finishedAt && !status.dataDiscarded
+    && (selectedId.value !== id || !inputTriggerId.value || inputTriggerId.value === status.triggerNodeId)
+    && (incomingByNode.value.get(id) ?? []).some((edge) => (edgeItems(run.nodes, edge) ?? 0) > 0)
+}
+
+async function nodeAction(nodeId: string, action: 'input' | 'test') {
+  const changed = selectedId.value !== nodeId
+  if (changed) {
+    openNodeDetails(nodeId)
+    await nextTick()
+  }
+  if (action === 'input') nodePanel.value?.openInput()
+  if (readonly.value || runBusy.value) return
+  if (action === 'test' && !canTest(nodeId)) return
+  if (packageName.value) {
+    if (action === 'input' && inputTriggers.value.length) {
+      memberInputLoad.value = { draft: draft(), nodeId, ...memberSamples.value }
+    } else if (action === 'test') {
+      if (typeOf(nodeId)?.trigger) openMemberTest(nodeId)
+      else await testMemberNode(nodeId)
+    }
+    return
+  }
+  if (action === 'input' && !inputTriggerId.value) return
+  await execute(nodeId, action)
+}
+
+function followNodeRun(runId: string, definition: Flow, nodeId: string, action: 'input' | 'test') {
+  debugRun.value = { id: runId, names: debugLogNames(definition.nodes, action === 'test' ? nodeId : undefined) }
+  partialRun.value = { id: runId, nodeId, action }
+  void run.watch(runId)
+}
+
+function onMemberInputLoaded(runId: string, trigger: string, items: string, environment: string) {
+  const load = memberInputLoad.value
+  if (!load) return
+  memberSamples.value = { items, environment }
+  inputTrigger.value = trigger
+  followNodeRun(runId, load.draft, load.nodeId, 'input')
+}
+
+async function testMemberNode(nodeId: string) {
+  const triggerNode = runStatus.value?.triggerNodeId
+  if (!triggerNode || !run.runId) return
+  starting.value = true
+  try {
+    const definition = draft()
+    const { runId } = await packageClient.testPackageMemberNode({
+      target: { packageName: packageName.value, flowId: props.id, triggerNode },
+      draft: definition,
+      nodeId,
+      input: { case: 'reuseRunId', value: run.runId },
+    })
+    followNodeRun(runId, definition, nodeId, 'test')
+  } catch (err) {
+    fail(err, 'Could not test this node')
+  } finally {
+    starting.value = false
+  }
+}
+
+async function replayRecorded() {
+  const source = recorded.value
+  if (!source || !canReplayRecorded.value || runBusy.value || readonly.value) return
+  const accepted = await confirm({
+    title: 'Run flow with recorded output?',
+    message: `Reuse ${source.label} and its upstream checkpoints. Other reachable nodes, including sibling branches, can perform external actions.`,
+    confirmLabel: 'Run with recorded output',
+  })
+  if (accepted && recorded.value === source && canReplayRecorded.value) {
+    await execute(undefined, undefined, source)
+  }
+}
+
+function executeFlow() {
+  return usingExecution.value ? replayRecorded() : execute()
+}
+
+async function execute(
+  targetNodeId?: string,
+  action?: 'input' | 'test',
+  replay?: RecordedData,
+) {
+  if (packageName.value) {
+    if (!targetNodeId) openMemberTest()
+    return
+  }
+  const reuse = action === 'test' && !typeOf(targetNodeId)?.trigger
+  const source = replay ?? (reuse && recorded.value?.nodeId === targetNodeId ? recorded.value : undefined)
   if (!auth.operator || stash.value || (readonly.value && (targetNodeId || reuse)) || runBusy.value) return
-  if (inputError.value) {
+  if (inputError.value && !reuse && !source) {
+    runAfterInputEdit.value = () => execute(targetNodeId, action)
     showInput.value = true
     return
   }
@@ -1137,19 +1463,36 @@ async function execute(targetNodeId?: string, reuse = false) {
     const names = debugLogNames(definition.nodes, reuse ? targetNodeId : undefined)
     const { runId } = await runClient.startRun({
       flowId: props.id,
-      inputJson: runInput.value,
+      inputJson: reuse || source ? undefined : runInput.value,
       draft: auth.editor ? definition : undefined,
-      triggerNodeId: typeOf(targetNodeId)?.trigger ? targetNodeId : selectedTrigger,
-      targetNodeId,
-      reuseRunId: reuse ? run.runId : undefined,
+      triggerNodeId: source ? undefined : action === 'input' ? inputTriggerId.value : reuse ? runStatus.value?.triggerNodeId
+        : typeOf(targetNodeId)?.trigger ? targetNodeId : selectedTrigger,
+      targetNodeId: source ? undefined : targetNodeId,
+      reuseRunId: reuse && !source ? run.runId : undefined,
+      stopBeforeTarget: action === 'input',
+      historicalSource: source ? {
+        runId: source.runId,
+        nodeId: source.nodeId,
+        mode: replay ? HistoricalRunMode.REUSE_OUTPUT : HistoricalRunMode.TEST_NODE,
+      } : undefined,
+      breakpointNodeIds: auth.editor && (!action || (action === 'test' && honorBreakpoints.value))
+        ? markedNodeIds.value : [],
     })
     debugRun.value = { id: runId, names }
+    partialRun.value = targetNodeId && action ? { id: runId, nodeId: targetNodeId, action } : undefined
     void run.watch(runId)
   } catch (err) {
     fail(err, 'Could not start')
   } finally {
     starting.value = false
   }
+}
+
+function executeWithEditedInput() {
+  const start = runAfterInputEdit.value ?? executeFlow
+  runAfterInputEdit.value = undefined
+  showInput.value = false
+  void start()
 }
 
 function updateNodePresentation(patch: Partial<Pick<NodeData, 'name' | 'pinData'>>) {
@@ -1176,8 +1519,12 @@ async function stop() {
   }
 }
 
-async function openRun(runId: string, editorTest = false) {
+async function openRun(runId: string, mode: 'inspect' | 'test' | 'debug' = 'inspect', focusNodeId?: string) {
   if (!auth.operator) return
+  if (mode === 'debug' && (!canSelectExecution.value || runBusy.value)) {
+    toast.error('Select a recorded execution from an idle, editable flow.')
+    return
+  }
   executionRequest?.abort()
   const request = new AbortController()
   executionRequest = request
@@ -1185,20 +1532,49 @@ async function openRun(runId: string, editorTest = false) {
   try {
     const res = await runClient.getRun({ runId }, { signal: request.signal })
     if (request.signal.aborted || !res.definition || res.definition.id !== props.id) return
+    if (mode === 'debug') {
+      const state = res.state
+      const status = state?.run
+      if (!state || !status?.finishedAt || status.dataDiscarded) {
+        toast.error('Choose a finished execution with retained trigger data.')
+        return
+      }
+      const trigger = res.definition.nodes.find((node) => status.triggerNodeId
+        ? node.id === status.triggerNodeId : store.typeMap.get(node.type)?.trigger)
+      if (!trigger || !state.nodes.some((node) => node.nodeId === trigger.id && node.status === 'succeeded')) {
+        toast.error('This execution has no completed trigger output to replay.')
+        return
+      }
+      if (runBusy.value) return
+      attachRecorded({
+        selection: 'execution',
+        runId,
+        nodeId: trigger.id,
+        type: trigger.type,
+        label: trigger.name || store.typeMap.get(trigger.type)?.displayName || trigger.id,
+        timestamp: status.createdAt,
+        trigger: status.trigger,
+        wiring: '[]',
+        hasInput: false,
+        hasOutput: true,
+      })
+      return
+    }
     clearConnectionActions()
     nodeMenu.value = undefined
     if (!stash.value) stash.value = { nodes: nodes.value, edges: edges.value }
     ;({ nodes: nodes.value, edges: edges.value } = toGraph(res.definition))
     selectedId.value = undefined
-    debugRun.value = editorTest ? { id: runId, names: debugLogNames(res.definition.nodes) } : undefined
-    if (!editorTest) showDebug.value = false
+    debugRun.value = mode === 'test' ? { id: runId, names: debugLogNames(res.definition.nodes) } : undefined
+    if (mode !== 'test') showDebug.value = false
     if (res.state?.run && ['queued', 'running', 'waiting'].includes(res.state.run.status)) void run.watch(runId)
     else run.show(runId, res.state)
+    if (focusNodeId) openNodeDetails(focusNodeId)
     setTimeout(() => {
       if (run.runId === runId && !selectedId.value) void fitView(FIT_VIEW_OPTIONS)
     }, 50)
   } catch (err) {
-    if (!request.signal.aborted) fail(err, 'Could not open execution')
+    if (!request.signal.aborted) fail(err, mode === 'debug' ? 'Could not select execution for debugging' : 'Could not open execution')
   } finally {
     if (executionRequest === request) executionRequest = undefined
   }
@@ -1216,27 +1592,42 @@ function backToEditor() {
 }
 
 function onRunDeleted(id: string) {
+  if (recorded.value?.runId === id) {
+    recorded.value = undefined
+    toast.info('The recorded execution was deleted.')
+  }
   if (run.runId !== id) return
   if (readonly.value) backToEditor()
   else run.clear()
 }
 
-// Item counts on edges.
-watch(
-  [() => run.state, () => edges.value.length],
-  () => {
-    edges.value = edges.value.map((e) => {
-      const n = edgeItems(run.nodes, e)
-      return {
-        ...e,
-        label: n === undefined ? undefined : `${n} item${n === 1 ? '' : 's'}`,
-        animated: run.nodes.get(e.target)?.status === 'running',
-      }
-    })
-  },
-)
-
 const runStatus = computed(() => run.state?.run)
+const paused = computed(() => runStatus.value?.breakpoint)
+const pausedNodeName = computed(() => {
+  const node = nodes.value.find((node) => node.id === paused.value?.nodeId)
+  return node?.data?.name || typeOf(node?.id)?.displayName || paused.value?.nodeId
+})
+watch(() => paused.value?.id, async (id) => {
+  const nodeId = paused.value?.nodeId
+  if (!id || !nodeId) return
+  openNodeDetails(nodeId)
+  await nextTick()
+  if (paused.value?.id === id && selectedId.value === nodeId) nodePanel.value?.openInput()
+})
+
+async function continueRun() {
+  const pause = paused.value
+  const runId = run.runId
+  if (!runId || !pause || continuing.value) return
+  continuing.value = true
+  try {
+    await runClient.continueRun({ runId, pauseId: pause.id })
+  } catch (error) {
+    fail(error, 'Could not continue')
+  } finally {
+    continuing.value = false
+  }
+}
 const runFailure = computed(() => {
   if (runStatus.value?.status !== 'failed') return undefined
   const failure = failedNode(run.state)
@@ -1248,12 +1639,28 @@ const runFailure = computed(() => {
     node,
   }
 })
-const canReuseRun = computed(() => !!run.runId && !!runStatus.value?.finishedAt && !runStatus.value.dataDiscarded)
-watch(() => route.query.run, (id) => {
+watch(() => runStatus.value?.finishedAt, (finished) => {
+  const test = partialRun.value
+  if (!finished || test?.action !== 'test' || test.id !== run.runId || test.nodeId !== selectedId.value) return
+  if (runStatus.value?.status === 'failed') nodePanel.value?.focusError()
+  else nodePanel.value?.openOutput()
+}, { flush: 'post' })
+async function openExecutionFromRoute() {
   if (!loaded.value || route.params.id !== props.id) return
+  const { debugExecution, run: id } = route.query
+  if (typeof debugExecution === 'string') {
+    await openRun(debugExecution, 'debug')
+    if (route.params.id === props.id && route.query.debugExecution === debugExecution) {
+      const query = { ...route.query }
+      delete query.debugExecution
+      await router.replace({ query })
+    }
+    return
+  }
   if (typeof id === 'string' && id !== run.runId) void openRun(id)
   else executionRequest?.abort()
-})
+}
+watch([() => route.query.run, () => route.query.debugExecution], openExecutionFromRoute)
 </script>
 
 <template>
@@ -1265,18 +1672,23 @@ watch(() => route.query.run, (id) => {
       <TriangleAlert />
       <AlertDescription>{{ loadError }}</AlertDescription>
     </Alert>
-    <RouterLink
-      to="/flows"
-      class="text-primary-text hover:underline"
-    >
-      Back to flows
-    </RouterLink>
+    <FlowBreadcrumbs
+      :id="id"
+      name="Flow unavailable"
+    />
   </div>
   <div
     v-else
     class="workspace"
     :class="{ 'with-panel': selected, readonly }"
   >
+    <FlowBreadcrumbs
+      :id="id"
+      :name="name.trim() || (loaded ? 'Untitled flow' : 'Flow editor')"
+      :folder-id="folderId"
+      :folders="folders"
+      class="col-span-full border-b"
+    />
     <div class="col-span-full h-11 min-w-0 overflow-x-auto border-b [scrollbar-width:thin]">
       <div class="flex h-full w-max min-w-full items-center gap-2 whitespace-nowrap px-3 md:px-5">
         <Input
@@ -1286,6 +1698,7 @@ watch(() => route.query.run, (id) => {
           aria-label="Flow name"
         />
         <label
+          v-if="!packageName"
           :title="publishedVersion ? `Triggers use version ${publishedVersion}` : 'Publish a version before activating'"
           class="flex items-center gap-1.5 text-sm"
         >
@@ -1296,11 +1709,36 @@ watch(() => route.query.run, (id) => {
           /> Active
         </label>
         <span
-          v-if="loaded && draftVersion !== publishedVersion"
+          v-if="!packageName && loaded && draftVersion !== publishedVersion"
           class="text-xs text-muted-foreground"
         >
           Unpublished changes
         </span>
+        <RouterLink
+          v-if="packageName"
+          :to="packageSnapshot ? { name: 'library', query: { search: packageName } } : { name: 'package-draft', params: { name: packageName } }"
+          class="text-xs text-primary-text hover:underline"
+        >{{ packageSnapshot ? 'Package snapshot' : 'Package draft' }}: {{ packageName }}</RouterLink>
+        <Button
+          v-if="packageSnapshot && auth.editor && typeof route.query.draftMember === 'string'"
+          as-child
+          size="sm"
+          variant="outline"
+        >
+          <RouterLink :to="{ name: 'flow', params: { id: route.query.draftMember } }">
+            Back to draft member
+          </RouterLink>
+        </Button>
+        <Button
+          v-if="packageName && !readonly"
+          as-child
+          variant="outline"
+          size="sm"
+        >
+          <RouterLink :to="{ name: 'package-draft', params: { name: packageName }, query: { test: id } }">
+            <ArrowLeft /> Back to package draft
+          </RouterLink>
+        </Button>
         <span class="flex-1" />
         <template v-if="runStatus">
           <StatusBadge :status="runStatus.status" />
@@ -1319,11 +1757,11 @@ watch(() => route.query.run, (id) => {
           title="Version history"
           aria-label="Version history"
           variant="ghost"
-          size="sm"
+          size="icon-sm"
           :disabled="!loaded || saving"
           @click="openVersions('history')"
         >
-          Versions
+          <FileClock />
         </Button>
         <Button
           v-if="auth.operator && run.active"
@@ -1337,11 +1775,11 @@ watch(() => route.query.run, (id) => {
           v-if="auth.editor"
           title="Flow assistant"
           variant="ghost"
-          size="sm"
+          size="icon-sm"
           aria-label="Flow assistant"
           @click="openAssistant({ purpose: readonly ? AssistantPurpose.EXPLAIN : AssistantPurpose.EDIT, nodeId: selectedId })"
         >
-          <Sparkles /> {{ !readonly && nodes.length <= 1 ? 'Describe automation' : 'Assistant' }}
+          <Sparkles />
         </Button>
         <Button
           title="Search canvas (Ctrl/⌘+K)"
@@ -1351,17 +1789,6 @@ watch(() => route.query.run, (id) => {
           @click="openCanvasSearch"
         >
           <Search />
-        </Button>
-        <Button
-          v-if="debugAvailable"
-          :id="`${debugPanelId}-toggle`"
-          variant="ghost"
-          size="sm"
-          :aria-expanded="showDebug"
-          :aria-controls="showDebug ? debugPanelId : undefined"
-          @click="showDebug = !showDebug"
-        >
-          <Bug /> {{ historyTrace ? 'Trace' : 'Debug' }}
         </Button>
         <Button
           v-if="auth.operator"
@@ -1385,22 +1812,37 @@ watch(() => route.query.run, (id) => {
             <Settings />
           </Button>
           <Button
+            v-if="!packageName && !usingExecution"
             title="Run input"
             variant="ghost"
             size="icon-sm"
             aria-label="Run input"
-            @click="showInput = true"
+            @click="runAfterInputEdit = undefined; showInput = true"
           >
-            <SlidersHorizontal />
+            <FileJson />
           </Button>
           <Button
-            title="Execute the canvas as it is (Ctrl/⌘+Enter)"
+            v-if="!packageName"
+            :title="usingExecution ? 'Execute with recorded trigger data (Ctrl/⌘+Enter)' : 'Execute the draft (Ctrl/⌘+Enter)'"
             size="sm"
-            :disabled="!loaded || run.active || starting"
-            @click="execute()"
+            :disabled="!loaded || runBusy || (usingExecution && !canReplayRecorded)"
+            @click="executeFlow"
           >
             <Play /> Execute
           </Button>
+          <Button
+            v-if="packageName"
+            :title="dirty ? 'Save the draft before testing' : 'Test the saved flow from a Sub-flow trigger'"
+            :disabled="!canTestMember"
+            size="sm"
+            @click="openMemberTest()"
+          >
+            <Play /> Test flow
+          </Button>
+          <span
+            v-if="packageName && dirty"
+            class="text-xs text-muted-foreground"
+          >Save the draft to test this flow.</span>
           <Button
             title="Ctrl/⌘+S"
             variant="secondary"
@@ -1411,6 +1853,7 @@ watch(() => route.query.run, (id) => {
             <Save /> {{ dirty ? 'Save draft*' : 'Save draft' }}
           </Button>
           <Button
+            v-if="!packageName"
             variant="secondary"
             size="sm"
             :disabled="!loaded || saving || dirty || draftVersion === publishedVersion"
@@ -1420,9 +1863,9 @@ watch(() => route.query.run, (id) => {
           </Button>
         </template>
         <Button
-          v-if="auth.operator && !auth.editor && !stash"
+          v-if="auth.operator && !auth.editor && !stash && !packageName"
           size="sm"
-          :disabled="!loaded || run.active || starting"
+          :disabled="!loaded || runBusy"
           @click="execute()"
         >
           <Play /> Execute saved flow
@@ -1445,6 +1888,106 @@ watch(() => route.query.run, (id) => {
             @click="backToEditor"
           >
             Back to editor
+          </Button>
+          <Button
+            v-if="canSelectExecution && runStatus?.finishedAt"
+            variant="link"
+            size="sm"
+            class="h-auto p-0"
+            :disabled="runStatus.dataDiscarded"
+            :title="runStatus.dataDiscarded ? 'This execution discarded its trigger data' : undefined"
+            @click="openRun(runStatus.id, 'debug')"
+          >
+            Debug this execution
+          </Button>
+        </AlertDescription>
+      </Alert>
+      <Alert
+        v-if="!stash && recorded"
+        class="mx-3 my-2 w-auto md:mx-5"
+      >
+        <History />
+        <AlertDescription class="flex flex-row flex-wrap items-center gap-x-3 gap-y-1">
+          <span>
+            Recorded data: <strong>{{ recorded.label }}</strong> · {{ formatTime(recorded.timestamp) }} · {{ recorded.trigger }}
+          </span>
+          <span v-if="!recordedNode">This node is missing or has changed type in the draft.</span>
+          <span v-else-if="!recordedWiringMatches">Input wiring changed. Inspect the original execution or use Load input.</span>
+          <span v-else-if="!recorded.hasOutput">The source node has no completed output to reuse.</span>
+          <span v-else-if="usingExecution">Execute will use this run’s recorded trigger output.</span>
+          <Button
+            variant="link"
+            size="sm"
+            class="h-auto p-0"
+            :disabled="runBusy"
+            @click="openRun(recorded.runId, 'inspect', recorded.nodeId)"
+          >
+            View source execution
+          </Button>
+          <Button
+            v-if="!usingExecution"
+            variant="secondary"
+            size="sm"
+            :disabled="runBusy || !canReplayRecorded"
+            @click="replayRecorded"
+          >
+            Run flow with recorded output
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            @click="recorded = undefined"
+          >
+            Clear recorded data
+          </Button>
+        </AlertDescription>
+      </Alert>
+      <div
+        v-if="!readonly && auth.operator && markedNodeIds.length"
+        class="mx-3 my-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground md:mx-5"
+      >
+        <Switch
+          id="honor-node-breakpoints"
+          v-model="honorBreakpoints"
+        />
+        <label for="honor-node-breakpoints">Also use breakpoints when testing one node</label>
+        <span>Execute honors breakpoints. Runs with breakpoints execute sequentially.</span>
+      </div>
+      <Alert
+        v-if="paused"
+        class="mx-3 my-2 w-auto md:mx-5"
+      >
+        <Bug />
+        <AlertDescription
+          class="flex flex-row flex-wrap items-center gap-x-3 gap-y-1"
+          role="status"
+        >
+          <strong>Paused before {{ pausedNodeName }}</strong>
+          <span>Expires {{ formatTime(paused.expiresAt) }}. Continue uses the run's original snapshot.</span>
+          <Button
+            v-if="!stash && run.runId"
+            variant="link"
+            size="sm"
+            class="h-auto p-0"
+            @click="openRun(run.runId, 'test', paused.nodeId)"
+          >
+            Inspect snapshot
+          </Button>
+          <Button
+            v-if="auth.operator"
+            size="sm"
+            :disabled="continuing"
+            @click="continueRun"
+          >
+            <Play /> Continue
+          </Button>
+          <Button
+            v-if="auth.operator"
+            variant="outline"
+            size="sm"
+            @click="stop"
+          >
+            <Square /> Cancel
           </Button>
         </AlertDescription>
       </Alert>
@@ -1496,6 +2039,7 @@ watch(() => route.query.run, (id) => {
         class="flow"
         :style="{
           '--flow-edge-arrow': `url(#${arrowId}-main)`,
+          '--flow-routed-arrow': `url(#${arrowId}-routed)`,
           '--flow-error-arrow': `url(#${arrowId}-error)`,
         }"
         role="region"
@@ -1585,12 +2129,17 @@ watch(() => route.query.run, (id) => {
             <FlowEdge
               v-bind="edge"
               :show-actions="activeEdge?.id === edge.id"
+              :animate-routing="run.active || (debugRunVisible && !stash)"
               @insert="(position, button) => openEdgeInsertion(edge.id, position, button)"
               @remove="removeConnection(edge.id)"
             />
           </template>
           <template #node-wormation="node">
-            <FlowNode v-bind="node">
+            <FlowNode
+              v-bind="node"
+              :breakpoint="!readonly && breakpoints.has(node.id)"
+              :paused="paused?.nodeId === node.id"
+            >
               <template #actions>
                 <NodeActions
                   :open="nodeMenu?.id === node.id"
@@ -1598,16 +2147,21 @@ watch(() => route.query.run, (id) => {
                   :readonly="readonly"
                   :runnable="!!node.data && node.data.type !== 'core.note'"
                   :run-busy="runBusy"
-                  :can-reuse-run="canReuseRun"
+                  :can-test="canTest(node.id)"
+                  :test-package-flow="!!packageName && node.data?.type === 'trigger.subflow'"
+                  :can-load-input="!typeOf(node.id)?.trigger && !!incomingByNode.get(node.id)?.length"
                   :protect-from-delete="protectedTriggerId === node.id"
                   :can-toggle-disabled="canToggleNode(node.data)"
                   :node-disabled="!!node.data?.disabled"
+                  :can-break="auth.operator && !packageName && node.data?.type !== 'core.note'"
+                  :breakpoint="breakpoints.has(node.id)"
                   @update:open="setNodeMenuOpen(node.id, $event)"
                   @details="openNodeDetails(node.id)"
-                  @run="execute(node.id, $event)"
+                  @run="nodeAction(node.id, $event)"
                   @copy="copySelection(node.id)"
                   @duplicate="duplicateSelection(node.id)"
                   @toggle-disabled="toggleNodeDisabled(node.id)"
+                  @toggle-breakpoint="toggleBreakpoint(node.id)"
                   @delete="deleteNode(node.id, true)"
                 />
               </template>
@@ -1661,25 +2215,39 @@ watch(() => route.query.run, (id) => {
       :node-id="selected.id"
       :node-type="store.typeMap.get(selected.data.type)"
       :config="selected.data.config"
-      :max-width="maxNodeEditorWidth"
+      :max-width="maxNodePanelWidth"
       :settings="selected.data.settings"
       :runtime-ports="selected.data.runtimePorts"
-      :readonly="readonly"
+      :readonly="readonly || paused?.nodeId === selected.id"
       :protect-from-delete="protectedTriggerId === selected.id"
       :run-id="run.runId"
       :run-data-discarded="runStatus?.dataDiscarded"
       :node-state="run.nodes.get(selected.id)"
-      :run-error="runFailure?.node?.id === selected.id ? runFailure.message : undefined"
+      :run-error="runFailure?.node?.id === selected.id || (partialRun?.id === run.runId && partialRun?.nodeId === selected.id && partialRun.action === 'test') ? runFailure?.message : undefined"
       :name="selected.data.name"
       :pinned="!!selected.data.pinData"
       :busy="runBusy"
-      :can-reuse="canReuseRun"
+      :can-test="canTest(selected.id)"
+      :test-package-flow="!!packageName && selected.data.type === 'trigger.subflow'"
+      :input-sources="inputSources"
+      :input-triggers="inputTriggers"
+      :input-trigger="inputTriggerId"
+      :upstream-nodes="upstreamNodes"
+      :run-finished="!!runStatus?.finishedAt"
+      :input-run="partialRun?.id === run.runId && partialRun?.nodeId === selected.id && partialRun.action === 'input'"
+      :input-error="runFailure?.message"
+      :can-attach-recorded="canAttachRecorded"
+      :recorded-run-id="selectedRecorded?.runId"
+      :recorded-wiring-matches="recordedWiringMatches"
+      :paused="paused?.nodeId === selected.id"
       @update:config="updateConfig"
       @update:settings="updateNodeSettings"
       @update:name="updateNodePresentation({ name: $event })"
-      @run="execute(selected.id, $event)"
+      @run="nodeAction(selected.id, $event)"
+      @update:input-trigger="inputTrigger = $event"
       @pin="pinOutput"
       @unpin="updateNodePresentation({ pinData: '' })"
+      @attach-recorded="useRecordedData"
       @delete="deleteNode(selected.id)"
       @close="selectedId = undefined"
     >
@@ -1695,41 +2263,57 @@ watch(() => route.query.run, (id) => {
           :active="enabled"
           :published-version="publishedVersion"
           :build-draft="draft"
-          @run="openRun($event, true)"
+          @run="openRun($event, 'test')"
           @preset="updateConfig({ ...selected.data.config, expression: $event })"
         />
       </template>
     </NodeSidePanel>
 
-    <DebugPanel
-      v-if="debugAvailable && showDebug"
-      :id="debugPanelId"
-      :key="`${historyTrace ? 'history' : 'editor'}:${traceJump?.key ?? 0}`"
-      :entries="logs"
-      :inspectable="inspectableLogs"
-      :empty-message="debugEmptyMessage"
-      :initial-tab="historyTrace || traceJump ? 'trace' : 'logs'"
-      class="col-span-full"
-      @inspect="inspectOutput"
-      @close="closeDebug"
+    <div
+      v-if="debugAvailable"
+      class="col-span-full min-w-0"
     >
-      <template #trace>
-        <RunTracePanel
-          :run-id="run.runId"
-          :active="run.active"
-          :on-canvas="traceNodesOnCanvas"
-          :focus-node-id="traceJump?.nodeId"
-          :can-explain="auth.editor"
-          @focus="focusTraceNode"
-          @inspect="inspectOutput"
-          @explain="openAssistant({
-            purpose: AssistantPurpose.EXPLAIN,
-            nodeId: $event,
-            prompt: 'Explain where this execution spent its time, focusing on this trace node.',
-          })"
-        />
-      </template>
-    </DebugPanel>
+      <div class="flex items-center border-t px-3 py-1 md:px-5">
+        <Button
+          :id="`${debugPanelId}-toggle`"
+          variant="ghost"
+          size="xs"
+          :aria-expanded="showDebug"
+          :aria-controls="showDebug ? debugPanelId : undefined"
+          @click="showDebug = !showDebug"
+        >
+          <Bug /> {{ historyTrace ? 'Trace' : 'Debug' }}
+        </Button>
+      </div>
+      <DebugPanel
+        v-if="showDebug"
+        :id="debugPanelId"
+        :key="`${historyTrace ? 'history' : 'editor'}:${traceJump?.key ?? 0}`"
+        :entries="logs"
+        :inspectable="inspectableLogs"
+        :empty-message="debugEmptyMessage"
+        :initial-tab="historyTrace || traceJump ? 'trace' : 'logs'"
+        @inspect="inspectOutput"
+        @close="closeDebug"
+      >
+        <template #trace>
+          <RunTracePanel
+            :run-id="run.runId"
+            :active="run.active"
+            :on-canvas="traceNodesOnCanvas"
+            :focus-node-id="traceJump?.nodeId"
+            :can-explain="auth.editor"
+            @focus="focusTraceNode"
+            @inspect="inspectOutput"
+            @explain="openAssistant({
+              purpose: AssistantPurpose.EXPLAIN,
+              nodeId: $event,
+              prompt: 'Explain where this execution spent its time, focusing on this trace node.',
+            })"
+          />
+        </template>
+      </DebugPanel>
+    </div>
 
     <AssistantPanel
       v-if="assistantEntry"
@@ -1762,7 +2346,11 @@ watch(() => route.query.run, (id) => {
       v-model:visible="showExecutions"
       :flow-id="id"
       :current-run-id="run.runId"
+      :recorded-run-id="recorded?.runId"
+      :can-debug="canSelectExecution"
+      :run-busy="runBusy"
       @open="openRun"
+      @debug="openRun($event, 'debug')"
       @deleted="onRunDeleted"
     />
 
@@ -1805,19 +2393,21 @@ watch(() => route.query.run, (id) => {
           <DialogDescription>Organize the flow and configure execution settings.</DialogDescription>
         </DialogHeader>
         <div class="space-y-2">
-          <label
-            for="flow-folder"
-            class="text-sm font-medium"
-          >Folder</label>
-          <FolderPicker
-            id="flow-folder"
-            v-model="pendingFolder"
-            :folders="folders"
-            :disabled="loadingFolders || applyingSettings"
-          />
-          <p class="text-xs text-muted-foreground">
-            Folder changes apply immediately. Tags are saved with the draft.
-          </p>
+          <template v-if="!packageName">
+            <label
+              for="flow-folder"
+              class="text-sm font-medium"
+            >Folder</label>
+            <FolderPicker
+              id="flow-folder"
+              v-model="pendingFolder"
+              :folders="folders"
+              :disabled="loadingFolders || applyingSettings"
+            />
+            <p class="text-xs text-muted-foreground">
+              Folder changes apply immediately. Tags are saved with the draft.
+            </p>
+          </template>
           <div class="text-sm font-medium">
             Tags
           </div>
@@ -1894,22 +2484,27 @@ watch(() => route.query.run, (id) => {
             Eligible runs can overlap up to two independent nodes when the worker has capacity.
           </p>
         </div>
-        <div class="space-y-2">
+        <div
+          v-if="!packageName"
+          class="space-y-2"
+        >
           <label
             for="flow-environment"
             class="text-sm font-medium"
           >Environment</label>
-          <Input
+          <EnvironmentSelect
             id="flow-environment"
             v-model="pendingSettings.environment"
-            placeholder="default"
-            maxlength="64"
+            empty-is-default
           />
           <p class="text-sm text-muted-foreground">
             Selects the variables available as $vars when a run starts.
           </p>
         </div>
-        <div class="space-y-2">
+        <div
+          v-if="!packageName || pendingSettings.errorFlowId"
+          class="space-y-2"
+        >
           <label
             for="flow-error-target"
             class="text-sm font-medium"
@@ -1927,14 +2522,25 @@ watch(() => route.query.run, (id) => {
         </Alert>
         <DialogFooter>
           <Button
+            v-if="!readonly && !packageName"
+            type="button"
+            variant="link"
+            class="text-destructive underline sm:mr-auto"
+            :disabled="applyingSettings || saving || deletingFlow"
+            @click="deleteFlow"
+          >
+            <Trash2 aria-hidden="true" />
+            Delete flow
+          </Button>
+          <Button
             variant="ghost"
-            :disabled="applyingSettings"
+            :disabled="applyingSettings || deletingFlow"
             @click="showSettings = false"
           >
             Cancel
           </Button>
           <Button
-            :disabled="applyingSettings"
+            :disabled="applyingSettings || deletingFlow"
             @click="applySettings"
           >
             Apply settings
@@ -1943,6 +2549,24 @@ watch(() => route.query.run, (id) => {
       </DialogContent>
     </Dialog>
 
+    <PackageMemberTestDialog
+      v-if="showMemberTest"
+      :package-name="packageName"
+      :flow-id="id"
+      :triggers="memberTestTriggers"
+      :preferred-trigger="memberTestTrigger"
+      @close="showMemberTest = false"
+    />
+    <PackageMemberTestDialog
+      v-if="memberInputLoad"
+      :package-name="packageName"
+      :flow-id="id"
+      :triggers="inputTriggers"
+      :preferred-trigger="inputTriggerId"
+      :input-load="memberInputLoad"
+      @input-loaded="onMemberInputLoaded"
+      @close="memberInputLoad = undefined"
+    />
     <Dialog v-model:open="showInput">
       <DialogContent class="sm:max-w-xl">
         <DialogHeader>
@@ -1967,8 +2591,8 @@ watch(() => route.query.run, (id) => {
             Close
           </Button>
           <Button
-            :disabled="!!inputError || run.active"
-            @click="showInput = false; execute()"
+            :disabled="!!inputError || runBusy"
+            @click="executeWithEditedInput"
           >
             <Play /> Execute
           </Button>
@@ -1982,7 +2606,7 @@ watch(() => route.query.run, (id) => {
 .workspace {
   display: grid;
   grid-template-columns: auto 1fr;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   height: 100%;
   min-height: 0;
 }
@@ -2003,6 +2627,7 @@ watch(() => route.query.run, (id) => {
 }
 .flow {
   --flow-edge-color: color-mix(in srgb, var(--muted-foreground) 70%, var(--primary-text));
+  --flow-routed-color: var(--success);
   --xy-background-color: var(--background);
   --xy-edge-stroke: var(--flow-edge-color);
   --xy-edge-stroke-width: 2.5px;
@@ -2049,8 +2674,10 @@ watch(() => route.query.run, (id) => {
 .flow :deep(.vue-flow__edge.error-edge) {
   --xy-edge-stroke: var(--destructive);
   --flow-edge-arrow: var(--flow-error-arrow);
+  --flow-routed-color: var(--destructive);
+  --flow-routed-arrow: var(--flow-error-arrow);
 }
-.flow :deep(.vue-flow__edge.error-edge:not(.animated) .vue-flow__edge-path) {
+.flow :deep(.vue-flow__edge.error-edge .vue-flow__edge-path) {
   stroke-dasharray: 4 5;
 }
 .flow :deep(.vue-flow__edge:is(:hover, .selected, :focus-visible) .vue-flow__edge-path) {
@@ -2063,11 +2690,6 @@ watch(() => route.query.run, (id) => {
 .flow :deep(.vue-flow__connection-path) {
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-@media (prefers-reduced-motion: reduce) {
-  .flow :deep(.vue-flow__edge.animated .vue-flow__edge-path) {
-    animation: none;
-  }
 }
 :deep(.vue-flow__edge-textbg) {
   fill: var(--card);

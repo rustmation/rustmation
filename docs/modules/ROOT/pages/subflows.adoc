@@ -4,12 +4,23 @@ Use *Execute Flow* to call a saved flow in the same tenant. The target needs a *
 trigger. Manual runs use the child's saved draft. Production runs use the child's
 published version, even if the child's own production triggers are inactive.
 
+To share a stable contract backed by a versioned set of flows, use
+xref:flow-packages.adoc[Call Package Entry].
+
 == Describe the input
 
-The Sub-flow trigger accepts an optional description and a JSON object schema. The supported
-schema has `properties` and `required`; property types are `string`, `number`, `integer`,
-`boolean`, `object`, and `array`. This checks top-level field types and required keys, and
-allows additional keys.
+Select the *Sub-flow* trigger, open *Parameters*, and click *Add input field*. Enter the
+exact key the caller sends, choose a type, and select *Required on every item* if the
+key must always be present. The optional description appears next to the field when the
+caller sets up input mapping. Text fields can have a maximum character count.
+
+Leave *Input fields* empty if callers can send any item shape. When you define fields,
+Wormation checks their types when present and rejects items missing required fields.
+Additional fields are allowed. The trigger checks only top-level fields, so *Object*
+and *List* do not validate their contents.
+
+Use *Edit JSON schema* to inspect or paste the same contract as JSON. Property types are
+`string`, `number`, `integer`, `boolean`, `object`, and `array`.
 
 [source,json]
 ----
@@ -41,6 +52,11 @@ that it waits for; detached children continue.
 The parent execution's *Child runs* section links to the child execution. The child links
 back with *Called by*. A manual run also keeps child data for debugging. For other executions,
 the child's data policy applies, while the parent can still read the result it is waiting for.
+
+To open the saved sub-flow in the editor, click *Open sub-flow* below the target in the
+*Execute Flow* node, or follow an expanded sub-flow link on the *Flows* page. Use the
+breadcrumb above the canvas to return to a caller or to *Flows*. The path shows the callers
+you followed, so a shared sub-flow can have a different path depending on how you opened it.
 
 == Process items in serial batches
 

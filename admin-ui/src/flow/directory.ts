@@ -11,6 +11,10 @@ export function folderPath(path: readonly string[]): string {
   return path.join(' › ')
 }
 
+export function directoryIndent(depth: number): string {
+  return `${Math.min(depth, 12) * 1.15 + 0.6}rem`
+}
+
 export function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>()
   for (const item of items) {

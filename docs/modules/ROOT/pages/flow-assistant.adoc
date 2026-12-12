@@ -1,6 +1,6 @@
 = Flow assistant
 
-Open *Assistant* in the editor toolbar, or *Describe automation* on a new flow. A tenant
+Select the *Flow assistant* (sparkles) button in the editor toolbar. A tenant
 administrator can select a provider credential and model in *Assistant settings*. The worker
 opens the model credential; its secret is not part of the chat.
 

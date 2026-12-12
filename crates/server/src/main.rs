@@ -402,6 +402,9 @@ async fn serve(
         .add_service(api::FlowServiceServer::new(api::FlowApi::new(
             state.clone(),
         )))
+        .add_service(api::FlowPackageServiceServer::new(api::FlowPackageApi(
+            state.clone(),
+        )))
         .add_service(api::SystemServiceServer::new(api::SystemApi::new(
             state.pool.clone(),
             state.credential_key.as_deref(),
@@ -519,6 +522,9 @@ async fn prune_execution_history(pool: PgPool) {
                     break;
                 }
             }
+        }
+        if let Err(err) = wormation_db::packages::prune_tests(&pool, 20).await {
+            tracing::warn!(%err, "pruning expired package draft snapshots failed");
         }
     }
 }

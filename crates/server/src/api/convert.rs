@@ -98,6 +98,8 @@ pub fn flow_to_pb(row: FlowRow) -> pb::Flow {
         settings: Some(settings_to_pb(row.settings.0)),
         has_error_trigger,
         has_subflow_trigger,
+        package_name: String::new(),
+        package_snapshot: false,
         draft_version: row.draft_version,
         published_version: row.published_version.unwrap_or_default(),
         ..Default::default()
@@ -366,7 +368,9 @@ fn node_settings_to_pb(settings: NodeSettings) -> pb::NodeSettings {
 }
 
 pub fn run_to_pb(r: RunSummary) -> pb::Run {
-    let waiting = r.status == wormation_db::RunStatus::Waiting && r.awaiting_node.is_none();
+    let waiting = r.status == wormation_db::RunStatus::Waiting
+        && r.awaiting_node.is_none()
+        && r.breakpoint_pause_id.is_none();
     pb::Run {
         id: r.id.to_string(),
         flow_id: r.flow_id.to_string(),
@@ -395,6 +399,27 @@ pub fn run_to_pb(r: RunSummary) -> pb::Run {
         data_policy: policy_to_pb(r.data_policy).into(),
         data_discarded: r.data_policy.outputs_discarded(r.status),
         flow_version: r.flow_version.unwrap_or_default(),
+        breakpoint: r
+            .breakpoint_pause_id
+            .zip(r.breakpoint_node)
+            .map(|(id, node_id)| pb::BreakpointPause {
+                id: id.to_string(),
+                node_id,
+                expires_at: time(r.breakpoint_expires_at),
+            }),
+        historical_source: r
+            .history_run_id
+            .zip(r.history_node_id)
+            .map(|(id, node_id)| pb::HistoricalSource {
+                run_id: id.to_string(),
+                node_id,
+                mode: if r.history_test {
+                    pb::HistoricalRunMode::TestNode
+                } else {
+                    pb::HistoricalRunMode::ReuseOutput
+                }
+                .into(),
+            }),
     }
 }
 
@@ -411,5 +436,6 @@ pub fn node_state_to_pb(s: NodeState) -> pb::NodeRunState {
         error_count: s.error_count,
         retry_at: time(s.retry_at),
         usage_json: s.usage.map(|usage| usage.0.to_string()).unwrap_or_default(),
+        reused_from: s.reused_from.map(|id| id.to_string()).unwrap_or_default(),
     }
 }

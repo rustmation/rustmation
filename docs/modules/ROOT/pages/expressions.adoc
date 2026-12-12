@@ -42,6 +42,21 @@ Use `+` to concatenate strings. `&&`, `||`, `??`, and the conditional operator e
 Functions can also be called as methods: `upper($json.name)` and `$json.name.upper()` are equivalent.
 Expressions have limits on length, evaluation work, and intermediate values. The language has no scripts or custom functions.
 
+== Transform collections
+
+Use `mapBy(array, expression)` to compute a value for each element, `filterBy(array, predicate)`
+to keep matching elements, and `findBy(array, predicate)` to return the first match or `null`.
+These functions also work as methods. Inside their second argument, `$value` is the current
+element and `$index` is its zero-based position. In a nested call they refer to the innermost
+element; `$json` and `$itemIndex` still refer to the node's input item. Predicates must return
+booleans. Use a transformation node if the collection exceeds the expression work limit.
+
+[source]
+----
+{{ sum($json.lines.filterBy($value.active == true).mapBy($value.qty * $value.price)) }}
+{{ $json.contacts.findBy($value.email == $json.owner).name }}
+----
+
 == Referencing earlier nodes
 
 `$('prices').all()` returns the items from the completed `prices` node in the same execution. It uses `main` if populated, otherwise the first populated output port.
@@ -75,9 +90,42 @@ Reference reads are unavailable until the other node has completed. For large da
 
 == Editor preview
 
-Use the braces button next to an expression-capable field. The editor highlights syntax, suggests functions and fields, and evaluates on the server against the first available input item of the current run.
-In the preview, `$input.first()` and `$input.last()` both refer to that single sampled item.
-With no run open, it evaluates against an empty object. Use Ctrl+Space to show suggestions.
+Choose *Plain* for a fixed value or *Expression* for a value computed from input data.
+*Insert placeholder* places `{{ }}` at the cursor. The editor highlights Wormation syntax and
+suggests functions, nested fields, and earlier nodes. Use Ctrl+Space to open suggestions.
+
+Expressions can return native numbers, booleans, dropdown values, arrays, and objects.
+For example, set *Maximum items* on Limit to `{{ $json.count }}` and *Keep last items*
+to `{{ $json.keepLast }}`. Whole-node parameters evaluate once per attempt using the
+first item on the main input (or the first populated named input by port name).
+`$input` contains that port's items and `$itemIndex` is `0`. Existing per-item templates,
+such as an HTTP Request URL or an Edit Fields value, still use the current item.
+The worker checks the resolved type, dropdown value and node-specific rules before
+running the node.
+Switching a whole-node parameter back to *Plain* restores its previous static value.
+Each node supports up to 64 bindings and 1 MiB of resolved parameter values, within the
+normal expression limits.
+
+Trigger setup, port definitions, credential selection, executable program source and
+other workflow setup remain static. In raw JSON, whole-node expressions are stored
+separately from the plain values:
+
+[source,json]
+----
+{
+  "count": 10,
+  "$expressions": {
+    "count": "{{ $json.count }}",
+    "keepLast": "{{ $json.keepLast }}"
+  }
+}
+----
+
+Use the braces button to expand the editor and preview the result on the server. With input
+loaded, the preview uses the first item on the selected input source's current page and
+identifies that sample. Without input data it uses an empty object. In a preview,
+`$input.first()` and `$input.last()` refer to the same sampled item; test the node to see
+results that depend on the complete input, the item position, or linked-item ancestry.
 
 == Function reference
 

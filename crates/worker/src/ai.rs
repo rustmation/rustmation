@@ -101,7 +101,7 @@ impl Runtime for Host<'_> {
                 node: self.scope.node,
                 key: &key,
                 attempt: self.scope.attempt,
-                flow,
+                target: &wormation_triggers::subflow::Target::Flow(flow),
                 inputs: &[input],
                 wait: true,
                 deadline: Some(

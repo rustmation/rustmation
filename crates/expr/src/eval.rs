@@ -110,19 +110,27 @@ pub fn evaluate(source: &str, scope: &Scope<'_>) -> Result<Value, ExprError> {
     let expression = parser::parse(source)?;
     Eval {
         scope,
-        steps: 0,
-        bytes: 0,
+        work: &mut Work::default(),
+        element: None,
     }
     .evaluate(&expression)
 }
 
-struct Eval<'a, 's> {
-    scope: &'a Scope<'s>,
+#[derive(Default)]
+struct Work {
     steps: usize,
     bytes: usize,
 }
 
-impl Eval<'_, '_> {
+impl Work {
+    fn step(&mut self) -> Result<(), ExprError> {
+        self.steps += 1;
+        if self.steps > STEP_LIMIT {
+            return Err(ExprError::Limit("evaluation steps"));
+        }
+        Ok(())
+    }
+
     fn charge(&mut self, value: &Value) -> Result<(), ExprError> {
         self.bytes += value_size(value)?;
         if self.bytes > WORK_LIMIT {
@@ -130,9 +138,23 @@ impl Eval<'_, '_> {
         }
         Ok(())
     }
+}
 
+struct Eval<'a, 's, 'w> {
+    scope: &'a Scope<'s>,
+    work: &'w mut Work,
+    element: Option<(&'a Value, usize)>,
+}
+
+fn missing_element(name: &str) -> ExprError {
+    invalid(format!(
+        "`{name}` is only available in a collection expression"
+    ))
+}
+
+impl Eval<'_, '_, '_> {
     fn copy(&mut self, value: &Value) -> Result<Value, ExprError> {
-        self.charge(value)?;
+        self.work.charge(value)?;
         Ok(value.clone())
     }
 
@@ -153,10 +175,7 @@ impl Eval<'_, '_> {
     }
 
     fn evaluate(&mut self, expression: &Expr<'_>) -> Result<Value, ExprError> {
-        self.steps += 1;
-        if self.steps > STEP_LIMIT {
-            return Err(ExprError::Limit("evaluation steps"));
-        }
+        self.work.step()?;
         let result = match expression {
             Expr::Literal(value) => return self.copy(value),
             Expr::Variable("$json") => return self.copy(self.scope.json),
@@ -164,6 +183,15 @@ impl Eval<'_, '_> {
             Expr::Variable("$input") => return self.copy_items(self.scope.input),
             Expr::Variable("$now") => chrono::Utc::now().to_rfc3339().into(),
             Expr::Variable("$itemIndex") => self.scope.item_index.into(),
+            Expr::Variable("$value") => {
+                let (value, _) = self.element.ok_or_else(|| missing_element("$value"))?;
+                return self.copy(value);
+            }
+            Expr::Variable("$index") => self
+                .element
+                .ok_or_else(|| missing_element("$index"))?
+                .1
+                .into(),
             Expr::Variable(name) => return Err(ExprError::UnknownRoot((*name).into())),
             Expr::Array(values) => Value::Array(
                 values
@@ -193,6 +221,15 @@ impl Eval<'_, '_> {
                 return self.evaluate(if truthy(&condition) { yes } else { no });
             }
             Expr::Call(name, receiver, args) => {
+                if matches!(*name, "mapBy" | "filterBy" | "findBy") {
+                    let (array, body) = match (receiver.as_deref(), args.as_slice()) {
+                        (Some(array), [body]) | (None, [array, body]) => (array, body),
+                        _ => {
+                            return Err(invalid(format!("wrong number of arguments for `{name}`")));
+                        }
+                    };
+                    return self.collection(name, array, body);
+                }
                 let end = match (*name, args.is_empty()) {
                     ("first", true) => Some(false),
                     ("last", true) => Some(true),
@@ -227,8 +264,54 @@ impl Eval<'_, '_> {
                 functions::call(name, &values)?
             }
         };
-        self.charge(&result)?;
+        self.work.charge(&result)?;
         Ok(result)
+    }
+
+    fn collection(
+        &mut self,
+        name: &str,
+        array: &Expr<'_>,
+        body: &Expr<'_>,
+    ) -> Result<Value, ExprError> {
+        let Value::Array(items) = self.evaluate(array)? else {
+            return Err(invalid(format!("`{name}` expects an array")));
+        };
+        let mut output = Vec::new();
+        let mut bytes = 2;
+        for (index, item) in items.into_iter().enumerate() {
+            self.work.step()?;
+            let result = Eval {
+                scope: self.scope,
+                work: self.work,
+                element: Some((&item, index)),
+            }
+            .evaluate(body)?;
+            let value = if name == "mapBy" {
+                result
+            } else {
+                match result.as_bool() {
+                    Some(false) => continue,
+                    Some(true) if name == "findBy" => return Ok(item),
+                    Some(true) => item,
+                    None => {
+                        return Err(invalid(format!("`{name}` predicate must return a boolean")));
+                    }
+                }
+            };
+            bytes += value_size(&value)? + 1;
+            if bytes > MAX_BYTES {
+                return Err(ExprError::Limit("collection size"));
+            }
+            output.push(value);
+        }
+        let output = if name == "findBy" {
+            Value::Null
+        } else {
+            Value::Array(output)
+        };
+        self.work.charge(&output)?;
+        Ok(output)
     }
 
     fn member(&mut self, receiver: &Expr<'_>, property: &Expr<'_>) -> Result<Value, ExprError> {
@@ -243,6 +326,10 @@ impl Eval<'_, '_> {
         let value = match receiver {
             Expr::Variable("$json") => key(self.scope.json, &property),
             Expr::Variable("$vars") => key(self.scope.variables, &property),
+            Expr::Variable("$value") => key(
+                self.element.ok_or_else(|| missing_element("$value"))?.0,
+                &property,
+            ),
             Expr::Variable("$input") if accessor == Some("length") => {
                 return Ok(self.scope.input.len().into());
             }
@@ -313,7 +400,7 @@ impl Eval<'_, '_> {
             }
             _ => return Err(invalid("invalid binary operator")),
         };
-        self.charge(&result)?;
+        self.work.charge(&result)?;
         Ok(result)
     }
 }

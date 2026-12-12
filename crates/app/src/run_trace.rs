@@ -148,7 +148,7 @@ async fn from_snapshot(
     let path = run
         .stop_node
         .as_deref()
-        .map(|target| definition.path_to(target));
+        .map(|target| definition.run_scope(target, run.stop_before_target));
     let end = run.summary.finished_at.unwrap_or_else(Utc::now);
     let elapsed_ms = (end - run.summary.created_at).num_milliseconds().max(0);
     let queue_end = run
@@ -228,6 +228,9 @@ async fn from_snapshot(
                 .is_some_and(|path| !path.contains(node.id.as_str()));
             let reason = match state {
                 None if outside => Some("outside_partial_run"),
+                None if run.summary.breakpoint_node.as_deref() == Some(&node.id) => {
+                    Some("breakpoint")
+                }
                 Some(_) if reused => Some("reused"),
                 Some(_) if node.disabled => Some("disabled"),
                 Some(state) if state.status == RunStatus::Skipped => Some("skipped"),
@@ -291,7 +294,7 @@ fn rank(node: &Node, segments: &[Segment], delays: bool) -> Option<Rank> {
     for phase in segments.iter().flat_map(|segment| &segment.phases) {
         let delay = matches!(
             phase.phase.as_str(),
-            "ready" | "retry" | "wait" | "child_run"
+            "ready" | "retry" | "wait" | "child_run" | "breakpoint"
         );
         if delay == delays
             && let Some(end_ms) = phase.interval.end_ms

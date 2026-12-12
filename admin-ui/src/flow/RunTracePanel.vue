@@ -89,6 +89,7 @@ const reasons: Record<string, string> = {
   pinned: 'Pinned output',
   reused: 'Reused output',
   outside_partial_run: 'Outside partial run',
+  breakpoint: 'Paused at breakpoint',
   unmeasured: 'Timing unavailable',
 }
 const phases: Record<string, { label: string; color: string }> = {
@@ -100,6 +101,7 @@ const phases: Record<string, { label: string; color: string }> = {
   wait: { label: 'Wait', color: 'bg-warning' },
   retry: { label: 'Retry delay', color: 'bg-warning' },
   child_run: { label: 'Child run', color: 'bg-warning' },
+  breakpoint: { label: 'Breakpoint pause', color: 'bg-warning' },
   interrupted: { label: 'Interrupted (end unknown)', color: 'bg-muted-foreground' },
 }
 

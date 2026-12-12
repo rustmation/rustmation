@@ -205,7 +205,21 @@ pub async fn delete_folder(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<()> 
 }
 
 pub async fn move_flow(pool: &PgPool, tenant: Uuid, id: Uuid, folder: Option<Uuid>) -> Result<()> {
-    if !store::move_flow(pool, tenant, id, folder).await? {
+    move_flows(pool, tenant, vec![id], folder).await
+}
+
+pub async fn move_flows(
+    pool: &PgPool,
+    tenant: Uuid,
+    mut ids: Vec<Uuid>,
+    folder: Option<Uuid>,
+) -> Result<()> {
+    if ids.is_empty() {
+        return Err(Error::Invalid("select at least one flow to move".into()));
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    if !store::move_flows(pool, tenant, &ids, folder).await? {
         return Err(Error::NotFound("flow"));
     }
     Ok(())

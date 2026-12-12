@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Handle, type Node, type NodeProps, Position, useVueFlow } from '@xyflow/vue'
 import { computed, inject, nextTick, watch } from 'vue'
-import { Pin, Plus } from '@lucide/vue'
+import { CircleDot, Pin, Plus } from '@lucide/vue'
 
 import NodeIcon from '@/components/NodeIcon.vue'
 import { statusStyle } from '@/lib/status'
@@ -14,7 +14,7 @@ import { outputKey, quickAddKey } from './quickAdd'
 import { totalItems } from './runview'
 import { ERROR, bypassPort, inputPorts, outputPorts, portLabel } from './schema'
 
-const props = defineProps<NodeProps<Node<NodeData>>>()
+const props = defineProps<NodeProps<Node<NodeData>> & { breakpoint?: boolean; paused?: boolean }>()
 const flows = useFlowStore()
 const run = useRunStore()
 const { updateNodeInternals } = useVueFlow()
@@ -105,20 +105,28 @@ watch(
         role="img"
         aria-label="Pinned data"
       />
+      <CircleDot
+        v-if="breakpoint || paused"
+        class="absolute left-1 top-1 size-4 text-destructive"
+        role="img"
+        :aria-label="paused ? 'Paused at breakpoint' : 'Breakpoint set'"
+      />
       <div
-        v-if="status"
+        v-if="paused || status"
         :title="status === 'failed' ? undefined : status.replaceAll('_', ' ')"
         class="run-badge"
       >
+        <span v-if="paused">Paused</span>
         <component
           :is="statusAppearance.icon"
+          v-else
           :class="['size-3.5', { 'motion-safe:animate-spin': statusAppearance.spin }]"
           role="img"
           :aria-label="status.replaceAll('_', ' ')"
           :aria-hidden="status === 'failed' || undefined"
         />
         <span v-if="status === 'failed'">Failed</span>
-        <span v-else-if="state?.status === 'succeeded' || (state?.status === 'skipped' && totalItems(state) > 0)">{{ totalItems(state) }}</span>
+        <span v-else-if="!paused && (state?.status === 'succeeded' || (state?.status === 'skipped' && totalItems(state) > 0))">{{ totalItems(state) }}</span>
       </div>
 
       <slot name="actions" />

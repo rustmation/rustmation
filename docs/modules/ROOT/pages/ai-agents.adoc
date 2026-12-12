@@ -53,7 +53,9 @@ one validated save. Use `{"op":"set_node_disabled","node":"http1","disabled":tru
 a step and forward its items, or set `disabled` to `false` to re-enable it. Use `get_flow`
 to inspect the result.
 * `run_flow` queues a run and returns its ID. It can wait up to 30 seconds; if the run is still
-  active, call `get_run` afterwards.
+  active, call `get_run` afterwards. To load a node's input, supply a `draft`, `target_node`
+  and `stop_before_target: true`. To test the node using retained input, supply `target_node`
+  and `reuse_run_id` instead. Reuse requires `runs:read`; submitting a draft requires `flows:write`.
 * `cancel_run` requests cancellation. Use `get_run` with `runs:read` to confirm the final status.
   `retry_run` queues a new execution from a failed run. Choose `from: "start"` to re-execute
   the graph or `from: "failed_node"` to reuse retained checkpoints. The original definition

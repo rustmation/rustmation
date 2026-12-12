@@ -30,11 +30,15 @@ pub struct ClaimedRun {
     pub trace_parent: Option<String>,
     pub trigger_node: Option<String>,
     pub stop_node: Option<String>,
+    pub stop_before_target: bool,
+    pub history_test: bool,
+    pub breakpoint_nodes: Option<Vec<String>>,
     pub mode: String,
     pub settings: Json<FlowSettings>,
     pub parallel_nodes: Option<bool>,
     pub response_expected: bool,
     pub awaited_by_parent: bool,
+    pub package_test_entry: Option<String>,
     pub variables: Json<Value>,
     pub started_at: DateTime<Utc>,
     pub claimed_at: DateTime<Utc>,
@@ -77,8 +81,11 @@ pub struct Start<'a> {
     pub response: Option<(ResponseMode, u64)>,
     pub settings: Option<&'a FlowSettings>,
     pub stop_node: Option<&'a str>,
+    pub stop_before_target: bool,
     pub version: Option<i64>,
     pub trace_detail: bool,
+    pub history_source: Option<(Uuid, &'a str)>,
+    pub breakpoint_nodes: &'a [String],
 }
 
 impl<'a> Start<'a> {
@@ -90,8 +97,11 @@ impl<'a> Start<'a> {
             response: None,
             settings: None,
             stop_node: None,
+            stop_before_target: false,
             version: None,
             trace_detail: false,
+            history_source: None,
+            breakpoint_nodes: &[],
         }
     }
 }
@@ -111,19 +121,25 @@ pub async fn enqueue<'e>(
     Ok(sqlx::query_scalar(
          "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition, trace_parent, data_policy,
                             trigger_node, response_mode, response_until, settings, stop_node, flow_version, variables,
-                            trace_detail)
-          SELECT f.tenant_id, f.id, $3, $4, $5, coalesce($6, p.definition, f.definition), $7,
+                            trace_detail, stop_before_target, history_run_id, history_node_id, history_test,
+                            breakpoint_nodes)
+          SELECT f.tenant_id, f.id, $3, $4,
+                   CASE WHEN $16::uuid IS NULL THEN $5 ELSE
+                       (SELECT input FROM runs WHERE tenant_id = f.tenant_id AND flow_id = f.id AND id = $16)
+                   END,
+                   coalesce($6, p.definition, f.definition), $7,
                   CASE WHEN $4 = 'manual' THEN 'full'
                        ELSE coalesce((effective.settings->>'data_policy')::execution_data_policy,
                                      s.data_policy, 'on_error')
                    END, $8, $9, now() + make_interval(secs => $10), effective.settings, $12,
                    CASE WHEN $6::jsonb IS NULL THEN coalesce(p.version, f.draft_version) ELSE $13 END,
-                    rustmation_variables(f.tenant_id, effective.settings), $14
+                     rustmation_variables(f.tenant_id, effective.settings), $14, $15, $16, $17,
+                     $16::uuid IS NOT NULL AND $12::text IS NOT NULL, $18
           FROM flows f LEFT JOIN tenant_settings s ON s.tenant_id = f.tenant_id
           LEFT JOIN flow_versions p ON $4 <> 'manual' AND p.tenant_id = f.tenant_id
               AND p.flow_id = f.id AND p.version = f.published_version
           CROSS JOIN LATERAL (SELECT coalesce($11, p.settings, f.settings) AS settings) effective
-          WHERE f.tenant_id = $1 AND f.id = $2
+           WHERE f.tenant_id = $1 AND f.id = $2 AND f.package_name IS NULL
             AND ($4 = 'manual' OR p.version IS NOT NULL OR $6::jsonb IS NOT NULL)
          RETURNING id",
     )
@@ -141,6 +157,10 @@ pub async fn enqueue<'e>(
     .bind(start.stop_node)
     .bind(start.version)
     .bind(start.trace_detail)
+    .bind(start.stop_before_target)
+    .bind(start.history_source.map(|(run, _)| run))
+    .bind(start.history_source.map(|(_, node)| node))
+    .bind((!start.breakpoint_nodes.is_empty()).then_some(start.breakpoint_nodes))
     .fetch_optional(executor)
     .await?)
 }
@@ -153,8 +173,9 @@ pub async fn claim_next(pool: &PgPool, worker_id: &str) -> Result<Option<Claimed
                 run_after = least(run_after, now()),
                 awaiting_node = NULL, awaiting_attempt = NULL
          WHERE id = (SELECT dispatch_next_run())
-          RETURNING id, tenant_id, flow_id, input, definition, attempts, trace_parent, trigger_node, stop_node, mode,
+           RETURNING id, tenant_id, flow_id, input, definition, attempts, trace_parent, trigger_node, stop_node, stop_before_target, mode,
                       settings, variables, started_at, heartbeat_at AS claimed_at, trace_detail, parallel_nodes, awaited_by_parent,
+                      package_test_entry, history_test, breakpoint_nodes,
                       response_mode IS NOT NULL AS response_expected,
                      EXISTS (SELECT 1 FROM node_runs n WHERE n.tenant_id = runs.tenant_id
                          AND n.run_id = runs.id) AS has_progress,
@@ -238,18 +259,20 @@ pub async fn requeue_stale(pool: &PgPool, stale_after_secs: i64, max_attempts: i
     if !crate::maintenance::try_lock(&mut tx, crate::maintenance::Task::WorkerRecovery).await? {
         return Ok(0);
     }
+    expire_breakpoints(&mut tx).await?;
     let done: Vec<(Uuid, RunStatus, Option<f64>)> = sqlx::query_as(
         "WITH stale AS MATERIALIZED (
              SELECT r.id, EXISTS (
                  SELECT 1 FROM subflow_calls c
                  WHERE c.tenant_id = r.tenant_id AND c.parent_run_id = r.id
-                     AND c.flow_version IS NOT NULL
+                      AND c.flow_version IS NOT NULL AND c.package_release_id IS NULL
              ) AS batched
              FROM runs r WHERE r.status = 'running' AND r.heartbeat_at < now() - make_interval(secs => $1)
              FOR UPDATE OF r SKIP LOCKED
          ), recovery AS (
              SELECT s.id, s.batched,
-                    CASE WHEN s.batched THEN r.batch_reclaims + 1 ELSE r.attempts END >= $2 AS exhausted
+                     CASE WHEN s.batched THEN r.batch_reclaims + 1
+                          ELSE r.attempts - r.breakpoint_continues END >= $2 AS exhausted
              FROM stale s JOIN runs r USING (id)
          )
          UPDATE runs r SET
@@ -287,6 +310,7 @@ pub enum RetryResult {
     MissingOutputs,
     ChangedDefinition,
     RequiresFreshApproval,
+    HistoricalSource,
 }
 
 #[derive(sqlx::FromRow)]
@@ -296,6 +320,7 @@ pub struct ReuseSource {
     pub trigger_node: Option<String>,
     pub manual: bool,
     pub variables: Json<Value>,
+    pub environment: Option<String>,
 }
 
 pub async fn reuse_source<'e>(
@@ -303,13 +328,49 @@ pub async fn reuse_source<'e>(
     tenant: Uuid,
     flow: Uuid,
     id: Uuid,
+    historical: bool,
 ) -> Result<Option<ReuseSource>> {
     Ok(sqlx::query_as(
-        "SELECT definition, input, trigger_node, mode = 'manual' AS manual, variables FROM runs
+        "SELECT definition, CASE WHEN $4 THEN '{}'::jsonb ELSE input END AS input,
+                trigger_node, mode = 'manual' AS manual, variables, settings->>'environment' AS environment FROM runs
          WHERE tenant_id = $1 AND flow_id = $2 AND id = $3 AND status IN ('succeeded','failed','cancelled')
            AND data_policy <> 'none' AND NOT (data_policy = 'on_error' AND status = 'succeeded')
          FOR SHARE",
-    ).bind(tenant).bind(flow).bind(id).fetch_optional(executor).await?)
+    ).bind(tenant).bind(flow).bind(id).bind(historical).fetch_optional(executor).await?)
+}
+
+/// Inspect only checkpoint rows about to be copied. Typed file references are owned
+/// by their originating runs and cannot survive independent retention of this run.
+pub async fn historical_payload_state(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Uuid,
+    source: Uuid,
+    nodes: &[&str],
+) -> Result<(bool, bool)> {
+    Ok(sqlx::query_as(
+        r#"WITH file_ref(path) AS (VALUES (
+             '$.**.binary ? (@.id.type() == "string" && @.size.type() == "number"
+                && @.id like_regex "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" flag "i")'::jsonpath
+           ))
+           SELECT EXISTS (
+               SELECT 1 FROM node_runs n CROSS JOIN LATERAL jsonb_each_text(n.item_counts) counts(port, total)
+               LEFT JOIN node_run_outputs o ON o.tenant_id = n.tenant_id AND o.run_id = n.run_id
+                   AND o.node_id = n.node_id AND o.port = counts.port
+               WHERE n.tenant_id = $1 AND n.run_id = $2 AND n.node_id = ANY($3)
+                 AND counts.total::bigint > 0 AND o.item_count IS DISTINCT FROM counts.total::bigint
+           ), EXISTS (
+               SELECT 1 FROM runs, file_ref
+               WHERE tenant_id = $1 AND id = $2 AND jsonb_path_exists(input, path)
+               UNION ALL
+               SELECT 1 FROM node_run_outputs, file_ref
+               WHERE tenant_id = $1 AND run_id = $2 AND node_id = ANY($3) AND jsonb_path_exists(items, path)
+           )"#,
+    )
+    .bind(tenant)
+    .bind(source)
+    .bind(nodes)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 pub async fn copy_completed(
@@ -318,14 +379,16 @@ pub async fn copy_completed(
     run: Uuid,
     original: Uuid,
     include: Option<&[&str]>,
+    historical: bool,
 ) -> Result<u64> {
     let copied = sqlx::query(
         "INSERT INTO node_runs (tenant_id, run_id, node_id, status, item_counts, error, attempts, error_count,
                                 started_at, finished_at, reused_from)
-         SELECT tenant_id, $1, node_id, status, item_counts, error, attempts, error_count, started_at, finished_at, $2
+         SELECT tenant_id, $1, node_id, status, item_counts, error,
+                CASE WHEN $5 THEN 0 ELSE attempts END, error_count, started_at, finished_at, $2
          FROM node_runs WHERE tenant_id = $4 AND run_id = $2 AND status IN ('succeeded', 'skipped')
             AND ($3::text[] IS NULL OR node_id = ANY($3))",
-      ).bind(run).bind(original).bind(include).bind(tenant).execute(&mut **tx).await?.rows_affected();
+      ).bind(run).bind(original).bind(include).bind(tenant).bind(historical).execute(&mut **tx).await?.rows_affected();
     sqlx::query(
         "INSERT INTO node_run_outputs (tenant_id, run_id, node_id, port, items, item_count, size_bytes, lineage)
           SELECT o.tenant_id, $1, o.node_id, o.port, o.items, o.item_count, o.size_bytes, o.lineage
@@ -353,12 +416,12 @@ pub async fn retry(
     use crate::retention::DataPolicy;
 
     let mut tx = pool.begin().await?;
-    let source: Option<(RunStatus, DataPolicy, bool, bool)> = sqlx::query_as(
+    let source: Option<(RunStatus, DataPolicy, bool, bool, bool, bool)> = sqlx::query_as(
         "SELECT r.status, r.data_policy, r.definition = f.definition AND r.settings = f.settings
                   AND r.variables = rustmation_variables(r.tenant_id, f.settings),
-                $3 AND r.definition @> $4::jsonb
+                $3 AND r.definition @> $4::jsonb, r.stop_before_target, r.history_run_id IS NOT NULL
          FROM runs r JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
-         WHERE r.tenant_id = $1 AND r.id = $2 FOR SHARE OF r, f",
+          WHERE r.tenant_id = $1 AND r.id = $2 AND f.package_name IS NULL FOR SHARE OF r, f",
     )
     .bind(tenant)
     .bind(original)
@@ -368,11 +431,16 @@ pub async fn retry(
     ))
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((status, policy, same_definition, requires_approval)) = source else {
+    let Some((status, policy, same_definition, requires_approval, stop_before_target, historical)) =
+        source
+    else {
         return Ok(RetryResult::NotFound);
     };
     if status != RunStatus::Failed {
         return Ok(RetryResult::NotFailed);
+    }
+    if historical {
+        return Ok(RetryResult::HistoricalSource);
     }
     if requires_approval {
         return Ok(RetryResult::RequiresFreshApproval);
@@ -380,13 +448,13 @@ pub async fn retry(
     if resume && policy.outputs_discarded(status) {
         return Ok(RetryResult::MissingOutputs);
     }
-    if resume && use_saved && !same_definition {
+    if (resume || stop_before_target) && use_saved && !same_definition {
         return Ok(RetryResult::ChangedDefinition);
     }
     let run: Uuid = sqlx::query_scalar(
         "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition,
                             trace_parent, data_policy, trigger_node, settings, retry_of, stop_node, flow_version, variables,
-                            trace_detail)
+                            trace_detail, stop_before_target)
          SELECT r.tenant_id, r.flow_id, r.trigger, 'manual', r.input,
                 CASE WHEN $3 THEN f.definition ELSE r.definition END, $4, 'full',
                 CASE WHEN $3 AND r.definition <> f.definition THEN NULL ELSE r.trigger_node END,
@@ -394,7 +462,7 @@ pub async fn retry(
                  CASE WHEN $3 AND r.definition <> f.definition THEN NULL ELSE r.stop_node END,
                  CASE WHEN $3 THEN f.draft_version ELSE r.flow_version END,
                  CASE WHEN $3 THEN rustmation_variables(r.tenant_id, f.settings) ELSE r.variables END,
-                 r.trace_detail
+                 r.trace_detail, r.stop_before_target
          FROM runs r JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
          WHERE r.tenant_id = $1 AND r.id = $2 RETURNING id",
     )
@@ -405,7 +473,7 @@ pub async fn retry(
     .fetch_one(&mut *tx)
     .await?;
     if resume {
-        copy_completed(&mut tx, tenant, run, original, None).await?;
+        copy_completed(&mut tx, tenant, run, original, None, false).await?;
     }
     tx.commit().await?;
     Ok(RetryResult::Queued(run))
@@ -555,7 +623,8 @@ async fn enqueue_error_flow(
               SELECT node FROM jsonb_array_elements(p.definition->'nodes') node
               WHERE node->>'type' = 'trigger.error' LIMIT 1
           ) trigger
-          WHERE r.id = $1 AND r.trigger <> 'error' AND r.flow_id <> f.id FOR SHARE OF f",
+           WHERE r.id = $1 AND NOT r.stop_before_target AND r.history_run_id IS NULL
+             AND r.trigger <> 'error' AND r.flow_id <> f.id FOR SHARE OF f",
     )
     .bind(source)
     .fetch_optional(&mut **tx)
@@ -596,6 +665,74 @@ pub async fn cancel_requested(pool: &PgPool, claim: Claim) -> Result<bool> {
     .await?)
 }
 
+pub async fn park_breakpoint(
+    pool: &PgPool,
+    tenant: Uuid,
+    claim: Claim,
+    node: &str,
+    deadline: Option<DateTime<Utc>>,
+) -> Result<bool> {
+    let result = sqlx::query(
+        "UPDATE runs SET status = 'waiting', run_after = 'infinity', worker_id = NULL,
+                breakpoint_pause_id = gen_random_uuid(), breakpoint_node = $4,
+                breakpoint_expires_at = least(clock_timestamp() + interval '30 minutes', $5)
+         WHERE tenant_id = $1 AND id = $2 AND attempts = $3 AND status = 'running'
+           AND NOT cancel_requested AND mode = 'manual' AND $4 = ANY(breakpoint_nodes)",
+    )
+    .bind(tenant)
+    .bind(claim.id)
+    .bind(claim.attempt)
+    .bind(node)
+    .bind(deadline)
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() != 0)
+}
+
+pub async fn continue_breakpoint(
+    pool: &PgPool,
+    tenant: Uuid,
+    run: Uuid,
+    pause: Uuid,
+) -> Result<bool> {
+    let resumed: Option<Uuid> = sqlx::query_scalar(
+        "WITH resumed AS (
+            UPDATE runs SET status = 'queued', run_after = now(),
+                breakpoint_nodes = array_remove(breakpoint_nodes, breakpoint_node),
+                breakpoint_continues = breakpoint_continues + 1,
+                breakpoint_pause_id = NULL, breakpoint_node = NULL, breakpoint_expires_at = NULL
+            WHERE tenant_id = $1 AND id = $2 AND status = 'waiting' AND NOT cancel_requested
+              AND breakpoint_pause_id = $3 AND breakpoint_expires_at > clock_timestamp()
+            RETURNING id
+         )
+         SELECT id FROM resumed CROSS JOIN LATERAL
+             (SELECT pg_notify('runs_queued', resumed.id::text)) AS notification",
+    )
+    .bind(tenant)
+    .bind(run)
+    .bind(pause)
+    .fetch_optional(pool)
+    .await?;
+    Ok(resumed.is_some())
+}
+
+async fn expire_breakpoints(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<()> {
+    sqlx::query(
+        "WITH expired AS (
+            SELECT tenant_id, id FROM runs
+            WHERE status = 'waiting' AND breakpoint_pause_id IS NOT NULL AND breakpoint_expires_at <= now()
+            ORDER BY breakpoint_expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
+         )
+         UPDATE runs r SET status = 'cancelled', finished_at = now(), run_after = now(),
+             error = 'breakpoint pause expired', breakpoint_pause_id = NULL,
+             breakpoint_node = NULL, breakpoint_expires_at = NULL
+         FROM expired WHERE r.tenant_id = expired.tenant_id AND r.id = expired.id",
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Status of one node in a run; small, never contains item data.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct NodeState {
@@ -619,7 +756,11 @@ impl NodeState {
     }
 }
 
-pub async fn node_states(pool: &PgPool, tenant: Uuid, run_id: Uuid) -> Result<Vec<NodeState>> {
+pub async fn node_states<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    tenant: Uuid,
+    run_id: Uuid,
+) -> Result<Vec<NodeState>> {
     Ok(sqlx::query_as(
         "SELECT node_id, status, item_counts, error, resume_at, started_at, finished_at,
                 attempts, error_count, retry_at, reused_from, usage
@@ -627,7 +768,7 @@ pub async fn node_states(pool: &PgPool, tenant: Uuid, run_id: Uuid) -> Result<Ve
     )
     .bind(tenant)
     .bind(run_id)
-    .fetch_all(pool)
+    .fetch_all(executor)
     .await?)
 }
 

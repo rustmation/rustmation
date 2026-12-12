@@ -29,6 +29,8 @@ export const router = createRouter({
       ],
     },
     { path: '/executions', name: 'executions', component: () => import('./views/ExecutionsView.vue'), meta: { title: 'Executions', operator: true } },
+    { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue'), meta: { title: 'Library' } },
+    { path: '/library/drafts/:name', name: 'package-draft', component: () => import('./views/PackageDraftView.vue'), props: true, meta: { title: 'Package draft', editor: true } },
     { path: '/published-fleet', name: 'published-fleet', component: () => import('./views/PublishedFleetView.vue'), meta: { title: 'Published fleet', operator: true } },
     { path: '/approvals', name: 'approvals', component: () => import('./views/ApprovalsView.vue'), meta: { title: 'Approvals', operator: true } },
     { path: '/credentials', name: 'credentials', component: () => import('./views/CredentialsView.vue'), meta: { title: 'Credentials', editor: true } },

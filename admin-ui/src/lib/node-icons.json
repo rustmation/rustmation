@@ -45,6 +45,11 @@
     "kind": "core.approval"
   },
   {
+    "category": "Utility",
+    "icon": "package",
+    "kind": "core.callPackageEntry"
+  },
+  {
     "category": "Data",
     "icon": "diff",
     "kind": "core.compareDatasets"
@@ -131,6 +136,11 @@
   },
   {
     "category": "Data",
+    "icon": "file-input",
+    "kind": "core.parseDocument"
+  },
+  {
+    "category": "Data",
     "icon": "file-code",
     "kind": "core.parseHtml"
   },
@@ -198,6 +208,11 @@
     "category": "Data",
     "icon": "file-output",
     "kind": "core.writeCsv"
+  },
+  {
+    "category": "Data",
+    "icon": "file-pen-line",
+    "kind": "core.writeDocument"
   },
   {
     "category": "Integrations",

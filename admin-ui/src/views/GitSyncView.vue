@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { credentialClient, errorMessage, versionClient } from '@/api/client'
+import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -207,11 +208,10 @@ watch([() => job.value?.id, running], ([jobId, active], _, cleanup) => {
             </div>
             <div class="space-y-2">
               <Label for="git-environment">Environment for new drafts</Label>
-              <Input
+              <EnvironmentSelect
                 id="git-environment"
                 v-model="git.environment"
-                required
-                maxlength="64"
+                :disabled="busy || running"
               />
             </div>
             <div class="flex items-center gap-2 self-end pb-2">

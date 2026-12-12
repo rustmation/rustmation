@@ -16,6 +16,7 @@ service FlowService {
   rpc SaveFlowFolder(SaveFlowFolderRequest) returns (SaveFlowFolderResponse);
   rpc DeleteFlowFolder(DeleteFlowFolderRequest) returns (DeleteFlowFolderResponse);
   rpc MoveFlow(MoveFlowRequest) returns (MoveFlowResponse);
+  rpc MoveFlows(MoveFlowsRequest) returns (MoveFlowsResponse);
   rpc UpdateFlowTags(UpdateFlowTagsRequest) returns (UpdateFlowTagsResponse);
   rpc ListFlowSubflows(ListFlowSubflowsRequest) returns (ListFlowSubflowsResponse);
   rpc GetFlow(GetFlowRequest) returns (GetFlowResponse);
@@ -111,6 +112,7 @@ enum PublishedDependencyRelation {
   PUBLISHED_DEPENDENCY_RELATION_EXECUTE_FLOW = 1;
   PUBLISHED_DEPENDENCY_RELATION_AGENT_TOOL = 2;
   PUBLISHED_DEPENDENCY_RELATION_ERROR_FLOW = 3;
+  PUBLISHED_DEPENDENCY_RELATION_PACKAGE_ENTRY = 4;
 }
 
 enum PublishedDependencyStatus {
@@ -158,6 +160,14 @@ message ExpressionFunction {
   string signature = 2;
   string description = 3;
   string group = 4;
+  // Signature when called as a method. Empty for functions without a receiver.
+  string method_signature = 5;
+}
+
+message ExpressionInputSample {
+  string source_node_id = 1;
+  string source_port = 2;
+  uint32 offset = 3;
 }
 
 message PreviewExpressionRequest {
@@ -168,6 +178,8 @@ message PreviewExpressionRequest {
   string expression = 3;
   // Used when no run is selected. Empty selects the default environment.
   string environment = 4;
+  // Select an input item from a connected source port in the run snapshot.
+  ExpressionInputSample sample = 5;
 }
 
 message PreviewExpressionResponse {
@@ -272,6 +284,9 @@ message Flow {
   // Set for filtered directory reads.
   uint32 subflow_count = 15;
   FlowActivity activity = 16;
+  // Output only. Package-owned flows use the package's publishing and testing actions.
+  string package_name = 17;
+  bool package_snapshot = 18;
 }
 
 message FlowSettings {
@@ -516,6 +531,15 @@ message MoveFlowRequest {
   string folder_id = 2;
 }
 message MoveFlowResponse {}
+
+message MoveFlowsRequest {
+  // All flows must exist in the caller's tenant or none are moved.
+  repeated string ids = 1;
+  // Empty moves the flows to Unfiled.
+  string folder_id = 2;
+}
+
+message MoveFlowsResponse {}
 
 message UpdateFlowTagsRequest {
   string id = 1;

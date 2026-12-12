@@ -6,7 +6,7 @@ import type { FlowFolder } from '@/gen/wormation/v1/flow_pb'
 import { folderPath } from './directory'
 
 const props = defineProps<{
-  folders: readonly FlowFolder[]
+  folders: readonly Pick<FlowFolder, 'id' | 'path'>[]
   emptyLabel?: string
   disabled?: boolean
 }>()

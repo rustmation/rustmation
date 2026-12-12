@@ -11,6 +11,8 @@ use super::*;
 mod bookmark_sync;
 mod document_retrieval;
 mod durable_approvals;
+mod flow_packages;
+mod interactive_debug;
 mod serial_batches;
 mod workflow_state;
 
@@ -849,6 +851,42 @@ async fn linked_item_ancestry_survives_fanout_and_reordering_in_both_schedulers(
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn typed_parameter_uses_the_first_populated_named_input_and_its_lineage(pool: PgPool) {
+    let definition = FlowDefinition {
+        nodes: vec![
+            node("start", "trigger.start", Value::Null),
+            node(
+                "tag",
+                "core.set",
+                json!({"assignments": [{"name": "tagged", "value": "{{ true }}"}]}),
+            ),
+            node(
+                "choose",
+                "core.merge",
+                json!({
+                    "mode": "chooseBranch", "inputCount": "3",
+                    "$expressions": {"branch": "{{ $('start').linked().branch }}"}
+                }),
+            ),
+        ],
+        edges: vec![
+            Edge::new("start", "tag"),
+            Edge::new("tag", "choose").ports("main", "input2"),
+            Edge::new("start", "choose").ports("main", "input3"),
+        ],
+    };
+    let input = json!([{"branch": "3"}, {"branch": "2"}]);
+    let run = start_with_settings(&pool, definition, input.clone(), None).await;
+    let id = run.id;
+    assert_eq!(execute_parallel(&pool, run).await, Outcome::Succeeded);
+    let output = queue::port_items(&pool, DEFAULT_TENANT_ID, id, "choose", MAIN)
+        .await
+        .unwrap();
+    assert_eq!(json!(output), input);
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn dataset_comparison_routes_identical_rows_in_ordered_and_parallel_runs(pool: PgPool) {
     let definition = FlowDefinition {
         nodes: vec![
@@ -1326,6 +1364,55 @@ async fn parser_routes_http_text_and_failed_items(pool: PgPool) {
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn document_nodes_convert_and_persist_worker_output(pool: PgPool) {
+    let definition = FlowDefinition {
+        nodes: vec![
+            node("start", "trigger.start", Value::Null),
+            node(
+                "read-xml",
+                "core.parseDocument",
+                json!({"format": "xml", "text": "{{ $json.body }}"}),
+            ),
+            node(
+                "write-yaml",
+                "core.writeDocument",
+                json!({"format": "yaml"}),
+            ),
+            node(
+                "read-yaml",
+                "core.parseDocument",
+                json!({"format": "yaml", "text": "{{ $json.text }}"}),
+            ),
+            node("write-xml", "core.writeDocument", json!({"format": "xml"})),
+        ],
+        edges: vec![
+            Edge::new("start", "read-xml"),
+            Edge::new("read-xml", "write-yaml"),
+            Edge::new("write-yaml", "read-yaml"),
+            Edge::new("read-yaml", "write-xml"),
+        ],
+    };
+    let body = "<order><item>042</item><item>A &amp; B</item></order>";
+    let run = start(&pool, definition, json!([{"body": body}])).await;
+    let id = run.id;
+
+    assert_eq!(execute(&pool, run).await, Outcome::Succeeded);
+    let parsed = queue::port_items(&pool, DEFAULT_TENANT_ID, id, "read-xml", MAIN)
+        .await
+        .unwrap();
+    assert_eq!(parsed, [json!({"order": {"item": ["042", "A & B"]}})]);
+    let yaml = queue::port_items(&pool, DEFAULT_TENANT_ID, id, "write-yaml", MAIN)
+        .await
+        .unwrap();
+    assert!(yaml[0]["text"].as_str().unwrap().contains("\"042\""));
+    let xml = queue::port_items(&pool, DEFAULT_TENANT_ID, id, "write-xml", MAIN)
+        .await
+        .unwrap();
+    assert_eq!(xml, [json!({"text": body})]);
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn pinned_data_changes_only_manual_execution(pool: PgPool) {
     let mut definition = branching_flow();
     definition.nodes[0]
@@ -1507,7 +1594,10 @@ async fn disabled_http_forwards_items_and_can_be_reused(pool: PgPool) {
         trace_detail: true,
         trigger_node: None,
         target_node: Some("set"),
+        stop_before_target: false,
         reuse_run: Some(claim.id),
+        historical: None,
+        breakpoint_nodes: &[],
         settings: None,
         input: &Value::Null,
     };
@@ -1543,6 +1633,161 @@ async fn disabled_http_forwards_items_and_can_be_reused(pool: PgPool) {
             .unwrap(),
         expected
     );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn loads_input_before_target_and_reuses_it_to_test_only_the_target(pool: PgPool) {
+    use wormation_app::runs::{self, Side, Start};
+    use wormation_db::retention::FlowSettings;
+
+    let tenant = DEFAULT_TENANT_ID;
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let mut definition = number_flow();
+    definition
+        .nodes
+        .push(node("after", "core.noop", Value::Null));
+    definition
+        .nodes
+        .push(node("unrelated", "core.noop", Value::Null));
+    definition.edges.push(Edge::new("set", "after"));
+    definition
+        .nodes
+        .insert(0, node("other-start", "trigger.start", Value::Null));
+    definition.edges.push(Edge::new("other-start", "unrelated"));
+    let flow = start(&pool, definition.clone(), json!({})).await;
+    queue::finish(&pool, flow.claim(), RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+    let input = json!({"lines": [{"price": 4}, {"price": 7}]});
+    let mut incomplete = definition.clone();
+    let invalid_target = node("set", "core.merge", json!({"inputCount": 100}));
+    *incomplete
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == "set")
+        .unwrap() = invalid_target;
+    let target_edge = incomplete
+        .edges
+        .iter_mut()
+        .find(|edge| edge.to == "set")
+        .unwrap();
+    target_edge.to_port = "input1".into();
+    let settings = FlowSettings {
+        parallel_nodes: true,
+        ..FlowSettings::default()
+    };
+    let request = Start {
+        flow: flow.flow_id,
+        draft: Some(&incomplete),
+        trace_detail: true,
+        trigger_node: None,
+        target_node: Some("set"),
+        stop_before_target: true,
+        reuse_run: None,
+        historical: None,
+        breakpoint_nodes: &[],
+        settings: Some(&settings),
+        input: &input,
+    };
+    let id = runs::start(&pool, &registry, tenant, Start { ..request })
+        .await
+        .unwrap();
+    let run = queue::claim_next(&pool, "input-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.id, id);
+    assert!(run.stop_before_target);
+    assert_eq!(run.trigger_node.as_deref(), Some("start"));
+    assert_eq!(
+        run_once(&pool, &registry, LIMITS, run).await,
+        Outcome::Succeeded
+    );
+    let upstream = states(&pool, id).await;
+    assert_eq!(upstream.keys().cloned().collect::<Vec<_>>(), ["start"]);
+    let input_page = runs::node_data(
+        &pool,
+        &registry,
+        tenant,
+        runs::Page {
+            run: id,
+            node: "set",
+            side: Side::Input,
+            source: "start",
+            port: "main",
+            offset: 0,
+            limit: 1,
+            max_item_bytes: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(input_page.items, json!([input]));
+    assert!(input_page.node_state.is_none());
+
+    // Load input again with the same wiring that the target will use when tested.
+    let id = runs::start(
+        &pool,
+        &registry,
+        tenant,
+        Start {
+            draft: Some(&definition),
+            ..request
+        },
+    )
+    .await
+    .unwrap();
+    let run = queue::claim_next(&pool, "input-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    let claim = run.claim();
+    assert_eq!(
+        run_once(&pool, &registry, LIMITS, run).await,
+        Outcome::Succeeded
+    );
+    queue::finish(&pool, claim, RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+    definition
+        .nodes
+        .iter_mut()
+        .find(|node| node.id == "set")
+        .unwrap()
+        .config = json!({"assignments": [
+        {"name": "total", "value": "{{ sum(mapBy($json.lines, $value.price)) }}", "type": "number"}
+    ]});
+    let test = runs::start(
+        &pool,
+        &registry,
+        tenant,
+        Start {
+            draft: Some(&definition),
+            trigger_node: Some("start"),
+            reuse_run: Some(id),
+            stop_before_target: false,
+            ..request
+        },
+    )
+    .await
+    .unwrap();
+    let run = queue::claim_next(&pool, "target-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.id, test);
+    assert_eq!(
+        run_once(&pool, &registry, LIMITS, run).await,
+        Outcome::Succeeded
+    );
+    let tested = states(&pool, test).await;
+    assert_eq!(tested["start"].reused_from, Some(id));
+    assert!(!tested.contains_key("after") && !tested.contains_key("unrelated"));
+    let output = queue::port_items(&pool, tenant, test, "set", "main")
+        .await
+        .unwrap();
+    assert_eq!(output[0]["total"].as_f64(), Some(11.0));
 }
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
@@ -1949,6 +2194,7 @@ async fn enforces_node_timeout_in_flight_and_run_timeout_across_waits(pool: PgPo
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
 async fn dispatches_error_flow_once_and_copies_outputs_for_retry(pool: PgPool) {
+    use wormation_app::runs::{self, Start};
     use wormation_db::retention::FlowSettings;
 
     let tenant = DEFAULT_TENANT_ID;
@@ -1991,7 +2237,13 @@ async fn dispatches_error_flow_once_and_copies_outputs_for_retry(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    original.settings.0 = settings;
+    original.settings.0 = settings.clone();
+    let flow = original.flow_id;
+    let mut input_draft = original.definition.0.clone();
+    input_draft
+        .nodes
+        .push(node("after", "core.noop", Value::Null));
+    input_draft.edges.push(Edge::new("set", "after"));
     let claim = original.claim();
     let Outcome::Failed(message) = execute(&pool, original).await else {
         panic!("expected failed node")
@@ -2015,6 +2267,114 @@ async fn dispatches_error_flow_once_and_copies_outputs_for_retry(pool: PgPool) {
             .unwrap()
             .is_none()
     );
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    let partial = runs::start(
+        &pool,
+        &registry,
+        tenant,
+        Start {
+            flow,
+            draft: Some(&input_draft),
+            trace_detail: false,
+            trigger_node: None,
+            target_node: Some("after"),
+            stop_before_target: true,
+            reuse_run: None,
+            historical: None,
+            breakpoint_nodes: &[],
+            settings: Some(&settings),
+            input: &json!({"amount": "bad"}),
+        },
+    )
+    .await
+    .unwrap();
+    let run = queue::claim_next(&pool, "input-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.id, partial);
+    let input_claim = run.claim();
+    let Outcome::Failed(message) = execute(&pool, run).await else {
+        panic!("expected failed upstream node")
+    };
+    queue::finish(&pool, input_claim, RunStatus::Failed, Some(&message))
+        .await
+        .unwrap();
+    assert!(
+        queue::claim_next(&pool, "unexpected-error-run")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let test = runs::start(
+        &pool,
+        &registry,
+        tenant,
+        Start {
+            flow,
+            draft: Some(&input_draft),
+            trace_detail: false,
+            trigger_node: None,
+            target_node: None,
+            stop_before_target: false,
+            reuse_run: None,
+            historical: Some(runs::HistoricalSource {
+                run: claim.id,
+                node: "set",
+                mode: runs::HistoricalMode::TestNode,
+            }),
+            breakpoint_nodes: &[],
+            settings: Some(&settings),
+            input: &Value::Null,
+        },
+    )
+    .await
+    .unwrap();
+    let run = queue::claim_next(&pool, "recorded-test-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.id, test);
+    let test_claim = run.claim();
+    let Outcome::Failed(message) = execute(&pool, run).await else {
+        panic!("expected failed test node")
+    };
+    queue::finish(&pool, test_claim, RunStatus::Failed, Some(&message))
+        .await
+        .unwrap();
+    assert!(
+        queue::claim_next(&pool, "unexpected-error-run")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        queue::retry(&pool, tenant, test, false, false)
+            .await
+            .unwrap(),
+        queue::RetryResult::HistoricalSource,
+    ));
+    assert!(matches!(
+        queue::retry(&pool, tenant, partial, false, true)
+            .await
+            .unwrap(),
+        queue::RetryResult::ChangedDefinition,
+    ));
+    let queue::RetryResult::Queued(retry) = queue::retry(&pool, tenant, partial, true, false)
+        .await
+        .unwrap()
+    else {
+        panic!("expected queued input retry")
+    };
+    let run = queue::claim_next(&pool, "retry-input-worker")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(run.id, retry);
+    assert!(run.stop_before_target);
+    assert_eq!(run.stop_node.as_deref(), Some("after"));
+    assert!(!states(&pool, retry).await.contains_key("after"));
+
     let queue::RetryResult::Queued(id) = queue::retry(&pool, tenant, claim.id, true, false)
         .await
         .unwrap()

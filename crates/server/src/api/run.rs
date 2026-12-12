@@ -306,11 +306,30 @@ impl RunService for RunApi {
         if req.get_ref().draft.is_some() {
             auth::require_scope(&req, wormation_auth::Scope::FlowsWrite)?;
         }
-        if !req.get_ref().reuse_run_id.is_empty() {
+        if !req.get_ref().reuse_run_id.is_empty() || req.get_ref().historical_source.is_some() {
             auth::require_scope(&req, wormation_auth::Scope::RunsRead)?;
         }
         let req = req.into_inner();
         let flow_id = parse_id(&req.flow_id)?;
+        let historical = if let Some(source) = &req.historical_source {
+            if !req.input_json.trim().is_empty() {
+                return Err(Status::invalid_argument(
+                    "recorded data supplies the run input",
+                ));
+            }
+            let mode = match pb::HistoricalRunMode::try_from(source.mode) {
+                Ok(pb::HistoricalRunMode::TestNode) => application::HistoricalMode::TestNode,
+                Ok(pb::HistoricalRunMode::ReuseOutput) => application::HistoricalMode::ReuseOutput,
+                _ => return Err(Status::invalid_argument("select a recorded data mode")),
+            };
+            Some(application::HistoricalSource {
+                run: parse_id(&source.run_id)?,
+                node: &source.node_id,
+                mode,
+            })
+        } else {
+            None
+        };
         let input = if req.input_json.trim().is_empty() {
             serde_json::json!({})
         } else {
@@ -344,9 +363,12 @@ impl RunService for RunApi {
                     .then_some(req.trigger_node_id.as_str()),
                 target_node: (!req.target_node_id.is_empty())
                     .then_some(req.target_node_id.as_str()),
+                stop_before_target: req.stop_before_target,
                 reuse_run: (!req.reuse_run_id.is_empty())
                     .then(|| parse_id(&req.reuse_run_id))
                     .transpose()?,
+                historical,
+                breakpoint_nodes: &req.breakpoint_node_ids,
                 settings: draft_settings.as_ref(),
                 input: &input,
             },
@@ -423,6 +445,23 @@ impl RunService for RunApi {
         }))
     }
 
+    async fn continue_run(
+        &self,
+        req: Request<pb::ContinueRunRequest>,
+    ) -> Result<Response<pb::ContinueRunResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let req = req.into_inner();
+        application::continue_breakpoint(
+            &self.state.pool,
+            tenant,
+            parse_id(&req.run_id)?,
+            parse_id(&req.pause_id)?,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::ContinueRunResponse {}))
+    }
+
     async fn delete_run(
         &self,
         req: Request<pb::DeleteRunRequest>,
@@ -469,11 +508,23 @@ impl RunService for RunApi {
         &self,
         req: Request<pb::GetRunRequest>,
     ) -> Result<Response<pb::GetRunResponse>, Status> {
-        let tenant = auth::tenant(&req)?;
+        let principal = auth::principal(&req)?;
+        let tenant = principal.tenant_id;
         let run_id = parse_id(&req.get_ref().run_id)?;
         let run = application::get(&self.state.pool, tenant, run_id)
             .await
             .map_err(app_err)?;
+        if !principal.allows(wormation_auth::Scope::FlowsWrite)
+            && wormation_db::packages::membership(&self.state.pool, tenant, run.summary.flow_id)
+                .await
+                .map_err(db_err)?
+                .is_some()
+        {
+            return Ok(Response::new(pb::GetRunResponse {
+                state: Some(run_state(run.summary, Vec::new())),
+                definition: None,
+            }));
+        }
         let nodes = queue::node_states(&self.state.pool, tenant, run_id)
             .await
             .map_err(db_err)?;

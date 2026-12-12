@@ -6,10 +6,9 @@ import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { allowMapping, insertMapping } from '../dataMapping'
-import type { Config } from '../schema'
+import { type Config, parameterExpression } from '../schema'
 import DatabaseCatalogPicker from './DatabaseCatalogPicker.vue'
-import ExpressionButton from './ExpressionButton.vue'
+import ExpressionModeField from './ExpressionModeField.vue'
 
 const props = defineProps<{
   config: Config
@@ -20,7 +19,7 @@ const props = defineProps<{
   runId?: string
   readonly?: boolean
 }>()
-const emit = defineEmits<{ change: [Partial<Config>] }>()
+const emit = defineEmits<{ change: [Partial<Config>]; binding: [name: string, value?: string] }>()
 const operators = [
   { value: 'eq', label: 'Equals' },
   { value: 'ne', label: 'Does not equal' },
@@ -81,19 +80,14 @@ function valueText(value: unknown): string {
   return JSON.stringify(value) ?? ''
 }
 
-function setFilterValue(index: number, filter: Filter, text: string) {
+function plainFilterValue(text: string): unknown {
   let value: unknown = text
   try { value = JSON.parse(text) } catch { /* Plain text and expressions are valid filter values. */ }
-  changeRow('filters', filters.value, index, { ...filter, value })
+  return value
 }
 
-function commitFilterValue(index: number, filter: Filter, event: Event) {
-  if (event.target instanceof HTMLInputElement) setFilterValue(index, filter, event.target.value)
-}
-
-function map(event: DragEvent, current: string, apply: (text: string) => void) {
-  const mapped = insertMapping(event, current, !props.readonly)
-  if (mapped !== undefined) apply(mapped)
+function commitFilterValue(event: Event, update: (value: unknown) => void) {
+  if (event.target instanceof HTMLInputElement) update(plainFilterValue(event.target.value))
 }
 </script>
 
@@ -103,189 +97,253 @@ function map(event: DragEvent, current: string, apply: (text: string) => void) {
       <legend class="mb-1 text-sm font-medium">
         Columns
       </legend>
-      <p
-        v-if="!columns.length"
-        class="text-xs text-muted-foreground"
+      <ExpressionModeField
+        :node-id="nodeId"
+        :run-id="runId"
+        :input-id="`${nodeId}-database-columns`"
+        label="Columns"
+        runtime-type="array"
+        :model-value="columns"
+        :binding="parameterExpression(config, 'columns')"
+        :readonly="readonly"
+        @update:binding="emit('binding', 'columns', $event)"
       >
-        All columns
-      </p>
-      <div
-        v-for="(column, i) in columns"
-        :key="i"
-        class="flex items-start gap-1"
-      >
-        <DatabaseCatalogPicker
-          class="flex-1"
-          label="Column"
-          :model-value="column"
-          :credential="browse"
-          :namespace="namespace"
-          :relation="relation"
-          :readonly="readonly"
-          @update:model-value="changeRow('columns', columns, i, $event ?? '')"
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Remove column"
-          @click="removeRow('columns', columns, i)"
-        >
-          <X />
-        </Button>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        class="justify-self-start"
-        @click="emit('change', { columns: [...columns, ''] })"
-      >
-        <Plus /> Add column
-      </Button>
+        <div class="grid gap-1">
+          <p
+            v-if="!columns.length"
+            class="text-xs text-muted-foreground"
+          >
+            All columns
+          </p>
+          <div
+            v-for="(column, i) in columns"
+            :key="i"
+            class="flex items-start gap-1"
+          >
+            <DatabaseCatalogPicker
+              class="flex-1"
+              label="Column"
+              :model-value="column"
+              :credential="browse"
+              :namespace="namespace"
+              :relation="relation"
+              :readonly="readonly"
+              @update:model-value="changeRow('columns', columns, i, $event ?? '')"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Remove column"
+              @click="removeRow('columns', columns, i)"
+            >
+              <X />
+            </Button>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="justify-self-start"
+            @click="emit('change', { columns: [...columns, ''] })"
+          >
+            <Plus /> Add column
+          </Button>
+        </div>
+      </ExpressionModeField>
     </fieldset>
 
     <fieldset class="grid gap-2">
       <legend class="mb-1 text-sm font-medium">
         Filters
       </legend>
-      <SimpleSelect
-        v-if="filters.length > 1"
-        aria-label="Match filters"
+      <ExpressionModeField
+        v-if="filters.length > 1 || parameterExpression(config, 'filters') !== undefined"
+        :node-id="nodeId"
+        :run-id="runId"
+        :input-id="`${nodeId}-database-filter-match`"
+        label="Match filters"
+        runtime-type="select"
         :model-value="config.filterMatch === 'any' ? 'any' : 'all'"
-        :options="matches"
-        @update:model-value="emit('change', { filterMatch: $event })"
-      />
-      <div
-        v-for="(filter, i) in filters"
-        :key="i"
-        class="grid gap-1 rounded-md border p-2"
+        :binding="parameterExpression(config, 'filterMatch')"
+        :readonly="readonly"
+        @update:binding="emit('binding', 'filterMatch', $event)"
       >
-        <div class="flex items-start gap-1">
-          <DatabaseCatalogPicker
-            class="flex-1"
-            label="Filter column"
-            :model-value="filter.column"
-            :credential="browse"
-            :namespace="namespace"
-            :relation="relation"
-            :readonly="readonly"
-            @update:model-value="changeRow('filters', filters, i, { ...filter, column: $event ?? '' })"
-          />
+        <SimpleSelect
+          :id="`${nodeId}-database-filter-match`"
+          aria-label="Match filters"
+          :model-value="config.filterMatch === 'any' ? 'any' : 'all'"
+          :options="matches"
+          @update:model-value="emit('change', { filterMatch: $event })"
+        />
+      </ExpressionModeField>
+      <ExpressionModeField
+        :node-id="nodeId"
+        :run-id="runId"
+        :input-id="`${nodeId}-database-filters`"
+        label="Filters"
+        runtime-type="array"
+        :model-value="filters"
+        :binding="parameterExpression(config, 'filters')"
+        :readonly="readonly"
+        @update:binding="emit('binding', 'filters', $event)"
+      >
+        <div class="grid gap-2">
+          <div
+            v-for="(filter, i) in filters"
+            :key="i"
+            class="grid gap-1 rounded-md border p-2"
+          >
+            <div class="flex items-start gap-1">
+              <DatabaseCatalogPicker
+                class="flex-1"
+                label="Filter column"
+                :model-value="filter.column"
+                :credential="browse"
+                :namespace="namespace"
+                :relation="relation"
+                :readonly="readonly"
+                @update:model-value="changeRow('filters', filters, i, { ...filter, column: $event ?? '' })"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Remove filter"
+                @click="removeRow('filters', filters, i)"
+              >
+                <X />
+              </Button>
+            </div>
+            <SimpleSelect
+              aria-label="Filter operator"
+              :model-value="filter.operator"
+              :options="operators"
+              @update:model-value="changeRow('filters', filters, i, { ...filter, operator: $event ?? 'eq' })"
+            />
+            <template
+              v-if="filter.operator !== 'isNull' && filter.operator !== 'isNotNull'"
+            >
+              <ExpressionModeField
+                v-if="!readonly"
+                :node-id="nodeId"
+                :run-id="runId"
+                :input-id="`${nodeId}-database-filter-${i}`"
+                :model-value="filter.value"
+                label="Filter value"
+                @update:model-value="changeRow('filters', filters, i, { ...filter, value: $event })"
+              >
+                <template #default="{ value, update }">
+                  <Input
+                    :id="`${nodeId}-database-filter-${i}`"
+                    aria-label="Filter value"
+                    :model-value="valueText(value)"
+                    :placeholder="filter.operator === 'in' ? '[1, 2, 3]' : 'Value'"
+                    class="h-8"
+                    @change="commitFilterValue($event, update)"
+                  />
+                </template>
+              </ExpressionModeField>
+              <Input
+                v-else
+                :model-value="valueText(filter.value)"
+                class="h-8"
+                readonly
+              />
+            </template>
+          </div>
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
-            aria-label="Remove filter"
-            @click="removeRow('filters', filters, i)"
+            size="sm"
+            class="justify-self-start"
+            @click="emit('change', { filters: [...filters, { column: '', operator: 'eq', value: '' }] })"
           >
-            <X />
+            <Plus /> Add filter
           </Button>
         </div>
-        <SimpleSelect
-          aria-label="Filter operator"
-          :model-value="filter.operator"
-          :options="operators"
-          @update:model-value="changeRow('filters', filters, i, { ...filter, operator: $event ?? 'eq' })"
-        />
-        <div
-          v-if="filter.operator !== 'isNull' && filter.operator !== 'isNotNull'"
-          class="flex items-center gap-1"
-        >
-          <Input
-            aria-label="Filter value"
-            :model-value="valueText(filter.value)"
-            :placeholder="filter.operator === 'in' ? '[1, 2, 3] or expression' : 'Value or expression'"
-            class="h-8"
-            @change="commitFilterValue(i, filter, $event)"
-            @dragover="allowMapping($event, !readonly)"
-            @drop="map($event, valueText(filter.value), (text) => setFilterValue(i, filter, text))"
-          />
-          <ExpressionButton
-            v-if="!readonly"
-            :node-id="nodeId"
-            :run-id="runId"
-            :value="valueText(filter.value)"
-            @apply="setFilterValue(i, filter, $event)"
-          />
-        </div>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        class="justify-self-start"
-        @click="emit('change', { filters: [...filters, { column: '', operator: 'eq', value: '' }] })"
-      >
-        <Plus /> Add filter
-      </Button>
+      </ExpressionModeField>
     </fieldset>
 
     <fieldset class="grid gap-2">
       <legend class="mb-1 text-sm font-medium">
         Sort order
       </legend>
-      <div
-        v-for="(entry, i) in sort"
-        :key="i"
-        class="grid gap-1 rounded-md border p-2"
+      <ExpressionModeField
+        :node-id="nodeId"
+        :run-id="runId"
+        :input-id="`${nodeId}-database-sort`"
+        label="Sort order"
+        runtime-type="array"
+        :model-value="sort"
+        :binding="parameterExpression(config, 'sort')"
+        :readonly="readonly"
+        @update:binding="emit('binding', 'sort', $event)"
       >
-        <DatabaseCatalogPicker
-          label="Sort column"
-          :model-value="entry.column"
-          :credential="browse"
-          :namespace="namespace"
-          :relation="relation"
-          :readonly="readonly"
-          @update:model-value="changeRow('sort', sort, i, { ...entry, column: $event ?? '' })"
-        />
-        <div class="flex items-center gap-1">
-          <SimpleSelect
-            aria-label="Sort direction"
-            :model-value="entry.direction"
-            :options="directions"
-            @update:model-value="changeRow('sort', sort, i, { ...entry, direction: $event ?? 'asc' })"
-          />
+        <div class="grid gap-2">
+          <div
+            v-for="(entry, i) in sort"
+            :key="i"
+            class="grid gap-1 rounded-md border p-2"
+          >
+            <DatabaseCatalogPicker
+              label="Sort column"
+              :model-value="entry.column"
+              :credential="browse"
+              :namespace="namespace"
+              :relation="relation"
+              :readonly="readonly"
+              @update:model-value="changeRow('sort', sort, i, { ...entry, column: $event ?? '' })"
+            />
+            <div class="flex items-center gap-1">
+              <SimpleSelect
+                aria-label="Sort direction"
+                :model-value="entry.direction"
+                :options="directions"
+                @update:model-value="changeRow('sort', sort, i, { ...entry, direction: $event ?? 'asc' })"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Move sort column up"
+                :disabled="i === 0"
+                @click="moveSort(i, -1)"
+              >
+                <ArrowUp />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Move sort column down"
+                :disabled="i === sort.length - 1"
+                @click="moveSort(i, 1)"
+              >
+                <ArrowDown />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Remove sort column"
+                @click="removeRow('sort', sort, i)"
+              >
+                <X />
+              </Button>
+            </div>
+          </div>
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
-            aria-label="Move sort column up"
-            :disabled="i === 0"
-            @click="moveSort(i, -1)"
+            size="sm"
+            class="justify-self-start"
+            @click="emit('change', { sort: [...sort, { column: '', direction: 'asc' }] })"
           >
-            <ArrowUp />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Move sort column down"
-            :disabled="i === sort.length - 1"
-            @click="moveSort(i, 1)"
-          >
-            <ArrowDown />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Remove sort column"
-            @click="removeRow('sort', sort, i)"
-          >
-            <X />
+            <Plus /> Add sort column
           </Button>
         </div>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        class="justify-self-start"
-        @click="emit('change', { sort: [...sort, { column: '', direction: 'asc' }] })"
-      >
-        <Plus /> Add sort column
-      </Button>
+      </ExpressionModeField>
     </fieldset>
 
     <div class="grid gap-1">
@@ -293,15 +351,27 @@ function map(event: DragEvent, current: string, apply: (text: string) => void) {
         :for="`${nodeId}-database-limit`"
         class="text-sm font-medium"
       >Row limit</label>
-      <Input
-        :id="`${nodeId}-database-limit`"
-        type="number"
-        min="1"
-        max="1000"
+      <ExpressionModeField
+        :node-id="nodeId"
+        :run-id="runId"
+        :input-id="`${nodeId}-database-limit`"
+        label="Row limit"
+        runtime-type="number"
         :model-value="typeof config.limit === 'number' ? config.limit : 100"
-        class="h-8"
-        @update:model-value="emit('change', { limit: $event === '' ? undefined : Number($event) })"
-      />
+        :binding="parameterExpression(config, 'limit')"
+        :readonly="readonly"
+        @update:binding="emit('binding', 'limit', $event)"
+      >
+        <Input
+          :id="`${nodeId}-database-limit`"
+          type="number"
+          min="1"
+          max="1000"
+          :model-value="typeof config.limit === 'number' ? config.limit : 100"
+          class="h-8"
+          @update:model-value="emit('change', { limit: $event === '' ? undefined : Number($event) })"
+        />
+      </ExpressionModeField>
     </div>
     <label class="flex items-center gap-2 text-sm">
       <Switch
@@ -316,38 +386,58 @@ function map(event: DragEvent, current: string, apply: (text: string) => void) {
           :for="`${nodeId}-database-offset`"
           class="text-sm font-medium"
         >Offset</label>
-        <div class="flex items-center gap-1">
+        <ExpressionModeField
+          v-if="!readonly"
+          :node-id="nodeId"
+          :run-id="runId"
+          :input-id="`${nodeId}-database-offset`"
+          :model-value="offset"
+          label="Offset"
+          @update:model-value="emit('change', { offset: $event })"
+        >
+          <template #default="{ value, update }">
+            <Input
+              :id="`${nodeId}-database-offset`"
+              :model-value="typeof value === 'string' ? value : ''"
+              placeholder="0"
+              class="h-8"
+              @update:model-value="update"
+            />
+          </template>
+        </ExpressionModeField>
+        <template v-else>
           <Input
             :id="`${nodeId}-database-offset`"
             :model-value="offset"
-            placeholder="0 or expression"
             class="h-8"
-            @update:model-value="emit('change', { offset: String($event) })"
-            @dragover="allowMapping($event, !readonly)"
-            @drop="map($event, offset, (text) => emit('change', { offset: text }))"
+            readonly
           />
-          <ExpressionButton
-            v-if="!readonly"
-            :node-id="nodeId"
-            :run-id="runId"
-            :value="offset"
-            @apply="emit('change', { offset: $event })"
-          />
-        </div>
+        </template>
       </div>
       <p class="text-xs text-muted-foreground">
         The primary key is added to the sort for stable pages. For a table or view without a primary key, use a unique sort.
       </p>
-      <label
-        v-if="sort.length"
-        class="flex items-center gap-2 text-sm"
+      <ExpressionModeField
+        v-if="sort.length || parameterExpression(config, 'sort') !== undefined"
+        :node-id="nodeId"
+        :run-id="runId"
+        :input-id="`${nodeId}-database-unique-sort`"
+        label="Unique sort"
+        runtime-type="boolean"
+        :model-value="config.uniqueSort === true"
+        :binding="parameterExpression(config, 'uniqueSort')"
+        :readonly="readonly"
+        @update:binding="emit('binding', 'uniqueSort', $event)"
       >
-        <Switch
-          :model-value="config.uniqueSort === true"
-          @update:model-value="emit('change', { uniqueSort: $event })"
-        />
-        The sort columns uniquely identify each row
-      </label>
+        <label class="flex items-center gap-2 text-sm">
+          <Switch
+            :id="`${nodeId}-database-unique-sort`"
+            :model-value="config.uniqueSort === true"
+            @update:model-value="emit('change', { uniqueSort: $event })"
+          />
+          The sort columns uniquely identify each row
+        </label>
+      </ExpressionModeField>
     </template>
   </div>
 </template>

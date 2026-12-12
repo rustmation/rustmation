@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Copy, CopyPlus, Ellipsis, PanelRight, Play, Power, PowerOff, StepForward, Trash2 } from '@lucide/vue'
+import { CircleDot, Copy, CopyPlus, Ellipsis, PanelRight, Play, Power, PowerOff, StepForward, Trash2 } from '@lucide/vue'
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -18,18 +18,23 @@ const props = defineProps<{
   readonly: boolean
   runnable: boolean
   runBusy: boolean
-  canReuseRun: boolean
+  canTest: boolean
+  testPackageFlow?: boolean
+  canLoadInput: boolean
   protectFromDelete: boolean
   canToggleDisabled: boolean
   nodeDisabled: boolean
+  canBreak?: boolean
+  breakpoint?: boolean
 }>()
 const emit = defineEmits<{
   'update:open': [open: boolean]
   details: []
-  run: [reuse: boolean]
+  run: [action: 'input' | 'test']
   copy: []
   duplicate: []
   'toggle-disabled': []
+  'toggle-breakpoint': []
   delete: []
 }>()
 
@@ -37,9 +42,10 @@ const reference = computed(() => {
   const { point } = props
   return point ? { getBoundingClientRect: () => new DOMRect(point.x, point.y) } : undefined
 })
-const runOnlyHint = computed(() => props.canReuseRun
-  ? 'Uses input from the completed run.'
-  : 'Run through this node first to save its input.')
+const runOnlyHint = computed(() => {
+  if (props.testPackageFlow) return 'Run the saved package flow from this trigger.'
+  return props.canTest ? 'Run the current node.' : 'Load input before testing this node.'
+})
 const itemClass = 'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 outline-none data-highlighted:bg-accent data-disabled:opacity-50 [&>svg]:size-4'
 </script>
 
@@ -80,32 +86,40 @@ const itemClass = 'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5
             <PanelRight /> Open details
           </DropdownMenuItem>
           <template v-if="!readonly">
-            <template v-if="runnable">
+            <DropdownMenuItem
+              v-if="canBreak"
+              :class="itemClass"
+              @select="emit('toggle-breakpoint')"
+            >
+              <CircleDot /> {{ breakpoint ? 'Remove breakpoint' : 'Set breakpoint' }}
+            </DropdownMenuItem>
+            <template v-if="runnable && (canLoadInput || canTest)">
               <DropdownMenuItem
+                v-if="canLoadInput"
                 :class="itemClass"
                 :disabled="runBusy"
-                aria-label="Run through this node"
-                aria-description="Starts at the trigger and stops after this node."
-                @select="emit('run', false)"
+                aria-label="Load input"
+                aria-description="Run upstream steps and stop before this node."
+                @select="emit('run', 'input')"
               >
-                <Play class="mt-0.5 shrink-0 self-start" />
+                <StepForward class="mt-0.5 shrink-0 self-start" />
                 <span>
-                  Run through this node
+                  Load input
                   <span class="block max-w-56 text-xs text-muted-foreground">
-                    Starts at the trigger and stops after this node.
+                    Run upstream steps and stop before this node.
                   </span>
                 </span>
               </DropdownMenuItem>
               <DropdownMenuItem
                 :class="itemClass"
-                :disabled="runBusy || !canReuseRun"
-                aria-label="Run only this node"
+                :disabled="runBusy || !canTest"
+                :aria-label="testPackageFlow ? 'Test flow from here' : 'Test this node'"
                 :aria-description="runOnlyHint"
-                @select="emit('run', true)"
+                @select="emit('run', 'test')"
               >
-                <StepForward class="mt-0.5 shrink-0 self-start" />
+                <Play class="mt-0.5 shrink-0 self-start" />
                 <span>
-                  Run only this node
+                  {{ testPackageFlow ? 'Test flow from here' : 'Test this node' }}
                   <span class="block max-w-56 text-xs text-muted-foreground">{{ runOnlyHint }}</span>
                 </span>
               </DropdownMenuItem>

@@ -1,0 +1,129 @@
+= Flow packages and Library
+
+Use *Library* to share a set of related flows as one package. A release contains
+the member flows, their folder tree, and the entry points that other flows can call.
+For example, `acme/orders@v1` might expose `validate-order` while keeping the
+rules and helper flows inside the package.
+
+== Browse Library
+
+*Packages* lists one row per installed package and shows its latest non-deprecated
+release when one is available. Expand a package to see all installed versions,
+including deprecated ones. Choose *View details* beside a version to see its
+entry-point contracts and required packages.
+
+Editors can use *Drafts* to resume work, including packages that have never been
+published. Search either view by display title or `namespace/name`. A package
+also appears in search results when one of its older installed titles matches.
+
+== Author a package
+
+. Open *Library → New package*. Choose a stable `namespace/name` and a display title.
+. Add flows, or copy several existing workflows together to preserve the calls among
+  the copied members. Drag flows or folders onto another folder or onto *Package
+  root*. You can also use *Move to folder* in a flow's row menu. Moves save to the
+  draft and do not change entry keys.
+. Choose *New entry point*. Give it a stable key and choose a member's *Sub-flow*
+  trigger, then a result node and port reachable from that trigger. The trigger
+  provides the input fields. Use *Output fields* to describe the fields the result
+  returns. Both use the same rules as xref:subflows.adoc[Sub-flow input].
+. Under *Required environment variables*, select each variable your flows use in
+  `$vars` expressions. You can also declare a name whose value will be configured
+  later. Set its value in the environment you use for the test or release.
+. Save the graphs and package draft, then choose *Release options → Review release*.
+  Wormation assigns the next version (`v1`, `v2`, and so on). Choose an environment and
+  bind any required credentials. Use *Test draft entry* to run sample items without
+  publishing, then click *Publish* with the reviewed version number.
+
+To edit a released package, choose *Open draft* on its package row. If no draft
+exists, expand the package and choose *Create draft from release* from the actions
+menu for the version you want to start with. A package has one shared draft; edits
+take effect in a new release after publishing. The previous release and its callers
+keep working.
+
+To test any member directly, save it in the flow editor and click *Test flow*. Choose
+an enabled *Sub-flow* trigger, enter input items such as `[{"orderId":42}]`, and click
+*Run test*. The execution opens with the output of each node. A direct test can
+call other members from the same draft and does not require an entry point.
+
+To develop one step at a time, open a connected node in the editable member and
+choose *Load input* in the *Input* pane. Choose the upstream Sub-flow trigger,
+provide sample items, and select a test environment. Wormation runs the upstream
+steps with the credentials configured on those nodes, stops before the open node,
+and shows the input beside *Parameters*. Unsaved changes on the canvas are included.
+After editing the node, choose *Test this node* to run it with those items without
+rerunning upstream steps. If you change the upstream graph, a helper flow, or the
+environment values, load input again. From a whole-flow test, use *Back to draft
+member* to return to the editor.
+
+To check a public entry's input and output contracts, use *Back to package draft*
+from the member editor. Review the release in *Release options*, then choose
+*Test draft entry* to run the test.
+
+Use only Sub-flow triggers in package members. Inside a release, *Execute Flow*
+can call another member from that release. Agent flow tools, dynamic flow targets,
+error-flow references, and event roots are unavailable inside members. A package
+can call another installed package using *Call Package Entry*.
+
+== Call, upgrade and roll back
+
+. Add *Call Package Entry* to the caller. Select an installed package, its exact
+  version, and an entry key.
+. Map the incoming items to the entry's named fields, or leave the mapping empty to
+  pass them through. Wormation validates mapped items before starting the child.
+. The caller waits without holding a worker slot. It receives items from the
+  selected result port, validated against the output schema. A successful child
+  with no items on that port returns an empty list.
+
+Releasing another version does not move existing callers. To upgrade, select a new
+release in the node, review both contracts, then save and publish the caller. To
+roll back, restore and publish a caller revision that references the prior release.
+Each automatically numbered release is a new major version. Deprecation discourages
+new use while existing calls keep working. Releases have separate native flow state,
+such as deduplication keys.
+
+== Delete a deprecated release
+
+In *Library*, expand the package and choose *Deprecate* from the version's actions
+menu. Then choose *Delete release* from the same menu and confirm. If a flow draft,
+saved revision, other installed release, or retained execution still uses the
+release, Library tells you what is blocking deletion.
+
+Deletion removes the release and its installed flows from this tenant. Its version
+number stays reserved. You can reinstall the same release from an exported copy.
+
+== Export, install and restore
+
+In *Library*, expand a package and choose *Export release* from the desired version's
+actions menu. The file contains readable workflow source,
+package-relative references, and credential aliases and variable names. It excludes
+credential values, environment values, local bindings, pinned data, and run state.
+Move sensitive values in workflow configuration into credentials before sharing.
+
+On the destination tenant, use *Import package → Preview import* to inspect entries
+and check required node types and dependencies. Install required package releases
+first; the dependency version and digest must match. Select a destination environment
+and bind each alias to a local credential of the declared type. Installation creates
+the release atomically, without starting runs or registering triggers. Reimporting
+identical content preserves the existing bindings. A different file cannot replace
+the same release version.
+
+Ordinary bundles, fleet bundles, and Git sync keep package references in the caller's
+graph. When restoring callers into an empty tenant, install the package releases
+first, then import the caller flows. Use the package export to transfer member flows
+and their folders. A full database backup includes installed packages and local bindings.
+
+Over administration MCP, use `list_library_packages` for package summaries,
+`list_package_releases` with `package_name` for exact release history, and
+`list_library_drafts` to find editable drafts. Use `manage_package_draft` for
+authoring, `review_package` and `publish_package` to test or publish, and
+`export_package` and `import_package` to transfer releases.
+Omit the version in review and publish (or draft test) to number releases automatically.
+API responses and portable artifacts use the exact numeric version, such as `1.0.0`
+for `v1`, so older files and pinned callers continue to resolve their original releases.
+To test a saved member directly, call `review_package_member_test` followed by
+`test_package_member` with the selected trigger, input items, and reviewed revision.
+Use `test_package_member_node` to load upstream items or test a node with a
+compatible run's retained input.
+To remove an unused release, call `deprecate_package` followed by
+`delete_package_release` with its exact version and digest.

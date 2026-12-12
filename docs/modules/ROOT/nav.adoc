@@ -5,6 +5,7 @@
 ** xref:nodes.adoc[Nodes]
 ** xref:triggers.adoc[Triggers]
 ** xref:subflows.adoc[Sub-flows]
+** xref:flow-packages.adoc[Flow packages and Library]
 ** xref:expressions.adoc[Expressions]
 ** xref:versioning.adoc[Publish flows and manage environments]
 * Run and debug

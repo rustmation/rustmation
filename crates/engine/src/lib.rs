@@ -264,12 +264,52 @@ impl FlowDefinition {
         seen
     }
 
+    pub fn run_scope<'a>(&'a self, target: &'a str, stop_before: bool) -> HashSet<&'a str> {
+        let mut path = self.path_to(target);
+        if stop_before {
+            path.remove(target);
+        }
+        path
+    }
+
     /// Full validation: graph structure, node types, trigger roots, and
     /// that every edge connects existing ports.
     pub fn validate(&self, catalog: &dyn NodeCatalog) -> Result<Vec<&Node>, ValidationError> {
+        self.validate_scope(catalog, None, false)
+    }
+
+    pub fn validate_before(
+        &self,
+        catalog: &dyn NodeCatalog,
+        target: &str,
+    ) -> Result<Vec<&Node>, ValidationError> {
+        self.validate_scope(catalog, Some(target), true)
+    }
+
+    pub fn validate_through(
+        &self,
+        catalog: &dyn NodeCatalog,
+        target: &str,
+    ) -> Result<Vec<&Node>, ValidationError> {
+        self.validate_scope(catalog, Some(target), false)
+    }
+
+    fn validate_scope(
+        &self,
+        catalog: &dyn NodeCatalog,
+        target: Option<&str>,
+        stop_before: bool,
+    ) -> Result<Vec<&Node>, ValidationError> {
         let order = self.execution_order()?;
+        let scope = target.map(|target| self.run_scope(target, stop_before));
         let mut output_ports = HashMap::new();
         for node in &self.nodes {
+            if scope
+                .as_ref()
+                .is_some_and(|scope| !scope.contains(node.id.as_str()))
+            {
+                continue;
+            }
             node.settings
                 .validate()
                 .map_err(|reason| ValidationError::InvalidSettings {
@@ -330,6 +370,11 @@ impl FlowDefinition {
         let mut seen_edges = HashSet::new();
         let mut taken_inputs = HashSet::new();
         for edge in &self.edges {
+            if scope.as_ref().is_some_and(|scope| {
+                !scope.contains(edge.to.as_str()) && target != Some(edge.to.as_str())
+            }) {
+                continue;
+            }
             let (from, to) = (by_id[edge.from.as_str()], by_id[edge.to.as_str()]);
             if catalog.is_trigger(&to.kind) {
                 return Err(ValidationError::EdgeIntoTrigger(to.id.clone()));

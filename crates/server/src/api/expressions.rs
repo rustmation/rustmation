@@ -14,6 +14,7 @@ pub fn catalog() -> pb::ListExpressionFunctionsResponse {
                 signature: function.signature.into(),
                 description: function.description.into(),
                 group: function.group.into(),
+                method_signature: function.method_signature().unwrap_or_default(),
             })
             .collect(),
     }
@@ -32,6 +33,9 @@ pub async fn preview(
     let mut outputs = None;
     let variables;
     let templated = is_template(&request.expression);
+    if request.sample.is_some() && request.run_id.is_empty() {
+        return Err(Status::invalid_argument("an input sample requires a run"));
+    }
     if !request.run_id.is_empty() {
         let id = parse_id(&request.run_id)?;
         let run = runs::get(pool, tenant, id)
@@ -47,7 +51,36 @@ pub async fn preview(
             .await
             .map_err(db_err)?
             .map_or(Value::Null, |value| value.0);
-        if request.node_id == run.summary.trigger_node.unwrap_or_default() {
+        if let Some(selected) = request.sample.as_ref() {
+            if !definition.incoming(&request.node_id).any(|edge| {
+                edge.from == selected.source_node_id && edge.from_port == selected.source_port
+            }) {
+                return Err(Status::invalid_argument(
+                    "sample must be from a connected input port",
+                ));
+            }
+            if run
+                .summary
+                .data_policy
+                .outputs_discarded(run.summary.status)
+            {
+                return Err(Status::failed_precondition("input data was discarded"));
+            }
+            let offset = i32::try_from(selected.offset)
+                .map_err(|_| Status::invalid_argument("input sample offset is too large"))?;
+            sample = runs::preview_item(
+                pool,
+                tenant,
+                id,
+                &selected.source_node_id,
+                &selected.source_port,
+                offset,
+            )
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| Status::not_found("input sample was missing or exceeded 1 MiB"))?
+            .0;
+        } else if request.node_id == run.summary.trigger_node.unwrap_or_default() {
             sample = match &run_input {
                 Value::Array(values) => values.first().cloned().unwrap_or_else(|| json!({})),
                 value => value.clone(),
@@ -55,7 +88,7 @@ pub async fn preview(
         } else {
             for edge in definition.incoming(&request.node_id) {
                 if let Some(item) =
-                    runs::preview_item(pool, tenant, id, &edge.from, &edge.from_port)
+                    runs::preview_item(pool, tenant, id, &edge.from, &edge.from_port, 0)
                         .await
                         .map_err(db_err)?
                 {

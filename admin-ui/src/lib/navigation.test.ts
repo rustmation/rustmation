@@ -8,19 +8,20 @@ import { useAuthStore } from '@/stores/auth'
 
 import { adminSettingsPath, adminSettingsSections, navigation, visibleAdminSettings } from './navigation'
 
-const operatorLinks = ['/flows', '/published-fleet', '/executions', '/approvals']
+const viewerLinks = ['/flows', '/library']
+const operatorLinks = [...viewerLinks, '/published-fleet', '/executions', '/approvals']
 const editorLinks = [...operatorLinks, '/credentials', '/environments']
 const tenantSections = ['team', 'plugins', 'environment-variables', 'git-sync', 'workflow-endpoints']
 const installationSections = ['system', 'workers', 'tenants', 'deployment-environment', 'appearance']
 
 describe('role-aware navigation', () => {
   it.each([
-    { role: 'viewer', superAdmin: false, primary: ['/flows'], sections: [] },
+    { role: 'viewer', superAdmin: false, primary: viewerLinks, sections: [] },
     { role: 'operator', superAdmin: false, primary: operatorLinks, sections: [] },
     { role: 'editor', superAdmin: false, primary: editorLinks, sections: [] },
     { role: 'admin', superAdmin: false, primary: editorLinks, sections: tenantSections },
     { role: 'owner', superAdmin: false, primary: editorLinks, sections: tenantSections },
-    { role: 'viewer', superAdmin: true, primary: ['/flows'], sections: installationSections },
+    { role: 'viewer', superAdmin: true, primary: viewerLinks, sections: installationSections },
     { role: 'owner', superAdmin: true, primary: editorLinks, sections: [...tenantSections, ...installationSections] },
   ])('shows and guards the expected entries for $role (installation admin: $superAdmin)', async ({ role, superAdmin, primary, sections }) => {
     setActivePinia(createPinia())

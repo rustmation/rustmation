@@ -3,7 +3,7 @@ import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 
 import { insertionPorts } from './connections'
 import { compareCategories } from './nodeCategories'
-import { defaultConfig, inputPorts, outputPorts } from './schema'
+import { defaultConfig, hiddenFromPicker, inputPorts, outputPorts } from './schema'
 
 /** [start, end) character ranges in the display name that matched the query. */
 export type MatchRange = [number, number]
@@ -29,6 +29,7 @@ export function normalize(text: string): { text: string; index: number[] } {
 const tokens = (query: string) => normalize(query).text.split(/\s+/).filter(Boolean)
 
 export function canProvide(type: NodeType, need: PortNeed | undefined): boolean {
+  if (hiddenFromPicker(type)) return false
   if (!need) return true
   if (need === 'input') return !type.trigger && inputPorts(type).length > 0
   if (need === 'both') return !!insertionPorts(type, defaultConfig(type))

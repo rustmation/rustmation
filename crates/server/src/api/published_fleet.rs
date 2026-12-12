@@ -76,6 +76,7 @@ fn fact(fact: fleet::Fact) -> pb::PublishedFleetFact {
                 fleet::Relation::ExecuteFlow => pb::PublishedDependencyRelation::ExecuteFlow,
                 fleet::Relation::AgentTool => pb::PublishedDependencyRelation::AgentTool,
                 fleet::Relation::ErrorFlow => pb::PublishedDependencyRelation::ErrorFlow,
+                fleet::Relation::PackageEntry => pb::PublishedDependencyRelation::PackageEntry,
             };
             Detail::Dependency(pb::PublishedFleetDependency {
                 relation: relation.into(),

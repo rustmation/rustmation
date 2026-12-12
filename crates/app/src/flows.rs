@@ -150,6 +150,17 @@ pub async fn publish(
     draft: &store::FlowRow,
     actor: Option<Uuid>,
 ) -> Result<store::FlowRow> {
+    if wormation_db::packages::membership(pool, draft.tenant_id, draft.id)
+        .await?
+        .is_some()
+    {
+        return Err(Error::Conflict(
+            "publish members together from the package draft",
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    crate::packages::check_references(&mut tx, draft.tenant_id, &draft.definition.0).await?;
+    tx.commit().await?;
     let prepared = prepare(
         registry,
         &draft.name,

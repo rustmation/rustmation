@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { ArrowRight } from '@lucide/vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
-import { errorMessage, flowClient } from '@/api/client'
+import { errorMessage, flowClient, packageClient } from '@/api/client'
 import SimpleSelect, { type Option } from '@/components/SimpleSelect.vue'
-import { Input } from '@/components/ui/input'
-import ExpressionButton from './ExpressionButton.vue'
-import KeyValueField from './KeyValueField.vue'
+
+import { flowBreadcrumbTrail, flowEditorLocation } from '../breadcrumbs'
+import { flowPackage } from '../packageContext'
+import SubflowItemMapping from './SubflowItemMapping.vue'
 
 type Mapping = { name: string; value: string }
-type Property = { name: string; type: string; description: string; required: boolean }
 
 const props = defineProps<{
   inputId: string
@@ -20,8 +22,17 @@ const props = defineProps<{
   readonly?: boolean
 }>()
 const emit = defineEmits<{ 'update:flowId': [string]; 'update:mapping': [Mapping[]] }>()
+const parentPackage = inject(flowPackage, undefined)
+const route = useRoute()
 const choices = ref<Option[]>([])
-const properties = ref<Property[]>([])
+const availableId = ref<string>()
+const target = computed(() => {
+  const currentId = route.params.id
+  const id = availableId.value
+  if (route.name !== 'flow' || typeof currentId !== 'string' || !id || id !== props.flowId || id.toLowerCase() === currentId.toLowerCase()) return
+  return flowEditorLocation(id, [...flowBreadcrumbTrail(route.query.via, currentId), currentId])
+})
+const schema = ref<unknown>()
 const description = ref('')
 const error = ref('')
 const choicesError = ref('')
@@ -34,14 +45,6 @@ function decode(text: string): unknown {
   return JSON.parse(text || '{}')
 }
 
-const mappings = computed(() => {
-  const value = props.mapping
-  if (!Array.isArray(value)) return []
-  return value.filter((row: unknown): row is Mapping =>
-    record(row) && typeof row.name === 'string' && typeof row.value === 'string',
-  )
-})
-
 const options = computed(() => props.flowId && !choices.value.some((entry) => entry.value === props.flowId)
   ? [...choices.value, { value: props.flowId, label: 'Unavailable sub-flow' }]
   : choices.value,
@@ -49,36 +52,36 @@ const options = computed(() => props.flowId && !choices.value.some((entry) => en
 
 onMounted(async () => {
   try {
-    const { flows } = await flowClient.listFlows({})
-    choices.value = flows.filter((flow) => flow.hasSubflowTrigger).map((flow) => ({ value: flow.id, label: flow.name }))
+    if (parentPackage?.value) {
+      const { draft } = await packageClient.getPackageDraft({ packageName: parentPackage.value })
+      choices.value = (draft?.members ?? []).map((flow) => ({ value: flow.id, label: flow.name }))
+    } else {
+      const { flows } = await flowClient.listFlows({})
+      choices.value = flows.filter((flow) => flow.hasSubflowTrigger).map((flow) => ({ value: flow.id, label: flow.name }))
+    }
   } catch (failure) {
-    choicesError.value = errorMessage(failure)
+    if (!props.readonly) choicesError.value = errorMessage(failure)
   }
 })
 
 watch(() => props.flowId, async (id, _, invalidate) => {
   const controller = new AbortController()
   invalidate(() => controller.abort())
-  properties.value = []
+  availableId.value = undefined
+  schema.value = undefined
   description.value = ''
   error.value = ''
   if (!id) return
   try {
     const { flow } = await flowClient.getFlow({ id }, { signal: controller.signal })
     if (controller.signal.aborted) return
+    if (flow) availableId.value = id
     const trigger = flow?.nodes.find((node) => node.type === 'trigger.subflow')
     if (!trigger) throw new Error('The saved flow does not have a Sub-flow trigger.')
     const config = decode(trigger.configJson)
     if (!record(config)) return
     description.value = typeof config.description === 'string' ? config.description : ''
-    const schema = typeof config.inputSchema === 'string' ? decode(config.inputSchema) : config.inputSchema
-    if (!record(schema) || !record(schema.properties)) return
-    const required = Array.isArray(schema.required) ? schema.required : []
-    properties.value = Object.entries(schema.properties).flatMap(([name, info]) =>
-      record(info) && typeof info.type === 'string'
-        ? [{ name, type: info.type, required: required.includes(name), description: typeof info.description === 'string' ? info.description : '' }]
-        : [],
-    )
+    schema.value = typeof config.inputSchema === 'string' ? decode(config.inputSchema) : config.inputSchema
   } catch (failure) {
     if (!controller.signal.aborted) error.value = errorMessage(failure)
   }
@@ -88,11 +91,6 @@ function select(id: string | undefined) {
   if (!id || id === props.flowId) return
   emit('update:flowId', id)
 }
-
-function update(name: string, value: string) {
-  const otherFields = mappings.value.filter((row) => row.name !== name)
-  emit('update:mapping', value ? [...otherFields, { name, value }] : otherFields)
-}
 </script>
 
 <template>
@@ -101,9 +99,20 @@ function update(name: string, value: string) {
     :model-value="flowId"
     :options="options"
     :disabled="readonly"
-    placeholder="Select a saved sub-flow"
+    :placeholder="parentPackage ? 'Select a package member' : 'Select a saved sub-flow'"
     @update:model-value="select"
   />
+  <RouterLink
+    v-if="target"
+    :to="target"
+    class="inline-flex w-fit items-center gap-1 rounded-sm text-sm text-primary-text hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+  >
+    Open sub-flow
+    <ArrowRight
+      aria-hidden="true"
+      class="size-3.5"
+    />
+  </RouterLink>
   <p
     v-if="error || choicesError"
     class="text-xs text-destructive"
@@ -116,54 +125,14 @@ function update(name: string, value: string) {
   >
     {{ description }}
   </p>
-  <div
+  <SubflowItemMapping
     v-if="flowId && !hideMapping"
-    class="mt-2 space-y-2"
-  >
-    <p class="text-sm font-semibold">
-      Input mapping
-    </p>
-    <p class="text-xs text-muted-foreground">
-      Leave mappings empty to pass items through unchanged.
-    </p>
-    <template v-if="properties.length">
-      <div
-        v-for="(property, index) in properties"
-        :key="property.name"
-        class="space-y-1"
-      >
-        <label
-          :for="`${inputId}-mapping-${index}`"
-          class="text-xs"
-        >{{ property.name }} ({{ property.type }}{{ property.required ? ', required' : '' }})</label>
-        <p
-          v-if="property.description"
-          class="text-xs text-muted-foreground"
-        >
-          {{ property.description }}
-        </p>
-        <div class="flex items-center gap-1">
-          <Input
-            :id="`${inputId}-mapping-${index}`"
-            :model-value="mappings.find((row) => row.name === property.name)?.value ?? ''"
-            :placeholder="`{{ $json[${JSON.stringify(property.name)}] }}`"
-            class="h-8"
-            @update:model-value="update(property.name, String($event))"
-          />
-          <ExpressionButton
-            v-if="!readonly"
-            :value="mappings.find((row) => row.name === property.name)?.value"
-            :node-id="nodeId"
-            :run-id="runId"
-            @apply="update(property.name, $event)"
-          />
-        </div>
-      </div>
-    </template>
-    <KeyValueField
-      v-else
-      :model-value="mappings"
-      @update:model-value="emit('update:mapping', $event ?? [])"
-    />
-  </div>
+    :input-id="inputId"
+    :node-id="nodeId"
+    :run-id="runId"
+    :schema="schema"
+    :mapping="mapping"
+    :readonly="readonly"
+    @update:mapping="emit('update:mapping', $event)"
+  />
 </template>

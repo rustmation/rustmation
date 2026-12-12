@@ -24,7 +24,7 @@ import type { NodeType } from '@/gen/wormation/v1/flow_pb'
 import NodeTypeItem from './NodeTypeItem.vue'
 import PanelResizeHandle from './PanelResizeHandle.vue'
 import { categoryStyle } from './nodeCategories'
-import { type MatchRange, groupByCategory, searchNodeTypes } from './nodeSearch'
+import { type MatchRange, canProvide, groupByCategory, searchNodeTypes } from './nodeSearch'
 import { recentNodeTypes } from './recentNodes'
 import { DRAG_TYPE } from './schema'
 
@@ -57,7 +57,8 @@ const groups = computed(() => {
   return [...all.filter((g) => g.category === 'Triggers'), ...all.filter((g) => g.category !== 'Triggers')]
 })
 const results = computed(() => (query.value ? searchNodeTypes(props.types, query.value) : []))
-const recent = computed(() => recentNodeTypes.value.flatMap((t) => typeMap.value.get(t) ?? []))
+const recent = computed(() => recentNodeTypes.value.flatMap((t) => typeMap.value.get(t) ?? [])
+  .filter((type) => canProvide(type, undefined)))
 
 type Entry = { type: NodeType; ranges?: MatchRange[]; key: string }
 /** Items in display order, for arrow-key navigation. */

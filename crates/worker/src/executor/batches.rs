@@ -110,7 +110,7 @@ impl Execution<'_> {
                     node: &node.id,
                     key: &node.id,
                     attempt,
-                    flow: config.flow_id,
+                    target: &wormation_triggers::subflow::Target::Flow(config.flow_id),
                     inputs: &[Value::Array(items)],
                     wait: true,
                     deadline,

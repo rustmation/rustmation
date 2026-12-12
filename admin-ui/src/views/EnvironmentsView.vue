@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { onMounted, ref, useTemplateRef, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, versionClient } from '@/api/client'
+import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
 import EnvironmentVariables from '@/components/EnvironmentVariables.vue'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuthStore } from '@/stores/auth'
+import { useEnvironmentStore } from '@/stores/environments'
 import { useFlowStore } from '@/stores/flows'
 
 const auth = useAuthStore()
+const route = useRoute()
+const catalog = useEnvironmentStore()
 const store = useFlowStore()
-const variables = useTemplateRef('variables')
 const bundleFile = useTemplateRef('bundleFile')
-const environment = ref('default')
 const includeVariables = ref(false)
 const exportEnvironment = ref('')
 const target = ref('default')
@@ -23,8 +25,10 @@ const flowsReady = ref(false)
 const flowsError = ref('')
 const busy = ref(false)
 
-watch(includeVariables, (include) => {
-  if (include && !exportEnvironment.value) exportEnvironment.value = environment.value || 'default'
+watch([includeVariables, () => catalog.catalog], ([include, state]) => {
+  if (!include || exportEnvironment.value || state.status !== 'ready') return
+  const viewed = route.query.environment
+  exportEnvironment.value = typeof viewed === 'string' && state.names.includes(viewed) ? viewed : 'default'
 })
 
 async function loadFlows() {
@@ -41,7 +45,7 @@ async function loadFlows() {
 onMounted(loadFlows)
 
 async function action(work: () => Promise<void>) {
-  if (busy.value) return
+  if (busy.value || auth.switchingTenant) return
   busy.value = true
   try {
     await work()
@@ -53,6 +57,7 @@ async function action(work: () => Promise<void>) {
 }
 
 function exportBundle() {
+  if (includeVariables.value && !exportEnvironment.value) return
   return action(async () => {
     const { bundleJson } = await versionClient.exportBundle({
       flowIds: selection.value, environment: includeVariables.value ? exportEnvironment.value : '',
@@ -76,7 +81,7 @@ function importBundle() {
     const { flowIds } = await versionClient.importBundle({ bundleJson: await file.text(), environment })
     input.value = ''
     toast.success(`Imported ${flowIds.length} inactive draft(s)`)
-    await Promise.all([variables.value?.load(), loadFlows()])
+    await Promise.all([catalog.load(true), loadFlows()])
   })
 }
 </script>
@@ -88,26 +93,20 @@ function importBundle() {
         Environments
       </h1>
       <section class="space-y-3">
-        <h2 class="text-lg font-semibold">
-          Variables
-        </h2>
         <p class="text-sm text-muted-foreground">
           Look up non-secret values for <code>$vars</code> expressions. Store secrets in Credentials.
         </p>
-        <EnvironmentVariables
-          ref="variables"
-          v-model="environment"
-        >
+        <EnvironmentVariables>
           <template
             v-if="auth.administrator"
-            #actions
+            #actions="{ environment }"
           >
             <Button
               as-child
               variant="outline"
               size="sm"
             >
-              <RouterLink :to="{ name: 'environment-variables', query: { environment: environment || undefined } }">
+              <RouterLink :to="{ name: 'environment-variables', query: { environment } }">
                 Manage variables
               </RouterLink>
             </Button>
@@ -174,16 +173,16 @@ function importBundle() {
               class="max-w-xs space-y-2"
             >
               <Label for="bundle-source">Source environment</Label>
-              <Input
+              <EnvironmentSelect
                 id="bundle-source"
                 v-model="exportEnvironment"
-                required
-                maxlength="64"
+                :disabled="busy || !flowsReady"
               />
             </div>
             <Button
               type="submit"
               variant="outline"
+              :disabled="includeVariables && !exportEnvironment"
             >
               Export bundle
             </Button>
@@ -199,11 +198,10 @@ function importBundle() {
           >
             <div class="space-y-2">
               <Label for="bundle-target">Target environment</Label>
-              <Input
+              <EnvironmentSelect
                 id="bundle-target"
                 v-model="target"
-                required
-                maxlength="64"
+                :disabled="busy"
               />
             </div>
             <div class="min-w-0 max-w-full space-y-2">

@@ -8,6 +8,7 @@ use uuid::Uuid;
 use wormation_engine::FlowDefinition;
 
 pub mod event;
+pub mod package;
 pub mod subflow;
 
 pub const MANUAL: &str = "trigger.start";

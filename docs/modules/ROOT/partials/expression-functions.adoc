@@ -34,6 +34,9 @@
 |Arrays |`sort(array, path?)` |Sort values or sort objects by a dot path.
 |Arrays |`flatten(array)` |Flatten one level.
 |Arrays |`includes(array, value)` |Check whether an array includes a value.
+|Arrays |`mapBy(array, expression)` |Transform each element using $value and $index.
+|Arrays |`filterBy(array, predicate)` |Keep elements where the predicate returns true.
+|Arrays |`findBy(array, predicate)` |Return the first element matching the predicate, or null.
 |Objects |`keys(object)` |List object keys.
 |Objects |`values(object)` |List object values.
 |Objects |`merge(objects…)` |Combine objects; later keys overwrite earlier keys.

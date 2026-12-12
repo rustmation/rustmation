@@ -78,11 +78,21 @@ pub async fn run(
     credentials: &dyn CredentialResolver,
 ) -> anyhow::Result<Outcome> {
     let mut linked_sources = BTreeSet::new();
-    for source in run
-        .definition
-        .0
+    let definition = &run.definition.0;
+    let input_target = run.stop_node.as_deref().filter(|_| run.stop_before_target);
+    let scope = run
+        .stop_node
+        .as_deref()
+        .filter(|_| run.stop_before_target || run.history_test)
+        .map(|target| definition.run_scope(target, run.stop_before_target));
+    for source in definition
         .nodes
         .iter()
+        .filter(|node| {
+            scope
+                .as_ref()
+                .is_none_or(|scope| scope.contains(node.id.as_str()))
+        })
         .flat_map(|node| wormation_expr::node_references(&node.config).linked)
     {
         linked_sources.insert(source);
@@ -90,6 +100,16 @@ pub async fn run(
             return Ok(Outcome::Failed(format!(
                 "linked-item references are limited to {MAX_LINEAGE_SOURCES} source nodes per run"
             )));
+        }
+    }
+    // Capture references already present on the open node for later reuse.
+    // Its draft parameters cannot consume the budget required upstream.
+    if let Some(target) = input_target.and_then(|id| definition.node(id)) {
+        for source in wormation_expr::node_references(&target.config).linked {
+            if linked_sources.len() == MAX_LINEAGE_SOURCES {
+                break;
+            }
+            linked_sources.insert(source);
         }
     }
     let claim = run.claim();
@@ -134,13 +154,39 @@ pub async fn run(
         trace_clock: run.trace_detail.then(|| trace::Clock::new(run.claimed_at)),
         linked_sources,
     };
-    execution.walk(&run).await
+    let outcome = execution.walk(&run).await?;
+    if outcome == Outcome::Succeeded
+        && let Some(key) = &run.package_test_entry
+    {
+        let entry = wormation_db::packages::test_entry(pool, run.tenant_id, run.flow_id, key)
+            .await?
+            .ok_or_else(|| anyhow!("package draft test entry was not captured"))?;
+        let items = queue::port_items(
+            pool,
+            run.tenant_id,
+            run.id,
+            &entry.result_node,
+            &entry.result_port,
+        )
+        .await?;
+        if let Err(error) = subflows::validate_package_items(&entry, &items) {
+            return Ok(Outcome::Failed(error.to_string()));
+        }
+    }
+    Ok(outcome)
 }
 
 impl Execution<'_> {
     async fn walk(&mut self, run: &queue::ClaimedRun) -> anyhow::Result<Outcome> {
         let definition = &run.definition.0;
-        let order = match definition.validate(self.registry) {
+        let validation = match run.stop_node.as_deref() {
+            Some(target) if run.stop_before_target => {
+                definition.validate_before(self.registry, target)
+            }
+            Some(target) if run.history_test => definition.validate_through(self.registry, target),
+            _ => definition.validate(self.registry),
+        };
+        let order = match validation {
             Ok(order) => order,
             Err(error) => return Ok(Outcome::Failed(format!("invalid flow: {error}"))),
         };
@@ -153,7 +199,10 @@ impl Execution<'_> {
         {
             return Ok(Outcome::Cancelled);
         }
-        if run.settings.0.parallel_nodes || run.parallel_nodes == Some(true) {
+        // The option stays present after consuming the last breakpoint.
+        if run.breakpoint_nodes.is_none()
+            && (run.settings.0.parallel_nodes || run.parallel_nodes == Some(true))
+        {
             let parallel = if let Some(recorded) = run.parallel_nodes {
                 recorded
             } else {
@@ -197,7 +246,7 @@ impl Execution<'_> {
         let only = run
             .stop_node
             .as_deref()
-            .map(|target| definition.path_to(target));
+            .map(|target| definition.run_scope(target, run.stop_before_target));
 
         for node in order {
             if only
@@ -246,6 +295,29 @@ impl Execution<'_> {
             if node.id != trigger.id && inputs.is_empty() {
                 queue::node_skipped(self.pool, self.claim, &node.id).await?;
                 continue;
+            }
+            if let Some(ids) = &run.breakpoint_nodes
+                && previous.is_none()
+                && !node.disabled
+                && node.pin_data.is_empty()
+                && self.info.manual
+                && ids.contains(&node.id)
+            {
+                return Ok(
+                    if queue::park_breakpoint(
+                        self.pool,
+                        self.tenant,
+                        self.claim,
+                        &node.id,
+                        self.deadline,
+                    )
+                    .await?
+                    {
+                        Outcome::Suspended
+                    } else {
+                        Outcome::Cancelled
+                    },
+                );
             }
             match self
                 .step_node(node, &inputs, previous.as_ref(), None)
@@ -360,6 +432,7 @@ impl Execution<'_> {
             .registry
             .get(&node.kind)
             .ok_or_else(|| anyhow!("unknown node type `{}`", node.kind))?;
+        let bound_parameters = !pinned && wormation_nodes::has_parameter_expressions(&node.config);
         let references = if pinned {
             Default::default()
         } else {
@@ -439,8 +512,13 @@ impl Execution<'_> {
             } else {
                 self.input_lineage(edges).await?
             };
+            let expression_port = if bound_parameters {
+                wormation_nodes::parameter_input_port(&inputs)
+            } else {
+                MAIN
+            };
             let main_lineage = inputs_lineage
-                .get(MAIN)
+                .get(expression_port)
                 .map(Vec::as_slice)
                 .unwrap_or_default();
             let linked_outputs = wormation_db::lineage::outputs(
@@ -522,7 +600,11 @@ impl Execution<'_> {
                     if !budget_ok {
                         return Err(NodeError::Execution("tenant reached its monthly AI token budget".into()));
                     }
-                    implementation.execute(context).await
+                    if bound_parameters {
+                        wormation_nodes::execute_with_parameters(implementation.as_ref(), context).await
+                    } else {
+                        implementation.execute(context).await
+                    }
                 }.instrument(tracing::info_span!(target: "wormation", "execute")) => (result, false),
             };
             let phase = if node.kind == "core.wait"
@@ -632,7 +714,11 @@ impl Execution<'_> {
                     Vec::new(),
                     Some("node suspended again after resuming".to_owned()),
                 ),
-                Ok(NodeResult::CallFlow { flow, wait, inputs }) => {
+                Ok(NodeResult::CallFlow {
+                    target,
+                    wait,
+                    inputs,
+                }) => {
                     if wait {
                         trace.flush(self, &node.id).await;
                     }
@@ -644,7 +730,7 @@ impl Execution<'_> {
                             node: &node.id,
                             key: &node.id,
                             attempt,
-                            flow,
+                            target: &target,
                             wait,
                             inputs: &inputs,
                             deadline,
@@ -837,7 +923,12 @@ impl Execution<'_> {
             return Err(error.into());
         }
         trace.clear();
-        if !node.disabled && node.kind == wormation_triggers::subflow::EXECUTE_KIND {
+        if !node.disabled
+            && matches!(
+                node.kind.as_str(),
+                wormation_triggers::subflow::EXECUTE_KIND | wormation_triggers::package::CALL_KIND
+            )
+        {
             subflows::release(self.pool, self.tenant, self.claim.id, &node.id).await?;
         }
         let bytes = outputs

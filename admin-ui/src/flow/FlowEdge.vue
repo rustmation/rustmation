@@ -3,37 +3,69 @@ import { type Edge, type EdgeProps, EdgeToolbar, SmoothStepEdge, getSmoothStepPa
 import { Plus, Trash2 } from '@lucide/vue'
 import { computed } from 'vue'
 
+import { useRunStore } from '@/stores/run'
+
 import type { EdgeData } from './convert'
 import type { XY } from './quickAdd'
+import { edgeItems } from './runview'
 
 const props = withDefaults(defineProps<EdgeProps<Edge<EdgeData>> & {
   borderRadius?: number
+  offset?: number
+  stepPosition?: number
   showActions: boolean
-}>(), { borderRadius: undefined })
+  animateRouting: boolean
+}>(), { borderRadius: undefined, offset: undefined, stepPosition: undefined })
 
+const run = useRunStore()
 const emit = defineEmits<{
   insert: [position: XY, button: HTMLButtonElement]
   remove: []
 }>()
-const midpoint = computed(() => {
-  const [, x, y] = getSmoothStepPath(props)
-  return { x, y }
+const items = computed(() => edgeItems(run.nodes, { source: props.source, sourceHandle: props.sourceHandleId }))
+const routed = computed(() => (items.value ?? 0) > 0)
+const edgeLabel = computed(() => {
+  const count = items.value
+  return count === undefined ? props.label : `${count} item${count === 1 ? '' : 's'}`
+})
+const showPulse = computed(() => {
+  if (!props.animateRouting || !routed.value) return false
+  const target = run.nodes.get(props.target)
+  return !!target && !target.reusedFrom
+})
+const geometry = computed(() => {
+  const [path, x, y] = getSmoothStepPath(props)
+  return { path, x, y }
 })
 
 function insert(event: MouseEvent) {
-  if (event.currentTarget instanceof HTMLButtonElement) emit('insert', midpoint.value, event.currentTarget)
+  if (event.currentTarget instanceof HTMLButtonElement) {
+    const { x, y } = geometry.value
+    emit('insert', { x, y }, event.currentTarget)
+  }
 }
 </script>
 
 <template>
-  <SmoothStepEdge v-bind="$props" />
+  <g :class="{ 'routed-edge': routed }">
+    <SmoothStepEdge
+      v-bind="$props"
+      :label="edgeLabel"
+    />
+    <path
+      v-if="showPulse"
+      :d="geometry.path"
+      class="routing-pulse"
+      aria-hidden="true"
+    />
+  </g>
   <EdgeToolbar
     v-if="showActions"
     :edge-id="id"
-    :x="midpoint.x"
-    :y="midpoint.y"
+    :x="geometry.x"
+    :y="geometry.y"
     is-visible
-    :align-y="label ? 'bottom' : 'center'"
+    :align-y="edgeLabel ? 'bottom' : 'center'"
     class="nopan nodrag"
     @pointerdown.stop
     @click.stop
@@ -43,7 +75,7 @@ function insert(event: MouseEvent) {
       role="group"
       aria-label="Connection actions"
       class="flex items-center divide-x overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-sm"
-      :class="{ '-translate-y-2': label }"
+      :class="{ '-translate-y-2': edgeLabel }"
     >
       <button
         type="button"
@@ -69,6 +101,40 @@ function insert(event: MouseEvent) {
 </template>
 
 <style scoped>
+.routed-edge {
+  --xy-edge-stroke: var(--flow-routed-color);
+  --xy-edge-stroke-selected: var(--xy-edge-stroke);
+  --xy-edge-stroke-width: 3px;
+  --flow-edge-arrow: var(--flow-routed-arrow);
+}
+.routing-pulse {
+  fill: none;
+  stroke: color-mix(in oklch, var(--xy-edge-stroke) 25%, var(--background));
+  stroke-width: 3.5px;
+  stroke-linecap: round;
+  stroke-dasharray: 1 17;
+  pointer-events: none;
+  animation: route-items 360ms linear 3 both;
+}
+@keyframes route-items {
+  from {
+    stroke-dashoffset: 18;
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .routing-pulse {
+    display: none;
+    animation: none;
+  }
+}
 .edge-action {
   display: grid;
   width: 2rem;

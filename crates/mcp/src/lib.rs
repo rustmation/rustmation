@@ -55,7 +55,8 @@ pub fn router_with_resource(
         .with_legacy_session_mode(false)
         .with_json_response(true)
         .enforce_origin_validation()
-        .with_max_request_body_bytes(2 * 1024 * 1024);
+        // A 2 MiB package is carried in a JSON-RPC string with escaping and bindings.
+        .with_max_request_body_bytes(5 * 1024 * 1024);
     if !allowed_hosts.is_empty() {
         config.allowed_hosts.extend(allowed_hosts);
     }

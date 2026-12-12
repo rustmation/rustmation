@@ -17,7 +17,7 @@ pub const MAX_FLEET_FLOWS: usize = 200;
 pub const MAX_BYTES: usize = 2 * 1024 * 1024;
 const FORMAT: u32 = 1;
 const FLEET_FORMAT: u32 = 2;
-const PLACEHOLDER: &str = "rustmation:credential:";
+pub(crate) const PLACEHOLDER: &str = "rustmation:credential:";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Credential {
@@ -132,7 +132,10 @@ fn linked_flow(raw: &mut Value, map: &BTreeMap<Uuid, Uuid>) -> Result<()> {
     Ok(())
 }
 
-fn credential_ids(registry: &Registry, definition: &FlowDefinition) -> Result<BTreeSet<Uuid>> {
+pub(crate) fn credential_ids(
+    registry: &Registry,
+    definition: &FlowDefinition,
+) -> Result<BTreeSet<Uuid>> {
     let mut ids = registry
         .credential_references(definition)
         .map_err(Error::Invalid)?
@@ -325,6 +328,27 @@ pub fn prepare_import(
     credentials: &[credentials::Metadata],
     registry: &Registry,
 ) -> Result<Vec<Import>> {
+    prepare_import_with(input, environment, local, registry, |required| {
+        let mut matching = credentials.iter().filter(|credential| {
+            credential.name == required.name && credential.kind == required.kind
+        });
+        match (matching.next(), matching.next()) {
+            (Some(credential), None) => Ok(credential.id),
+            _ => Err(Error::Invalid(format!(
+                "configure exactly one {:?} credential named {:?}",
+                required.kind, required.name
+            ))),
+        }
+    })
+}
+
+pub(crate) fn prepare_import_with(
+    input: Vec<Workflow>,
+    environment: Option<&str>,
+    local: &LocalFlows,
+    registry: &Registry,
+    credential: impl Fn(&Credential) -> Result<Uuid>,
+) -> Result<Vec<Import>> {
     if let Some(environment) = environment {
         environments::validate_name(environment)?;
     }
@@ -342,18 +366,7 @@ pub fn prepare_import(
             let choices: Vec<Uuid> = workflow
                 .credentials
                 .iter()
-                .map(|required| {
-                    let mut matching = credentials.iter().filter(|credential| {
-                        credential.name == required.name && credential.kind == required.kind
-                    });
-                    match (matching.next(), matching.next()) {
-                        (Some(credential), None) => Ok(credential.id),
-                        _ => Err(Error::Invalid(format!(
-                            "configure exactly one {:?} credential named {:?}",
-                            required.kind, required.name
-                        ))),
-                    }
-                })
+                .map(&credential)
                 .collect::<Result<_>>()?;
             rewrite_graph(
                 &mut workflow.definition,
@@ -407,7 +420,21 @@ pub async fn write(
     actor: Option<Uuid>,
     message: &str,
 ) -> Result<Vec<(Uuid, Uuid, i64)>> {
+    write_scoped(tx, tenant, imports, actor, message, None).await
+}
+
+pub(crate) async fn write_scoped(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    imports: &[Import],
+    actor: Option<Uuid>,
+    message: &str,
+    package_scope: Option<(&str, Option<Uuid>)>,
+) -> Result<Vec<(Uuid, Uuid, i64)>> {
     let mut result = Vec::with_capacity(imports.len());
+    for import in imports {
+        crate::packages::check_references(tx, tenant, &import.workflow.definition).await?;
+    }
     for import in imports {
         let flow = &import.workflow;
         let edit = versions::Edit {
@@ -429,10 +456,20 @@ pub async fn write(
                 registrations: &import.prepared.registrations,
             },
             &edit,
-            Some((import.local_id, flow.key)),
+            Some((
+                import.local_id,
+                if package_scope.is_some() {
+                    Uuid::new_v4()
+                } else {
+                    flow.key
+                },
+            )),
         )
         .await?
         .ok_or(Error::Conflict("a flow changed while importing"))?;
+        if let Some((package, release)) = package_scope {
+            wormation_db::packages::own(tx, tenant, row.id, package, release, flow.key).await?;
+        }
         result.push((flow.key, row.id, row.draft_version));
     }
     for import in imports {

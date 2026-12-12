@@ -15,9 +15,11 @@ import { formatDuration, formatTime } from '@/flow/runview'
 import type { Execution, ExecutionSummary, ListExecutionsResponse } from '@/gen/wormation/v1/run_pb'
 import type { Flow } from '@/gen/wormation/v1/flow_pb'
 import { statusStyle } from '@/lib/status'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const statuses = [
   { value: 'succeeded', label: 'Succeeded' },
   { value: 'failed', label: 'Failed' },
@@ -107,12 +109,17 @@ function triggerName(row: Execution) {
   return row.triggerNodeName.trim() || row.triggerNodeId || 'Unknown trigger node'
 }
 
-function executionLink(row: Execution) {
-  return { name: 'flow', params: { id: row.flowId }, query: { run: row.id } }
+function executionLink(row: Execution, debug = false) {
+  return { name: 'flow', params: { id: row.flowId }, query: { [debug ? 'debugExecution' : 'run']: row.id } }
 }
 
-function openLabel(row: Execution) {
-  return `Open execution of ${row.flowName}, ${formatTime(row.createdAt)}, ${triggerName(row)}`
+function openLabel(row: Execution, action: 'Open' | 'Debug' = 'Open') {
+  return `${action} execution of ${row.flowName}, ${formatTime(row.createdAt)}, ${triggerName(row)}`
+}
+
+function canDebug(row: Execution) {
+  return auth.editor && ['succeeded', 'failed', 'cancelled'].includes(row.status)
+    && !flows.value.some((flow) => flow.id === row.flowId && (flow.packageName || flow.packageSnapshot))
 }
 
 function setQuery(changes: LocationQueryRaw) {
@@ -452,7 +459,7 @@ onUnmounted(() => {
                   <TableHead class="text-right">
                     Elapsed
                   </TableHead>
-                  <TableHead><span class="sr-only">Open execution</span></TableHead>
+                  <TableHead><span class="sr-only">Execution actions</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -490,7 +497,7 @@ onUnmounted(() => {
                   <TableCell class="text-right tabular-nums">
                     {{ elapsed(row.elapsedSeconds) }}
                   </TableCell>
-                  <TableCell class="text-right">
+                  <TableCell class="text-right whitespace-nowrap">
                     <Button
                       as-child
                       size="sm"
@@ -500,6 +507,17 @@ onUnmounted(() => {
                         :to="executionLink(row)"
                         :aria-label="openLabel(row)"
                       >Open</RouterLink>
+                    </Button>
+                    <Button
+                      v-if="canDebug(row)"
+                      as-child
+                      size="sm"
+                      variant="ghost"
+                    >
+                      <RouterLink
+                        :to="executionLink(row, true)"
+                        :aria-label="openLabel(row, 'Debug')"
+                      >Debug</RouterLink>
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -540,16 +558,29 @@ onUnmounted(() => {
                     Retry
                   </Badge>
                 </div>
-                <Button
-                  as-child
-                  size="sm"
-                  variant="ghost"
-                >
-                  <RouterLink
-                    :to="executionLink(row)"
-                    :aria-label="openLabel(row)"
-                  >Open</RouterLink>
-                </Button>
+                <div class="flex flex-wrap justify-end">
+                  <Button
+                    as-child
+                    size="sm"
+                    variant="ghost"
+                  >
+                    <RouterLink
+                      :to="executionLink(row)"
+                      :aria-label="openLabel(row)"
+                    >Open</RouterLink>
+                  </Button>
+                  <Button
+                    v-if="canDebug(row)"
+                    as-child
+                    size="sm"
+                    variant="ghost"
+                  >
+                    <RouterLink
+                      :to="executionLink(row, true)"
+                      :aria-label="openLabel(row, 'Debug')"
+                    >Debug</RouterLink>
+                  </Button>
+                </div>
               </div>
             </li>
           </ul>

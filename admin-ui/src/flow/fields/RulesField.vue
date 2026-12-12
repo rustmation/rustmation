@@ -9,6 +9,7 @@ import ConditionsField from './ConditionsField.vue'
 import { type ConditionGroup, newCondition } from './operators'
 
 type Rule = { name?: string; conditions?: ConditionGroup }
+defineProps<{ inputId: string; nodeId: string; runId?: string; readonly?: boolean }>()
 const model = defineModel<Rule[] | undefined>()
 const rules = computed(() => model.value ?? [])
 
@@ -43,6 +44,10 @@ function update(i: number, patch: Partial<Rule>) {
       </div>
       <ConditionsField
         :model-value="rule.conditions"
+        :input-id="`${inputId}-${i}`"
+        :node-id="nodeId"
+        :run-id="runId"
+        :readonly="readonly"
         @update:model-value="update(i, { conditions: $event })"
       />
     </div>

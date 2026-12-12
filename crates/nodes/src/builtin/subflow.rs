@@ -1,7 +1,10 @@
 use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use wormation_triggers::subflow::{self, MAX_CALLS};
+use wormation_triggers::{
+    package,
+    subflow::{self, MAX_CALLS, Target},
+};
 
 use super::descriptor;
 use crate::{
@@ -137,50 +140,100 @@ impl Node for Execute {
         Ok(())
     }
 
-    async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
+    async fn execute(&self, ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
         let cfg: Config = config(ctx.config)?;
         let flow = cfg
             .flow_id
             .parse()
             .map_err(|_| NodeError::Config("select a saved sub-flow".into()))?;
-        let mut items = ctx.take_main();
-        if matches!(cfg.mode, Mode::PerItem) && items.len() > MAX_CALLS {
+        if matches!(cfg.mode, Mode::PerItem)
+            && ctx
+                .inputs
+                .get(crate::MAIN)
+                .is_some_and(|items| items.len() > MAX_CALLS)
+        {
             return Err(NodeError::Execution(format!(
                 "a node can launch at most {MAX_CALLS} sub-flow runs"
             )));
         }
-        if !cfg.mapping.is_empty() {
-            let mut scope = ctx.scope();
-            scope.input = &items;
-            items = items
-                .iter()
-                .enumerate()
-                .map(|(index, item)| {
-                    scope.item_index = index;
-                    scope.json = item;
-                    cfg.mapping
-                        .iter()
-                        .filter(|field| !field.name.is_empty())
-                        .map(|field| {
-                            Ok((
-                                field.name.clone(),
-                                wormation_expr::render(&field.value, &scope)?,
-                            ))
-                        })
-                        .collect::<Result<Map<_, _>, NodeError>>()
-                        .map(Value::Object)
-                })
-                .collect::<Result<_, _>>()?;
-        }
+        let items = map_items(ctx, &cfg.mapping)?;
         let inputs = match cfg.mode {
             Mode::Once => vec![Value::Array(items)],
             Mode::PerItem => items,
             Mode::Batches => return Err(NodeError::Config("batch calls require a worker".into())),
         };
         Ok(NodeResult::CallFlow {
-            flow,
+            target: Target::Flow(flow),
             wait: cfg.wait.unwrap_or(true),
             inputs,
         })
     }
+}
+
+pub struct CallPackage;
+
+#[async_trait]
+impl Node for CallPackage {
+    fn descriptor(&self) -> NodeDescriptor {
+        descriptor(
+            package::CALL_KIND,
+            "Call Package Entry",
+            "Utility",
+            "Calls a named entry on an exact package release and waits for its result.",
+            "package",
+            schema::form(vec![
+                schema::field("target", "Package entry", "packageEntry"),
+                schema::with(
+                    schema::field("mapping", "Input mapping", "subflowMapping"),
+                    "expression",
+                    json!(true),
+                ),
+            ]),
+        )
+    }
+
+    fn check_config(&self, value: &Value) -> Result<(), String> {
+        package::Reference::from_config(value)
+            .map(|_| ())
+            .map_err(|error| format!("select an installed package entry: {error}"))
+    }
+
+    async fn execute(&self, ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
+        let reference = package::Reference::from_config(ctx.config)
+            .map_err(|error| NodeError::Config(error.to_string()))?;
+        let cfg: Config = config(ctx.config)?;
+        Ok(NodeResult::CallFlow {
+            target: Target::Package(reference),
+            wait: true,
+            inputs: vec![Value::Array(map_items(ctx, &cfg.mapping)?)],
+        })
+    }
+}
+
+fn map_items(mut ctx: NodeContext<'_>, mapping: &[KeyValue]) -> Result<Vec<Value>, NodeError> {
+    let items = ctx.take_main();
+    if mapping.is_empty() {
+        return Ok(items);
+    }
+    let mut scope = ctx.scope();
+    scope.input = &items;
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            scope.item_index = index;
+            scope.json = item;
+            mapping
+                .iter()
+                .filter(|field| !field.name.is_empty())
+                .map(|field| {
+                    Ok((
+                        field.name.clone(),
+                        wormation_expr::render(&field.value, &scope)?,
+                    ))
+                })
+                .collect::<Result<Map<_, _>, NodeError>>()
+                .map(Value::Object)
+        })
+        .collect()
 }

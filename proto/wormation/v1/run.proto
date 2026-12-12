@@ -10,6 +10,7 @@ service RunService {
   rpc StartRun(StartRunRequest) returns (StartRunResponse);
   rpc RetryRun(RetryRunRequest) returns (RetryRunResponse);
   rpc CancelRun(CancelRunRequest) returns (CancelRunResponse);
+  rpc ContinueRun(ContinueRunRequest) returns (ContinueRunResponse);
   rpc GetRun(GetRunRequest) returns (GetRunResponse);
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
   rpc ListExecutions(ListExecutionsRequest) returns (ListExecutionsResponse);
@@ -103,6 +104,14 @@ message Run {
   string parent_node_id = 19;
   // Zero for an unsaved draft or a run from before versioning.
   int64 flow_version = 20;
+  BreakpointPause breakpoint = 21;
+  HistoricalSource historical_source = 22;
+}
+
+message BreakpointPause {
+  string id = 1;
+  string node_id = 2;
+  string expires_at = 3;
 }
 
 message NodeRunState {
@@ -121,6 +130,7 @@ message NodeRunState {
   string retry_at = 10;
   // Provider token and estimated cost metadata, if applicable.
   string usage_json = 11;
+  string reused_from = 12;
 }
 
 message RunState {
@@ -212,6 +222,24 @@ message StartRunRequest {
   string target_node_id = 5;
   // Reuse a compatible completed run's outputs for the target's ancestors.
   string reuse_run_id = 6;
+  // Run only the target's ancestors. Requires a draft and target; cannot reuse a run.
+  bool stop_before_target = 7;
+  // Requires a draft and replaces input_json and the legacy target/reuse options.
+  HistoricalSource historical_source = 8;
+  // Explicit debugger opt-in for this draft. Marked nodes pause before execution.
+  repeated string breakpoint_node_ids = 9;
+}
+
+message HistoricalSource {
+  string run_id = 1;
+  string node_id = 2;
+  HistoricalRunMode mode = 3;
+}
+
+enum HistoricalRunMode {
+  HISTORICAL_RUN_MODE_UNSPECIFIED = 0;
+  HISTORICAL_RUN_MODE_TEST_NODE = 1;
+  HISTORICAL_RUN_MODE_REUSE_OUTPUT = 2;
 }
 
 message StartRunResponse {
@@ -242,6 +270,13 @@ message CancelRunRequest {
 message CancelRunResponse {
   string status = 1;
 }
+
+message ContinueRunRequest {
+  string run_id = 1;
+  string pause_id = 2;
+}
+
+message ContinueRunResponse {}
 
 message DeleteRunRequest {
   string run_id = 1;

@@ -1,6 +1,7 @@
 mod css;
 mod html;
 mod json;
+mod writer;
 mod xml;
 mod yaml;
 
@@ -39,180 +40,271 @@ pub(super) static PARSE_SLOTS: LazyLock<Semaphore> =
 struct ParserNode {
     kind: &'static str,
     title: &'static str,
-    format: &'static str,
+    format: Option<Format>,
     icon: &'static str,
-    parser: Parser,
 }
 
-enum Parser {
-    Document(ParseFn),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Json,
+    Yaml,
     Xml,
+    Html,
+    Css,
+}
+
+impl Format {
+    fn from_config(config: &Value, message: &'static str) -> Result<Self, &'static str> {
+        match config.get("format").and_then(Value::as_str) {
+            Some("json") => Ok(Self::Json),
+            Some("yaml") => Ok(Self::Yaml),
+            Some("xml") => Ok(Self::Xml),
+            Some("html") => Ok(Self::Html),
+            Some("css") => Ok(Self::Css),
+            _ => Err(message),
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Json => "JSON",
+            Self::Yaml => "YAML",
+            Self::Xml => "XML",
+            Self::Html => "HTML",
+            Self::Css => "CSS",
+        }
+    }
+
+    fn parser(self, config: &Value) -> Result<ParseFn, &'static str> {
+        match self {
+            Self::Json => Ok(json::parse),
+            Self::Yaml => Ok(yaml::parse),
+            Self::Xml if xml_tree(config, "outputFormat")? => Ok(xml::parse_tree),
+            Self::Xml => Ok(xml::parse_values),
+            Self::Html => Ok(html::parse),
+            Self::Css => Ok(css::parse),
+        }
+    }
+}
+
+fn format_field(label: &str) -> Value {
+    let options = [
+        Format::Json,
+        Format::Yaml,
+        Format::Xml,
+        Format::Html,
+        Format::Css,
+    ]
+    .map(|format| json!({"value": format.label().to_ascii_lowercase(), "label": format.label()}));
+    json!({"name": "format", "label": label, "type": "select", "options": options})
+}
+
+fn xml_shape_field(name: &str, label: &str) -> Value {
+    schema::select(
+        name,
+        label,
+        &[("values", "Values"), ("tree", "DOM tree")],
+        "values",
+    )
+}
+
+fn xml_tree(config: &Value, field: &str) -> Result<bool, &'static str> {
+    match config.get(field).map_or(Some("values"), Value::as_str) {
+        Some("values") => Ok(false),
+        Some("tree") => Ok(true),
+        _ => Err("choose Values or DOM tree for XML"),
+    }
 }
 
 pub(super) fn register(registry: &mut Registry) {
-    for (kind, title, format, icon, parser) in [
+    for (kind, title, format, icon) in [
         (
             "core.parseJson",
             "Parse JSON",
-            "JSON",
+            Some(Format::Json),
             "file-json",
-            Parser::Document(json::parse),
         ),
         (
             "core.parseYaml",
             "Parse YAML",
-            "YAML",
+            Some(Format::Yaml),
             "list-tree",
-            Parser::Document(yaml::parse),
         ),
-        ("core.parseXml", "Parse XML", "XML", "code-xml", Parser::Xml),
+        ("core.parseXml", "Parse XML", Some(Format::Xml), "code-xml"),
         (
             "core.parseHtml",
             "Parse HTML",
-            "HTML",
+            Some(Format::Html),
             "file-code",
-            Parser::Document(html::parse),
         ),
         (
             "core.parseCss",
             "Parse CSS",
-            "CSS",
+            Some(Format::Css),
             "paintbrush",
-            Parser::Document(css::parse),
         ),
+        ("core.parseDocument", "Format Parser", None, "file-input"),
     ] {
         registry.register(Arc::new(ParserNode {
             kind,
             title,
             format,
             icon,
-            parser,
         }));
     }
+    registry.register(Arc::new(writer::WriteDocument));
 }
 
 #[async_trait]
 impl Node for ParserNode {
     fn descriptor(&self) -> NodeDescriptor {
+        let legacy = self.format.is_some();
         let mut fields = vec![schema::with(
             schema::field("text", "Text", "text"),
             "expression",
             Value::Bool(true),
         )];
-        if matches!(self.parser, Parser::Xml) {
-            fields.push(schema::select(
-                "outputFormat",
-                "Output format",
-                &[("values", "Values"), ("tree", "DOM tree")],
-                "values",
-            ));
+        let xml_field = || xml_shape_field("outputFormat", "Output format");
+        let description = match self.format {
+            Some(format) => {
+                if format == Format::Xml {
+                    fields.push(xml_field());
+                }
+                format!("Parse {} text into the parsed field.", format.label())
+            }
+            None => {
+                fields.insert(0, format_field("Source format"));
+                fields.push(schema::show_if(xml_field(), "format", &["xml"]));
+                "Parse JSON, YAML, XML, HTML, or CSS text into a JSON value.".into()
+            }
+        };
+        let mut schema = schema::form(fields);
+        if legacy {
+            schema["hiddenFromPicker"] = Value::Bool(true);
         }
-        let mut node = descriptor(
-            self.kind,
-            self.title,
-            "Data",
-            "",
-            self.icon,
-            schema::form(fields),
-        );
-        node.description = format!("Parse {} text into the parsed field.", self.format).into();
+        let mut node = descriptor(self.kind, self.title, "Data", "", self.icon, schema);
+        node.description = description.into();
         node
     }
 
     fn check_config(&self, config: &Value) -> Result<(), String> {
-        self.parser_for(config).map(|_| ()).map_err(str::to_owned)
+        self.format(config)?.parser(config)?;
+        Ok(())
     }
 
-    async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
+    async fn execute(&self, ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
         let template = ctx
             .config
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| NodeError::Config("set the Text field to a string".into()))?;
-        let parse = self
-            .parser_for(ctx.config)
-            .map_err(|error| NodeError::Config(error.into()))?;
-        let items = ctx.take_main();
-        let scope = ctx.scope();
-        let mut output = Vec::new();
-        let mut errors = Vec::new();
-        let mut output_bytes = 2; // Array brackets.
-        for (index, item) in items.iter().enumerate() {
-            let item_scope = scope.item(item, &items, index);
-            let result = tokio::select! {
-                biased;
-                _ = ctx.cancellation.cancelled() => return Err(NodeError::Execution("parsing cancelled".into())),
-                result = Self::parse_item(parse, template, &item_scope) => result,
-            };
-            match result {
-                Ok((result, bytes)) => {
-                    output_bytes += bytes + usize::from(!output.is_empty());
-                    if output_bytes > MAX_OUTPUT_BYTES {
-                        return Err(NodeError::Execution("parser output exceeds 16 MiB".into()));
+        let format = self.format(ctx.config).map_err(config_error)?;
+        let parse = format.parser(ctx.config).map_err(config_error)?;
+        let legacy = self.format.is_some();
+        execute_items(
+            ctx,
+            format,
+            "parser",
+            |scope| {
+                let text = if is_template(template) {
+                    match render(template, scope)
+                        .map_err(|_| "could not evaluate Text expression")?
+                    {
+                        Value::String(text) => text,
+                        _ => return Err("Text expression must resolve to a string".into()),
                     }
-                    output.push(result);
-                }
-                Err(error) => ctx.item_error(
-                    &mut errors,
-                    index,
-                    item,
-                    format!("{}: {error}", self.format),
-                )?,
-            }
-        }
-        Ok(NodeResult::with_errors(
-            PortItems::from([(MAIN.into(), output)]),
-            errors,
-        ))
+                } else {
+                    check_text_size(template)?;
+                    template.to_owned()
+                };
+                check_text_size(&text)?;
+                Ok(text)
+            },
+            move |text: String| {
+                let value = parse(text.strip_prefix('\u{feff}').unwrap_or(&text))?;
+                let item = if legacy {
+                    object([("parsed", value)])
+                } else {
+                    value
+                };
+                sized_item(item)
+            },
+        )
+        .await
     }
 }
 
 impl ParserNode {
-    fn parser_for(&self, config: &Value) -> Result<ParseFn, &'static str> {
-        match self.parser {
-            Parser::Document(parse) => Ok(parse),
-            Parser::Xml => {
-                let format = config
-                    .get("outputFormat")
-                    .map_or(Some("values"), Value::as_str);
-                match format {
-                    Some("values") => Ok(xml::parse_values),
-                    Some("tree") => Ok(xml::parse_tree),
-                    _ => Err("set Output format to Values or DOM tree"),
-                }
-            }
+    fn format(&self, config: &Value) -> Result<Format, &'static str> {
+        match self.format {
+            Some(format) => Ok(format),
+            None => Format::from_config(config, "select a Source format"),
         }
     }
+}
 
-    async fn parse_item(
-        parse: ParseFn,
-        template: &str,
-        scope: &wormation_expr::Scope<'_>,
-    ) -> ParseResult<(Value, usize)> {
-        let permit = PARSE_SLOTS
-            .acquire()
-            .await
-            .expect("parse semaphore is never closed");
-        let text = if is_template(template) {
-            match render(template, scope).map_err(|_| "could not evaluate Text expression")? {
-                Value::String(text) => text,
-                _ => return Err("Text expression must resolve to a string".into()),
-            }
-        } else {
-            check_text_size(template)?;
-            template.to_owned()
+fn config_error(message: &'static str) -> NodeError {
+    NodeError::Config(message.into())
+}
+
+async fn execute_items<I: Send + 'static>(
+    mut ctx: NodeContext<'_>,
+    format: Format,
+    operation: &str,
+    prepare: impl Fn(&wormation_expr::Scope<'_>) -> ParseResult<I> + Send,
+    process: impl Fn(I) -> ParseResult<(Value, usize)> + Copy + Send + 'static,
+) -> Result<NodeResult, NodeError> {
+    let items = ctx.take_main();
+    let scope = ctx.scope();
+    let mut output = Vec::new();
+    let mut errors = Vec::new();
+    let mut sources = ctx.output_sources();
+    let mut output_bytes = 2; // Array brackets.
+    for (index, item) in items.iter().enumerate() {
+        let item_scope = scope.item(item, &items, index);
+        let result = tokio::select! {
+            biased;
+            _ = ctx.cancellation.cancelled() => return Err(NodeError::Execution(format!("document {operation} cancelled"))),
+            result = async {
+                let permit = PARSE_SLOTS.acquire().await.expect("parse semaphore is never closed");
+                let input = prepare(&item_scope)?;
+                tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    process(input)
+                })
+                .await
+                .map_err(|_| format!("document {operation} failed"))?
+            } => result,
         };
-        check_text_size(&text)?;
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            let value = parse(text.strip_prefix('\u{feff}').unwrap_or(&text))?;
-            let item = object([("parsed", value)]);
-            let size = serialized_size(&item).map_err(|_| "could not encode parsed document")?;
-            Ok((item, size))
-        })
-        .await
-        .map_err(|_| "document parser failed".to_owned())?
+        match result {
+            Ok((result, bytes)) => {
+                output_bytes += bytes + usize::from(!output.is_empty());
+                if output_bytes > MAX_OUTPUT_BYTES {
+                    return Err(NodeError::Execution(format!(
+                        "{operation} output exceeds 16 MiB"
+                    )));
+                }
+                output.push(result);
+                sources.record(MAIN, (0, index), None);
+            }
+            Err(error) => ctx.item_error(
+                &mut errors,
+                index,
+                item,
+                format!("{}: {error}", format.label()),
+            )?,
+        }
     }
+    ctx.record_sources(sources);
+    Ok(NodeResult::with_errors(
+        PortItems::from([(MAIN.into(), output)]),
+        errors,
+    ))
+}
+
+fn sized_item(item: Value) -> ParseResult<(Value, usize)> {
+    let size = serialized_size(&item).map_err(|_| "could not encode document item")?;
+    Ok((item, size))
 }
 
 pub(super) fn check_text_size(text: &str) -> ParseResult<()> {

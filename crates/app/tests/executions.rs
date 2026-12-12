@@ -49,7 +49,10 @@ async fn detailed_capture_requires_an_enabled_draft_run(pool: PgPool) {
                 trace_detail,
                 trigger_node: None,
                 target_node: None,
+                stop_before_target: false,
                 reuse_run: None,
+                historical: None,
+                breakpoint_nodes: &[],
                 settings: None,
                 input: &json!({}),
             },
@@ -58,6 +61,62 @@ async fn detailed_capture_requires_an_enabled_draft_run(pool: PgPool) {
         .unwrap();
         let recorded = runs::get(&pool, TENANT, run).await.unwrap().unwrap();
         assert_eq!(recorded.trace_detail, expected);
+    }
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn starting_a_draft_validates_runtime_bindings(pool: PgPool) {
+    use wormation_app::runs::{Start, start};
+    use wormation_nodes::{BuiltinOptions, Registry};
+
+    let flow = save_flow(&pool, TENANT, "Parameter expression fixture").await;
+    let registry = Registry::with_builtins(&BuiltinOptions::default());
+    for (kind, field, expression, accepted) in [
+        ("core.limit", "count", "{{ $json.count }}", true),
+        ("core.limit", "count", "{{ 1+ }}", false),
+        ("core.http", "credential", "{{ $json.credential }}", false),
+        ("core.merge", "inputCount", "{{ 2 }}", false),
+    ] {
+        let draft = serde_json::from_value(json!({
+            "nodes": [
+                {"id":"start","type":"trigger.start","name":"Start"},
+                {"id":"step","type":kind,"name":"Step","config":{"$expressions":{field:expression}}}
+            ],
+            "edges":[{"from":"start","to":"step","to_port":if kind == "core.merge" {"input1"} else {"main"}}]
+        }))
+        .unwrap();
+        let result = start(
+            &pool,
+            &registry,
+            TENANT,
+            Start {
+                flow,
+                draft: Some(&draft),
+                trace_detail: false,
+                trigger_node: None,
+                target_node: None,
+                stop_before_target: false,
+                reuse_run: None,
+                historical: None,
+                breakpoint_nodes: &[],
+                settings: None,
+                input: &json!({"count": 2}),
+            },
+        )
+        .await;
+        if accepted {
+            let snapshot = runs::get(&pool, TENANT, result.unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(snapshot.definition.0, draft);
+        } else {
+            assert!(
+                matches!(&result, Err(Error::Invalid(message)) if message.contains(field)),
+                "{result:?}"
+            );
+        }
     }
 }
 

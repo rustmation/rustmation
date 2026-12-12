@@ -14,7 +14,7 @@ pub use functions::call as call_function;
 mod parser;
 
 pub use condition::{Combinator, Condition, ConditionGroup, Operator};
-pub use functions::{FUNCTIONS, compare, date, format_date, shift_days};
+pub use functions::{FUNCTIONS, compare, date, format_date, shift_days, value_size};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -458,6 +458,7 @@ pub fn evaluate(expr: &str, scope: &Scope) -> Result<Value, ExprError> {
         },
         "$now" => Ok(chrono::Utc::now().to_rfc3339().into()),
         "$itemIndex" => Ok(scope.item_index.into()),
+        "$value" | "$index" => eval::evaluate(expr, scope),
         other => Err(ExprError::UnknownRoot(other.into())),
     }
 }

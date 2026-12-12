@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::Value;
 use sqlx::types::Json;
 use tonic::{Request, Response, Status};
 use wormation_app::{bundles, environments, flows, git, version_diff};
@@ -54,9 +53,20 @@ impl VersionService for VersionApi {
         &self,
         req: Request<pb::ListVersionsRequest>,
     ) -> Result<Response<pb::ListVersionsResponse>, Status> {
-        let tenant = auth::tenant(&req)?;
+        let principal = auth::principal(&req)?.clone();
+        let tenant = principal.tenant_id;
         let input = req.into_inner();
         let id = parse_id(&input.flow_id)?;
+        if !principal.allows(Scope::FlowsWrite)
+            && wormation_db::packages::membership(&self.0.pool, tenant, id)
+                .await
+                .map_err(db_err)?
+                .is_some()
+        {
+            return Err(Status::permission_denied(
+                "package member inspection requires flow write access",
+            ));
+        }
         flows::get(&self.0.pool, tenant, id)
             .await
             .map_err(app_err)?;
@@ -103,8 +113,19 @@ impl VersionService for VersionApi {
         let principal = auth::principal(&req)?;
         let tenant = principal.tenant_id;
         let include_pins = principal.allows(Scope::RunsRead);
+        let can_inspect_package = principal.allows(Scope::FlowsWrite);
         let input = req.into_inner();
         let flow = parse_id(&input.flow_id)?;
+        if !can_inspect_package
+            && wormation_db::packages::membership(&self.0.pool, tenant, flow)
+                .await
+                .map_err(db_err)?
+                .is_some()
+        {
+            return Err(Status::permission_denied(
+                "package member inspection requires flow write access",
+            ));
+        }
         if input.from_version < 0 || input.to_version <= 0 {
             return Err(Status::invalid_argument("invalid flow version"));
         }
@@ -240,21 +261,52 @@ impl VersionService for VersionApi {
         }))
     }
 
+    async fn list_environments(
+        &self,
+        req: Request<pb::ListEnvironmentsRequest>,
+    ) -> Result<Response<pb::ListEnvironmentsResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let names = environments::list(&self.0.pool, tenant)
+            .await
+            .map_err(app_err)?;
+        Ok(Response::new(pb::ListEnvironmentsResponse { names }))
+    }
+
+    async fn create_environment(
+        &self,
+        req: Request<pb::CreateEnvironmentRequest>,
+    ) -> Result<Response<pb::CreateEnvironmentResponse>, Status> {
+        let caller = auth::principal(&req)?;
+        environments::create(
+            &self.0.pool,
+            caller.tenant_id,
+            caller.user_id,
+            &req.get_ref().name,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::CreateEnvironmentResponse {}))
+    }
+
     async fn list_variables(
         &self,
         req: Request<pb::ListVariablesRequest>,
     ) -> Result<Response<pb::ListVariablesResponse>, Status> {
         let tenant = auth::tenant(&req)?;
-        let variables = variable_store::list(&self.0.pool, tenant)
-            .await
-            .map_err(db_err)?
-            .into_iter()
-            .map(|row| pb::EnvironmentVariable {
-                environment: row.environment,
-                name: row.name,
-                value_json: row.value.0.to_string(),
-            })
-            .collect();
+        let variables = environments::list_variables(
+            &self.0.pool,
+            tenant,
+            req.get_ref().environment.as_deref(),
+        )
+        .await
+        .map_err(app_err)?
+        .into_iter()
+        .map(|row| pb::EnvironmentVariable {
+            environment: row.environment,
+            name: row.name,
+            value_json: row.value.0.to_string(),
+        })
+        .collect();
         Ok(Response::new(pb::ListVariablesResponse { variables }))
     }
 
@@ -268,27 +320,19 @@ impl VersionService for VersionApi {
             .variable
             .as_ref()
             .ok_or_else(|| Status::invalid_argument("variable required"))?;
-        let value = if input.remove {
-            Value::Null
-        } else {
-            if variable.value_json.len() > 4096 {
-                return Err(Status::invalid_argument(
-                    "a variable is limited to 4 KiB of JSON",
-                ));
-            }
-            serde_json::from_str(&variable.value_json)
-                .map_err(|_| Status::invalid_argument("variable must be valid JSON"))?
-        };
+        let mode = environments::VariableChange::from_flags(input.remove, input.create_only)
+            .map_err(app_err)?;
+        let value = mode.parse_value(&variable.value_json).map_err(app_err)?;
         environments::change(
             &self.0.pool,
             caller.tenant_id,
             caller.user_id,
-            variable_store::Variable {
-                environment: variable.environment.clone(),
-                name: variable.name.clone(),
-                value: Json(value),
-            },
-            input.remove,
+            variable_store::Variable::new(
+                variable.environment.clone(),
+                variable.name.clone(),
+                value,
+            ),
+            mode,
         )
         .await
         .map_err(app_err)?;

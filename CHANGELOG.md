@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Browse and create tenant environments, manage their non-secret variables, and select existing environments in flow settings, bundles, Git sync, and packages.
+
+- Free an occupied local development port with `just dev-free-port <port>`. `just dev` reports API and Admin UI port conflicts before startup when `lsof` is available.
+- Publish, import, and export versioned flow packages in **Library**. Organize their flows and folders by dragging them as in **Flows**, and call a named entry on an exact release from other flows.
+- Publish package drafts as automatically numbered releases (`v1`, `v2`, …) and open the editable draft from an installed release.
+- Add and edit package entry points in a guided form with reachable result nodes and typed output fields.
+- Test a saved package member directly from its Sub-flow trigger, including private members with no entry point.
+- Load upstream input and test individual nodes on an unsaved package member canvas.
+- Pick required environment variables from existing names when editing a package draft.
+- Bring recorded execution data into the flow editor to retest a node or rerun a draft with a node's retained output.
+- Set node breakpoints for interactive debug runs. Inspect a paused node's input, then continue or cancel without affecting automatic executions.
+- Select a recorded execution for debugging directly from history. **Execute** uses the selected execution’s trigger data and honors editor breakpoints.
+- See which connections carry data: a short pulse shows direction during execution, and the routed connections stay highlighted afterward.
+- Delete unused deprecated Library releases. Library explains which saved caller, dependent release, or execution history still uses a release.
+- Define Sub-flow input fields with a name, type, and required checkbox. Open **Edit JSON schema** when you need the underlying contract.
+- Widen the **Input** pane from the panel's outer left edge without narrowing **Parameters**. Input opens on color-coded **Fields**, followed by **JSON** and **Table**.
+- Use typed expressions for runtime node parameters, including numbers, booleans, dropdowns, arrays, and objects. Switching back to **Plain** restores the last fixed value.
+- Use `mapBy`, `filterBy`, and `findBy` to transform or select array elements with bounded expressions.
 - Generate seeded sample records or fill fields on existing items with the **Faker** node. Choose from 34 generators for contacts, addresses, products, prices, timestamps, and more.
 - Generate plain-text or Markdown placeholder paragraphs with the **Lorem Ipsum** node.
 - Read CSV files as items and export items as CSV binary objects for S3 or SFTP.
@@ -17,7 +35,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Cancel active runs and retry failed executions from MCP with a scoped token.
 - Show the latest outcome and schedule for published event triggers in the editor and over MCP.
 - Organize workflows into nested folders or switch to a flat list. Expand draft or published sub-flow calls and edit tags from the flow list.
+- Open a sub-flow from its **Execute Flow** node and use the editor breadcrumbs to return to a caller or the Flows list.
+- Open the menu beside a folder breadcrumb to jump directly to another flow in that folder.
+- Open a flow’s folder or any parent folder directly from its editor breadcrumbs.
 - Drag flows and folders between folders. Find management actions in each row's **…** menu in the flow list.
+- Delete a standalone flow directly from **Flow settings**.
+- Select multiple flows in **Folders** or **Flat list** and move them together to a folder or to **Unfiled**.
 - Remember each user's flow list filters per tenant. Save named views for frequently used combinations and confirm before overwriting one.
 - Browse credentials grouped by type or as a flat list, and filter by name, type, or encryption key status.
 - Find potentially unused workflows with execution activity filters that stay accurate after run history is pruned.
@@ -35,6 +58,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Follow bounded next-page links in HTTP Request and collect JSON items in page order.
 - Stream HTTP file requests and responses using binary references, and convert UTF-8 files to and from text.
 - Extract text, markup, and attributes with CSS selectors and convert HTML to Markdown with resolved links.
+- Convert between JSON, YAML, XML, HTML, and CSS with **Format Parser** and **Write Document**. Format Parser emits the parsed value directly; map fields when the target needs a different structure.
 - Publish workflows as MCP tools with endpoint-specific tokens, input contracts, and bounded results.
 - Fetch and decode IMAP messages, move them by UID, and save reply drafts without sending mail.
 - Select or change MQTT 3.1, 3.1.1, or 5.0 on the credential used by MQTT Publish, MQTT Trigger, and connection tests. Credentials without a version keep using 3.1.1.
@@ -44,14 +68,22 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- Browse Library by package, expand exact release history, and resume work from a dedicated Drafts view.
+- Open Debug and Trace from below the flow canvas, next to the tools they control.
+- Identify Run input with a JSON icon so it is easier to distinguish from Flow settings.
+- Use icon-only Flow assistant and Version history buttons to save space in the editor toolbar.
+- Map upstream data beside the node editor. **Load input** stops before the open node; **Test this node** reuses retained input and runs only the open node.
+- Edit fixed values in **Plain** mode or use **Expression** mode for syntax highlighting, nested field and function completion, and input-sample previews.
 - Renamed Rustmation to Wormation. The binaries, container images, configuration prefix (`WORMATION_`), and gRPC namespace (`wormation.v1`) use the new name. See [Upgrade from Rustmation](docs/modules/ROOT/pages/deployment.adoc#upgrade-from-rustmation) for existing installations.
 - Updated the Wormation logo and icons in the Admin UI and documentation.
 - Rename the **Set** node to **Edit Fields** in the editor. Existing flows keep working.
 - Credential tests show a green checkmark on success and a red error panel with details on failure.
 - Parse XML now returns nested JSON values by default. Select **DOM tree** in workflows that depend on the previous output shape.
+- Folders in the Flows list start collapsed, and the browser remembers which folders you leave open.
 
 ### Fixed
 
+- Insert both parentheses when completing a function in the expression editor and place the cursor where arguments go.
 - Report whether the flow assistant produced a usable proposal, and show the canvas after applying it.
 - Show the SQL and write fields for the selected operation in the database node editor.
 - Flag credentials saved under a different encryption key and let admins re-enter their secrets without changing flow references.

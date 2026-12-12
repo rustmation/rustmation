@@ -324,6 +324,28 @@ impl FlowService for FlowApi {
         Ok(Response::new(pb::MoveFlowResponse {}))
     }
 
+    async fn move_flows(
+        &self,
+        req: Request<pb::MoveFlowsRequest>,
+    ) -> Result<Response<pb::MoveFlowsResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let input = req.into_inner();
+        let ids = input
+            .ids
+            .iter()
+            .map(|id| parse_id(id))
+            .collect::<Result<_, _>>()?;
+        directory::move_flows(
+            &self.state.pool,
+            tenant,
+            ids,
+            optional_id(&input.folder_id)?,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::MoveFlowsResponse {}))
+    }
+
     async fn update_flow_tags(
         &self,
         req: Request<pb::UpdateFlowTagsRequest>,
@@ -386,6 +408,14 @@ impl FlowService for FlowApi {
     ) -> Result<Response<pb::GetFlowResponse>, Status> {
         let principal = auth::principal(&req)?;
         let id = parse_id(&req.get_ref().id)?;
+        let package = wormation_db::packages::membership(&self.state.pool, principal.tenant_id, id)
+            .await
+            .map_err(db_err)?;
+        if package.is_some() && !principal.allows(wormation_auth::Scope::FlowsWrite) {
+            return Err(Status::permission_denied(
+                "package member inspection requires flow write access",
+            ));
+        }
         let mut row = application::get(&self.state.pool, principal.tenant_id, id)
             .await
             .map_err(app_err)?;
@@ -395,6 +425,10 @@ impl FlowService for FlowApi {
             }
         }
         let mut flow = flow_to_pb(row);
+        if let Some((name, release)) = package {
+            flow.package_name = name;
+            flow.package_snapshot = release.is_some();
+        }
         if let Some(folder) =
             wormation_db::flow_directory::folder_for_flow(&self.state.pool, principal.tenant_id, id)
                 .await

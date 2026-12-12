@@ -8,6 +8,10 @@ Wormation is a low-code automation platform. A Rust control-plane **server** sto
 
 See `bench/results/run-trace/README.md` for the gates on default detailed trace capture.
 
+## Spec-driven development
+
+Use the [spec-driven-development skill](.agents/skills/spec-driven-development/SKILL.md) before starting a non-trivial feature or working on an existing numbered plan. The roadmap and plans live in the separate Git repository at `../specs` relative to this repository root; start with `../specs/AGENTS.md`.
+
 ## Architecture Overview
 
 ### Components & Layout

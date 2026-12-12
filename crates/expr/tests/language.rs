@@ -114,6 +114,69 @@ fn bounds_expression_size_nesting_and_output_growth() {
 }
 
 #[test]
+fn evaluates_scoped_collection_functions_with_one_work_budget() {
+    let item = json!({
+        "factor": 10,
+        "lines": [{"active": true, "unit price": 4}, {"active": false, "unit price": 9}],
+        "large": vec![0; 1_000],
+    });
+    let scope = Scope::bare("fixture", &Value::Null).item(&item, std::slice::from_ref(&item), 3);
+    for (expression, expected) in [
+        (
+            r#"sum($json.lines.filterBy($value.active).mapBy($value["unit price"] * $json.factor))"#,
+            json!(40),
+        ),
+        (
+            "mapBy([[1, 2], [3]], {outer: $index, inner: mapBy($value, $value + $index + $itemIndex)})",
+            json!([{"outer": 0, "inner": [4, 6]}, {"outer": 1, "inner": [6]}]),
+        ),
+        ("[7, 'bad'].findBy($value + 1 == 8)", json!(7)),
+        ("findBy([1, 2], $value == 4)", Value::Null),
+        ("filterBy([], $value.active)", json!([])),
+    ] {
+        assert_eq!(
+            evaluate(expression, &scope).unwrap(),
+            expected,
+            "{expression}"
+        );
+    }
+    for expression in [
+        "filterBy([1], $value)",
+        "$value.active",
+        "$index",
+        "mapBy(null, $value)",
+    ] {
+        assert!(
+            matches!(evaluate(expression, &scope), Err(ExprError::Evaluation(_))),
+            "{expression}"
+        );
+    }
+    for expression in [
+        "mapBy($json.large, $index)",
+        "mapBy($json.large, mapBy([1, 2], $index))",
+    ] {
+        assert!(
+            matches!(evaluate(expression, &scope), Err(ExprError::Limit(_))),
+            "{expression}"
+        );
+    }
+    assert!(matches!(
+        evaluate("mapBy([1, 2], padStart('x', 600000))", &scope),
+        Err(ExprError::Limit(_))
+    ));
+    assert!(
+        referenced_nodes(&json!(
+            "{{ mapBy($json.lines, $value.active ? $('prices').first() : null) }}"
+        ))
+        .contains("prices")
+    );
+    let literal = "Hello {{ $json.name }}\n\"quoted\"";
+    let encoded = format!("{{{{ ({}) }}}}", json!(literal));
+    assert_eq!(render(&encoded, &scope).unwrap(), json!(literal));
+    assert!(referenced_nodes(&json!(encoded)).is_empty());
+}
+
+#[test]
 fn resolves_bounded_node_outputs_by_id_and_position() {
     let config = json!({"assignments": [{"value": "{{ $('prices').item.amount + first($('fees').all()).amount }}"}]});
     let nodes = referenced_nodes(&config);

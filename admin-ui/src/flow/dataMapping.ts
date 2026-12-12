@@ -1,6 +1,21 @@
+import type { InjectionKey, Ref } from 'vue'
+
 export const DATA_FIELD = 'application/x-wormation-field'
 
 export type DataField = { path: string; label: string; depth: number; type: string; preview?: string }
+export type InputPage = {
+  runId: string
+  nodeId: string
+  sourceNodeId: string
+  sourcePort: string
+  offset: number
+  label: string
+  items: unknown[]
+}
+
+export const expressionInputPage: InjectionKey<Readonly<Ref<InputPage | undefined>>> = Symbol('expression input page')
+export const expressionNodes: InjectionKey<Readonly<Ref<{ value: string; label: string }[]>>> = Symbol('expression nodes')
+export const mappingTarget: InjectionKey<(insert: (expression: string) => boolean) => void> = Symbol('mapping target')
 
 const MAX_PREVIEW_LENGTH = 80
 
@@ -63,13 +78,8 @@ export function allowMapping(event: DragEvent, enabled: boolean) {
   }
 }
 
-export function insertMapping(event: DragEvent, current: unknown, enabled: boolean): string | undefined {
-  const expression = enabled ? event.dataTransfer?.getData(DATA_FIELD) : ''
-  if (!expression) return
-  event.preventDefault()
-  event.stopPropagation()
+export function insertTemplate(expression: string, current: unknown, input?: EventTarget | null): string {
   if (typeof current !== 'string' || !current) return expression
-  const input = event.target
   if (input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) {
     const start = input.selectionStart ?? current.length
     const end = input.selectionEnd ?? start

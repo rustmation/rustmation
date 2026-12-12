@@ -1,0 +1,220 @@
+use serde_json::Value;
+use sqlx::{Postgres, Transaction, types::Json};
+use wormation_engine::FlowDefinition;
+use wormation_triggers::{package::Reference, subflow::InputSchema};
+
+use crate::{PgPool, Result, Uuid};
+
+/// Coordinate installation and removal with graph writers, even before a release exists.
+pub async fn lock_release_pins(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    package: &str,
+    version: &str,
+) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(rustmation_package_pin_lock_key($1, $2, $3))")
+        .bind(tenant)
+        .bind(package)
+        .bind(version)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+pub async fn own(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    flow: Uuid,
+    package: &str,
+    release: Option<Uuid>,
+    key: Uuid,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE flows SET package_name = $3, package_release_id = $4, package_member_key = $5
+                 WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL",
+    )
+    .bind(tenant)
+    .bind(flow)
+    .bind(package)
+    .bind(release)
+    .bind(key)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub async fn membership<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    tenant: Uuid,
+    flow: Uuid,
+) -> Result<Option<(String, Option<Uuid>)>> {
+    Ok(sqlx::query_as(
+        "SELECT package_name, package_release_id FROM flows
+         WHERE tenant_id = $1 AND id = $2 AND package_name IS NOT NULL",
+    )
+    .bind(tenant)
+    .bind(flow)
+    .fetch_optional(executor)
+    .await?)
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Entry {
+    pub member: Uuid,
+    pub release_id: Uuid,
+    pub trigger_node: String,
+    pub result_node: String,
+    pub result_port: String,
+    pub output_schema: Json<InputSchema>,
+}
+
+pub async fn resolve<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    tenant: Uuid,
+    reference: &Reference,
+) -> Result<Option<Entry>> {
+    Ok(sqlx::query_as(
+        "SELECT e.member, e.release_id, e.trigger_node, e.result_node, e.result_port, e.output_schema
+         FROM flow_package_releases r
+         JOIN flow_package_entries e ON e.tenant_id = r.tenant_id AND e.release_id = r.id
+         WHERE r.tenant_id = $1 AND r.name = $2 AND r.version = $3 AND r.digest = $4
+            AND NOT r.is_test AND NOT r.removed AND e.key = $5",
+    )
+    .bind(tenant)
+    .bind(&reference.release.package)
+    .bind(&reference.release.version)
+    .bind(&reference.release.digest)
+    .bind(&reference.entry)
+    .fetch_optional(executor)
+    .await?)
+}
+
+pub async fn test_entry(
+    pool: &PgPool,
+    tenant: Uuid,
+    flow: Uuid,
+    key: &str,
+) -> Result<Option<Entry>> {
+    Ok(sqlx::query_as(
+        "SELECT e.member, e.release_id, e.trigger_node, e.result_node, e.result_port, e.output_schema
+         FROM flows f JOIN flow_package_entries e ON e.tenant_id = f.tenant_id AND e.release_id = f.package_release_id
+         WHERE f.tenant_id = $1 AND f.id = $2 AND e.member = f.id AND e.key = $3",
+    )
+    .bind(tenant).bind(flow).bind(key).fetch_optional(pool).await?)
+}
+
+pub struct NodeTestTarget<'a> {
+    pub package: &'a str,
+    pub member: Uuid,
+    pub node: &'a str,
+    pub trigger: &'a str,
+    pub upstream: &'a str,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct NodeTestSource {
+    pub environment: String,
+    pub input: Json<Value>,
+    pub variables: Json<Value>,
+}
+
+pub async fn node_test_source(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    run: Uuid,
+    target: &NodeTestTarget<'_>,
+) -> Result<Option<NodeTestSource>> {
+    Ok(sqlx::query_as(
+        "SELECT p.environment, r.input, r.variables FROM runs r
+         JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
+         JOIN flow_package_releases p ON p.tenant_id = f.tenant_id AND p.id = f.package_release_id
+         WHERE r.tenant_id = $1 AND r.id = $2 AND p.is_test AND p.name = $3
+           AND r.package_node_source = $4 AND r.stop_node = $5 AND r.trigger_node = $6
+           AND r.package_node_upstream = $7 AND r.data_policy = 'full'
+           AND r.status IN ('succeeded', 'failed', 'cancelled')
+         FOR SHARE OF r",
+    )
+    .bind(tenant)
+    .bind(run)
+    .bind(target.package)
+    .bind(target.member)
+    .bind(target.node)
+    .bind(target.trigger)
+    .bind(target.upstream)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+pub struct NodeTestRun<'a> {
+    pub target: NodeTestTarget<'a>,
+    pub snapshot_flow: Uuid,
+    pub input: &'a Value,
+    pub definition: &'a FlowDefinition,
+    pub stop_before: bool,
+    pub trace_detail: bool,
+}
+
+pub async fn enqueue_node_test(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    run: NodeTestRun<'_>,
+) -> Result<(Uuid, Json<Value>)> {
+    Ok(sqlx::query_as(
+        "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition, trigger_node,
+                           settings, data_policy, variables, stop_node, stop_before_target, trace_detail,
+                           package_node_source, package_node_upstream)
+         SELECT f.tenant_id, f.id, 'subflow', 'manual', $3, $4, $5, f.settings, 'full',
+                rustmation_package_variables(f.tenant_id, f.package_release_id, f.settings), $6, $7, $8, $9, $10
+         FROM flows f
+         WHERE f.tenant_id = $1 AND f.id = $2 AND f.package_name = $11 AND f.package_release_id IS NOT NULL
+         RETURNING id, variables",
+    )
+    .bind(tenant).bind(run.snapshot_flow).bind(Json(run.input)).bind(Json(run.definition)).bind(run.target.trigger)
+    .bind(run.target.node).bind(run.stop_before).bind(run.trace_detail).bind(run.target.member).bind(run.target.upstream)
+    .bind(run.target.package).fetch_one(&mut **tx).await?)
+}
+
+pub async fn delete_snapshot_members(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    release: Uuid,
+) -> Result<()> {
+    sqlx::query("DELETE FROM flow_package_entries WHERE tenant_id = $1 AND release_id = $2")
+        .bind(tenant)
+        .bind(release)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM flows WHERE tenant_id = $1 AND package_release_id = $2")
+        .bind(tenant)
+        .bind(release)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Draft tests retain their isolated member identities while any of their runs remain.
+pub async fn prune_tests(pool: &PgPool, limit: i64) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    let snapshots: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT r.tenant_id, r.id FROM flow_package_releases r
+         WHERE r.is_test AND r.created_at < now() - interval '1 day'
+           AND NOT EXISTS (
+               SELECT 1 FROM flows f JOIN runs run ON run.tenant_id = f.tenant_id AND run.flow_id = f.id
+                WHERE f.tenant_id = r.tenant_id AND f.package_release_id = r.id
+           )
+         ORDER BY r.created_at LIMIT $1 FOR UPDATE OF r SKIP LOCKED",
+    )
+    .bind(limit).fetch_all(&mut *tx).await?;
+    for (tenant, release) in snapshots {
+        delete_snapshot_members(&mut tx, tenant, release).await?;
+        sqlx::query(
+            "DELETE FROM flow_package_releases WHERE tenant_id = $1 AND id = $2 AND is_test",
+        )
+        .bind(tenant)
+        .bind(release)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}

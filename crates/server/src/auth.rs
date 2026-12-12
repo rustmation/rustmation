@@ -55,6 +55,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.WorkflowEndpointService/ListWorkflowEndpointTokens"
         | "/wormation.v1.WorkflowEndpointService/IssueWorkflowEndpointToken"
         | "/wormation.v1.WorkflowEndpointService/RevokeWorkflowEndpointToken"
+        | "/wormation.v1.VersionService/CreateEnvironment"
         | "/wormation.v1.VersionService/SetVariable"
         | "/wormation.v1.VersionService/GetGitConfig"
         | "/wormation.v1.VersionService/SaveGitConfig"
@@ -88,6 +89,8 @@ fn permitted(path: &str, principal: &Principal) -> bool {
             session && scoped(Scope::CredentialsRead) && scoped(Scope::FlowsWrite)
         }
         "/wormation.v1.FlowService/ListFlows"
+        | "/wormation.v1.FlowPackageService/ListPackageReleases"
+        | "/wormation.v1.FlowPackageService/ListLibraryPackages"
         | "/wormation.v1.FlowService/ListFlowFolders"
         | "/wormation.v1.FlowService/ListFlowSubflows"
         | "/wormation.v1.FlowService/GetFlow"
@@ -102,12 +105,32 @@ fn permitted(path: &str, principal: &Principal) -> bool {
             scoped(Scope::FlowsRead) && scoped(Scope::RunsRead)
         }
         "/wormation.v1.FlowService/CreateFlow"
+        | "/wormation.v1.FlowPackageService/ListPackageDrafts"
+        | "/wormation.v1.FlowPackageService/ListLibraryDrafts"
+        | "/wormation.v1.FlowPackageService/GetPackageDraft"
+        | "/wormation.v1.FlowPackageService/SavePackageDraft"
+        | "/wormation.v1.FlowPackageService/AddPackageMembers"
+        | "/wormation.v1.FlowPackageService/RemovePackageMember"
+        | "/wormation.v1.FlowPackageService/ReviewPackage"
+        | "/wormation.v1.FlowPackageService/PublishPackage"
+        | "/wormation.v1.FlowPackageService/TestPackageDraft"
+        | "/wormation.v1.FlowPackageService/ReviewPackageMemberTest"
+        | "/wormation.v1.FlowPackageService/TestPackageMember"
+        | "/wormation.v1.FlowPackageService/TestPackageMemberNode"
+        | "/wormation.v1.FlowPackageService/SeedPackageDraft"
+        | "/wormation.v1.FlowPackageService/ExportPackage"
+        | "/wormation.v1.FlowPackageService/PreviewPackageImport"
+        | "/wormation.v1.FlowPackageService/InstallPackage"
+        | "/wormation.v1.FlowPackageService/DeprecatePackage"
+        | "/wormation.v1.FlowPackageService/DeletePackageRelease"
         | "/wormation.v1.FlowService/SaveFlow"
         | "/wormation.v1.FlowService/SaveFlowFolder"
         | "/wormation.v1.FlowService/DeleteFlowFolder"
         | "/wormation.v1.FlowService/MoveFlow"
+        | "/wormation.v1.FlowService/MoveFlows"
         | "/wormation.v1.FlowService/UpdateFlowTags"
         | "/wormation.v1.FlowService/DeleteFlow"
+        | "/wormation.v1.VersionService/ListEnvironments"
         | "/wormation.v1.VersionService/ListVariables"
         | "/wormation.v1.VersionService/RestoreVersion"
         | "/wormation.v1.VersionService/PublishFlow"
@@ -126,6 +149,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.RunService/GetNodePin" => scoped(Scope::RunsRead),
         "/wormation.v1.RunService/StartRun"
         | "/wormation.v1.RunService/RetryRun"
+        | "/wormation.v1.RunService/ContinueRun"
         | "/wormation.v1.RunService/CancelRun" => scoped(Scope::RunsExecute),
         "/wormation.v1.RunService/DeleteRun" | "/wormation.v1.RunService/DeleteRuns" => {
             scoped(Scope::Admin)

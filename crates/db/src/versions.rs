@@ -81,7 +81,7 @@ pub async fn portable(
         "SELECT f.id, f.portable_id, v.name, v.definition, v.settings, v.version
          FROM flows f JOIN flow_versions v ON v.tenant_id = f.tenant_id AND v.flow_id = f.id
               AND v.version = CASE WHEN $3 THEN f.published_version ELSE f.draft_version END
-         WHERE f.tenant_id = $1 AND ($2::uuid[] IS NULL OR f.id = ANY($2))
+         WHERE f.tenant_id = $1 AND f.package_name IS NULL AND ($2::uuid[] IS NULL OR f.id = ANY($2))
          ORDER BY f.portable_id LIMIT $4",
     )
     .bind(tenant)
@@ -97,7 +97,7 @@ pub async fn portable_ids(
     tenant: Uuid,
     keys: &[Uuid],
 ) -> Result<Vec<(Uuid, Uuid, i64)>> {
-    Ok(sqlx::query_as("SELECT portable_id, id, draft_version FROM flows WHERE tenant_id = $1 AND portable_id = ANY($2)")
+    Ok(sqlx::query_as("SELECT portable_id, id, draft_version FROM flows WHERE tenant_id = $1 AND portable_id = ANY($2) AND package_name IS NULL")
         .bind(tenant).bind(keys).fetch_all(pool).await?)
 }
 pub(crate) async fn record(
@@ -142,7 +142,7 @@ pub async fn publish(pool: &PgPool, tenant: Uuid, publish: Publish<'_>) -> Resul
     let mut tx = pool.begin().await?;
     crate::flows::lock_credentials(&mut tx, tenant, publish.credentials).await?;
     let saved: Option<FlowRow> = sqlx::query_as(
-        "UPDATE flows SET published_version = draft_version WHERE tenant_id = $1 AND id = $2
+        "UPDATE flows SET published_version = draft_version WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL
          AND draft_version = $3 AND published_version IS NOT DISTINCT FROM $4
          RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version",
     ).bind(tenant).bind(publish.flow).bind(publish.draft_version).bind(publish.published_version)
@@ -179,7 +179,7 @@ pub async fn set_active(
 ) -> Result<Option<FlowRow>> {
     let mut tx = pool.begin().await?;
     let saved: Option<FlowRow> = sqlx::query_as(
-        "UPDATE flows SET enabled = $3 WHERE tenant_id = $1 AND id = $2
+        "UPDATE flows SET enabled = $3 WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL
          AND published_version IS NOT DISTINCT FROM $4
          AND enabled = $5
          RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version",

@@ -188,6 +188,85 @@ async fn folders_and_tags_preserve_flow_versions_and_scope(pool: PgPool) {
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn bulk_moves_are_atomic_and_preserve_flow_versions(pool: PgPool) {
+    let node = json!([{ "id": "start", "type": "trigger.start" }]);
+    let first = save(&pool, TENANT, None, "Intake", node.clone(), "").await;
+    let second = save(&pool, TENANT, None, "Send email", node.clone(), "Inbox").await;
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO tenants (slug, name) VALUES ('other', 'Other') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let foreign = save(&pool, other, None, "Foreign", node, "").await;
+    let destination = directory::save_folder(&pool, TENANT, None, None, Some("Orders"))
+        .await
+        .unwrap()
+        .id;
+
+    assert!(matches!(
+        directory::move_flows(&pool, TENANT, vec![], Some(destination)).await,
+        Err(Error::Invalid(_))
+    ));
+    for unavailable in [foreign.id, Uuid::new_v4()] {
+        assert!(matches!(
+            directory::move_flows(
+                &pool,
+                TENANT,
+                vec![first.id, unavailable],
+                Some(destination)
+            )
+            .await,
+            Err(Error::NotFound("flow"))
+        ));
+    }
+    let unchanged = directory::list(&pool, TENANT, None).await.unwrap();
+    assert_eq!(unchanged[0].folder_id, None);
+    assert_eq!(unchanged[1].folder_path, ["Inbox"]);
+    assert!(matches!(
+        directory::move_flows(
+            &pool,
+            TENANT,
+            vec![first.id, second.id],
+            Some(Uuid::new_v4())
+        )
+        .await,
+        Err(Error::NotFound("flow folder"))
+    ));
+
+    directory::move_flows(
+        &pool,
+        TENANT,
+        vec![first.id, second.id, first.id],
+        Some(destination),
+    )
+    .await
+    .unwrap();
+    let moved = directory::list(&pool, TENANT, None).await.unwrap();
+    assert_eq!(moved.len(), 2);
+    for (entry, original) in moved.iter().zip([&first, &second]) {
+        assert_eq!(entry.id, original.id);
+        assert_eq!(entry.folder_id, Some(destination));
+        assert_eq!(entry.enabled, original.enabled);
+        assert_eq!(entry.draft_version, original.draft_version);
+        assert_eq!(entry.published_version, original.published_version);
+        assert_eq!(entry.updated_at, original.updated_at);
+    }
+
+    directory::move_flows(&pool, TENANT, vec![first.id, second.id], None)
+        .await
+        .unwrap();
+    assert!(
+        directory::list(&pool, TENANT, None)
+            .await
+            .unwrap()
+            .iter()
+            .all(|flow| flow.folder_id.is_none())
+    );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn calls_use_selected_versions_and_hide_foreign_targets(pool: PgPool) {
     let other: Uuid = sqlx::query_scalar(
         "INSERT INTO tenants (slug, name) VALUES ('other', 'Other') RETURNING id",

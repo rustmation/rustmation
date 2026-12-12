@@ -35,6 +35,19 @@ describe('node search', () => {
     expect(normalize('Résumé').text).toBe('resume')
   })
 
+  it('finds Format Parser by format while keeping legacy parser IDs out of the picker', () => {
+    const parser = t('core.parseDocument', 'Format Parser', 'Data', {
+      description: 'Parse JSON, YAML, XML, HTML, or CSS text into a JSON value.',
+    })
+    const legacy = t('core.parseXml', 'Parse XML', 'Data')
+    legacy.configSchemaJson = JSON.stringify({ hiddenFromPicker: true })
+    for (const format of ['json', 'yaml', 'xml', 'html', 'css']) {
+      expect(searchNodeTypes([legacy, parser], `parse ${format}`).map((match) => match.type.type))
+        .toEqual(['core.parseDocument'])
+    }
+    expect(canProvide(legacy, undefined)).toBe(false)
+  })
+
   it('returns highlight ranges in the original name', () => {
     const [match] = searchNodeTypes(types, 'resu')
     expect(match?.ranges).toEqual([[0, 4]])

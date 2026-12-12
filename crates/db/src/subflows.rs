@@ -3,10 +3,10 @@ use serde_json::Value;
 use sqlx::types::Json;
 use wormation_engine::FlowDefinition;
 use wormation_observability::trace_parent;
-use wormation_triggers::subflow::{self, MAX_CALLS, MAX_DEPTH};
+use wormation_triggers::subflow::{self, MAX_CALLS, MAX_DEPTH, Target};
 
 use crate::{
-    PgPool, Result, RunStatus, Uuid,
+    PgPool, Result, RunStatus, Uuid, packages,
     queue::{self, Claim},
 };
 
@@ -14,6 +14,18 @@ use crate::{
 pub enum Error {
     #[error("select a saved flow in this tenant with a Sub-flow trigger")]
     Target,
+    #[error(
+        "package entry {entry} on {package}@{version} is not installed with the selected digest"
+    )]
+    PackageTarget {
+        package: String,
+        version: String,
+        entry: String,
+    },
+    #[error("package variable {0:?} is missing in the installed environment")]
+    PackageVariable(String),
+    #[error("package result item {index}: {message}")]
+    PackageOutput { index: usize, message: String },
     #[error("sub-flow depth reached the limit of {MAX_DEPTH}")]
     Depth,
     #[error("expected between 1 and {MAX_CALLS} sub-flow calls")]
@@ -57,7 +69,7 @@ pub struct Call<'a> {
     /// Execute Flow uses its node ID; agents use a separate key per tool call.
     pub key: &'a str,
     pub attempt: i32,
-    pub flow: Uuid,
+    pub target: &'a Target,
     pub inputs: &'a [Value],
     pub wait: bool,
     pub deadline: Option<DateTime<Utc>>,
@@ -177,15 +189,30 @@ async fn dispatch_at(
         .as_ref()
         .map_or(call.wait, |batch| batch.collect_results);
     let mut tx = pool.begin().await?;
-    let depth: i16 = sqlx::query_scalar(
-        "SELECT depth FROM runs WHERE tenant_id = $1 AND id = $2 AND status = 'running'
-           AND attempts = $3 AND NOT cancel_requested FOR UPDATE",
+    let (depth, caller_release): (i16, Option<Uuid>) = sqlx::query_as(
+        "SELECT p.depth, f.package_release_id FROM runs p
+         JOIN flows f ON f.tenant_id = p.tenant_id AND f.id = p.flow_id
+         WHERE p.tenant_id = $1 AND p.id = $2 AND p.status = 'running'
+           AND p.attempts = $3 AND NOT p.cancel_requested FOR UPDATE OF p",
     )
     .bind(call.tenant)
     .bind(call.claim.id)
     .bind(call.claim.attempt)
     .fetch_one(&mut *tx)
     .await?;
+    let (flow, entry) = match call.target {
+        Target::Flow(flow) => (*flow, None),
+        Target::Package(reference) => {
+            let entry = packages::resolve(&mut *tx, call.tenant, reference)
+                .await?
+                .ok_or_else(|| Error::PackageTarget {
+                    package: reference.release.package.clone(),
+                    version: reference.release.version.clone(),
+                    entry: reference.entry.clone(),
+                })?;
+            (entry.member, Some(entry))
+        }
+    };
     let children: Vec<Child> = sqlx::query_as(
         "SELECT child_run_id, status, output_bytes, error FROM subflow_calls
           WHERE tenant_id = $1 AND parent_run_id = $2 AND node_id = $3 AND attempt = $4
@@ -201,7 +228,7 @@ async fn dispatch_at(
     .await?;
     if !children.is_empty() {
         tx.commit().await?;
-        return collect(pool, &call, children).await;
+        return collect(pool, &call, children, entry.as_ref()).await;
     }
     if depth >= MAX_DEPTH {
         return Err(Error::Depth);
@@ -209,27 +236,54 @@ async fn dispatch_at(
     if call.inputs.is_empty() || call.inputs.len() > MAX_CALLS {
         return Err(Error::Fanout);
     }
-    let definition: Json<FlowDefinition> = sqlx::query_scalar(
-        "SELECT coalesce(v.definition, f.definition)
+    let (definition, target_version, target_release): (Json<FlowDefinition>, i64, Option<Uuid>) = sqlx::query_as(
+        "SELECT coalesce(v.definition, f.definition), coalesce(v.version, f.draft_version), f.package_release_id
          FROM runs parent JOIN flows f ON f.tenant_id = parent.tenant_id AND f.id = $2
          LEFT JOIN flow_versions v ON v.tenant_id = f.tenant_id AND v.flow_id = f.id
-             AND v.version = coalesce($4, CASE WHEN parent.mode <> 'manual' THEN f.published_version END)
+             AND v.version = coalesce($4, CASE WHEN f.package_release_id IS NOT NULL THEN f.draft_version
+                                              WHEN parent.mode <> 'manual' THEN f.published_version END)
          WHERE parent.tenant_id = $1 AND parent.id = $3
-             AND (v.version IS NOT NULL OR (parent.mode = 'manual' AND $4::bigint IS NULL))
+           AND (($5::uuid IS NOT NULL AND f.package_release_id = $5)
+                OR ($5::uuid IS NULL AND (f.package_name IS NULL AND $6::uuid IS NULL
+                                         OR f.package_release_id = $6)))
+           AND (v.version IS NOT NULL OR (parent.mode = 'manual' AND $4::bigint IS NULL))
          FOR SHARE OF f",
     )
     .bind(call.tenant)
-    .bind(call.flow)
+    .bind(flow)
     .bind(call.claim.id)
     .bind(pinned_version)
+    .bind(entry.as_ref().map(|entry| entry.release_id))
+    .bind(caller_release)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::Target)?;
+    if let Some(release) = target_release {
+        let missing: Option<String> = sqlx::query_scalar(
+            "SELECT required.name FROM flow_package_releases r
+             CROSS JOIN LATERAL unnest(r.variables) AS required(name)
+             WHERE r.tenant_id = $1 AND r.id = $2 AND NOT EXISTS (
+                 SELECT 1 FROM environment_variables v
+                 WHERE v.tenant_id = r.tenant_id AND v.environment = r.environment AND v.name = required.name
+                 FOR KEY SHARE OF v
+             ) LIMIT 1",
+        )
+        .bind(call.tenant).bind(release).fetch_optional(&mut *tx).await?;
+        if let Some(missing) = missing {
+            return Err(Error::PackageVariable(missing));
+        }
+    }
     let trigger = definition
         .0
         .nodes
         .iter()
-        .find(|node| node.kind == subflow::KIND)
+        .find(|node| {
+            node.kind == subflow::KIND
+                && (target_release.is_none() || !node.disabled)
+                && entry
+                    .as_ref()
+                    .is_none_or(|entry| entry.trigger_node == node.id)
+        })
         .ok_or(Error::Target)?;
     let contract = subflow::Trigger::parse(&trigger.config)?;
     for input in call.inputs {
@@ -256,7 +310,8 @@ async fn dispatch_at(
                           ELSE coalesce((effective.settings->>'data_policy')::execution_data_policy, s.data_policy, 'on_error')
                       END, $7, effective.settings, p.id, $4,
                       i.ordinal::integer + greatest($11 - 1, 0), p.depth + 1, $8,
-                     coalesce(v.version, f.draft_version), rustmation_variables(f.tenant_id, effective.settings)
+                      coalesce(v.version, f.draft_version),
+                      rustmation_package_variables(f.tenant_id, f.package_release_id, effective.settings)
                FROM runs p JOIN flows f ON f.tenant_id = p.tenant_id AND f.id = $3
                LEFT JOIN tenant_settings s ON s.tenant_id = f.tenant_id
                 LEFT JOIN flow_versions v ON v.tenant_id = f.tenant_id AND v.flow_id = f.id
@@ -266,15 +321,19 @@ async fn dispatch_at(
               WHERE p.id = $2 AND p.tenant_id = $1
               RETURNING id, parent_ordinal, flow_version
           ), calls AS (
-              INSERT INTO subflow_calls (tenant_id, parent_run_id, node_id, attempt, ordinal, child_run_id, wait, flow_version)
-              SELECT $1, $2, $10, $9, parent_ordinal, id, $13,
-                     CASE WHEN $11 > 0 THEN flow_version END FROM children
+               INSERT INTO subflow_calls (tenant_id, parent_run_id, node_id, attempt, ordinal, child_run_id, wait,
+                                          flow_version, result_node, result_port, package_release_id)
+               SELECT $1, $2, $10, $9, parent_ordinal, id, $13,
+                      CASE WHEN $11 > 0 OR $16::uuid IS NOT NULL THEN flow_version END, $14, $15, $16 FROM children
          )
          SELECT id FROM children ORDER BY parent_ordinal",
     )
-    .bind(call.tenant).bind(call.claim.id).bind(call.flow).bind(call.node).bind(&inputs)
+    .bind(call.tenant).bind(call.claim.id).bind(flow).bind(call.node).bind(&inputs)
     .bind(trace_parent()).bind(&trigger.id).bind(call.wait).bind(call.attempt).bind(call.key)
-    .bind(ordinal).bind(pinned_version).bind(retain_output)
+    .bind(ordinal).bind(target_version).bind(retain_output)
+    .bind(entry.as_ref().map(|entry| &entry.result_node))
+    .bind(entry.as_ref().map(|entry| &entry.result_port))
+    .bind(entry.as_ref().map(|entry| entry.release_id))
     .fetch_all(&mut *tx).await?;
     sqlx::query(
         "UPDATE runs SET has_subflows = true WHERE tenant_id = $1 AND id = $2 AND NOT has_subflows",
@@ -330,6 +389,7 @@ async fn collect(
     pool: &PgPool,
     call: &Call<'_>,
     children: Vec<Child>,
+    entry: Option<&packages::Entry>,
 ) -> std::result::Result<Dispatch, Error> {
     if !call.wait {
         return Ok(Dispatch::ChildIds(
@@ -371,10 +431,32 @@ async fn collect(
         )
         .bind(call.tenant).bind(call.claim.id).bind(child.child_run_id).fetch_one(pool).await?;
         if let Some(Json(items)) = result {
+            if let Some(entry) = entry {
+                validate_package_items(entry, &items)?;
+            }
             output.extend(items);
         }
     }
     Ok(Dispatch::Items(output))
+}
+
+pub fn validate_package_items(
+    entry: &packages::Entry,
+    items: &[Value],
+) -> std::result::Result<(), Error> {
+    for (index, item) in items.iter().enumerate() {
+        let result = if item.is_object() {
+            entry
+                .output_schema
+                .0
+                .validate_item(item)
+                .map_err(|error| error.to_string())
+        } else {
+            Err("expected a JSON object".into())
+        };
+        result.map_err(|message| Error::PackageOutput { index, message })?;
+    }
+    Ok(())
 }
 
 pub async fn release(pool: &PgPool, tenant: Uuid, run: Uuid, node: &str) -> Result<()> {

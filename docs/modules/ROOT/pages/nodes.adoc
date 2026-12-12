@@ -110,9 +110,9 @@ Disabled by default, see xref:security.adoc[].
 |`main` → `main`
 |Formats, shifts, or extracts parts of a date. An empty input format accepts ISO dates and timestamps. Custom formats use strftime and the time zone is an IANA name.
 
-|Parse JSON, Parse YAML, Parse XML, Parse HTML, Parse CSS
+|Format Parser (`core.parseDocument`), Write Document (`core.writeDocument`)
 |`main` → `main`
-|Parse text into a JSON value under `parsed`. See <<parser-nodes>> for output shapes and limits.
+|Read and write JSON, YAML, XML, HTML, and CSS. See <<parser-nodes>> for formats, output shapes, and limits.
 
 |Read CSV, Write CSV
 |`main` → `main`
@@ -357,31 +357,33 @@ limited to 8 MiB and 256 columns. A node execution processes up to 100,000 rows;
 *Read CSV* also limits the combined output to 16 MiB.
 
 [#parser-nodes]
-== Parser nodes
+== Document conversion
 
-Set *Text* to a document or map a string such as `{{ $json.body }}` from an upstream item.
+=== Format Parser
+
+Select a *Source format* and set *Text* to a document or map a string such as `{{ $json.body }}` from an upstream item.
 To pass a document containing literal expression delimiters such as `{{ name }}`, map it from an item so the document itself is read verbatim.
 For HTTP responses, set HTTP Request's *Response format* to *Text*.
-Each successful input produces one item, `{ "parsed": ... }`, in input order.
-The source item is not copied into that result. Use *Split Out* with array field `parsed` to emit the elements of a parsed array separately.
+Each successful input emits the parsed value itself as one item, in input order. An array stays one item.
+Use `{{ $json }}` for the whole value or map a field directly, for example `{{ $json.order }}`.
 
 [cols="1,3"]
 |===
-|Node |Value under `parsed`
+|Source format |Output value
 
-|Parse JSON (`core.parseJson`)
+|JSON
 |One JSON value, including arrays, scalars and `null`. The last value wins for duplicate object keys. Trailing data is rejected.
 
-|Parse YAML (`core.parseYaml`)
+|YAML
 |One YAML 1.2 Core document as JSON. Empty documents are `null`. Mapping keys must be strings and unique. Aliases, custom tags, non-finite numbers and multiple documents are rejected; `<<` is an ordinary key.
 
-|Parse XML (`core.parseXml`)
+|XML
 |Nested JSON keyed by element name by default, including the root. Set *Output format* to *DOM tree* to get ordered element and text nodes. `DOCTYPE` is rejected in both modes.
 
-|Parse HTML (`core.parseHtml`)
+|HTML
 |An HTML5 document as `{ "children": [...] }`, using the same element and text shapes as XML's *DOM tree* mode. HTML error recovery can insert `html`, `head` or `body` elements. Comments and doctypes are omitted. Script text remains data. Use *Extract HTML* to select text or attribute values with a CSS selector.
 
-|Parse CSS (`core.parseCss`)
+|CSS
 |A stylesheet as `{ "rules": [...] }`. Style rules have `type: "style"`, `selector`, and ordered `entries`. Declarations have `type: "declaration"`, `name`, `value` and `important`. At-rules have `type: "atRule"`, `name`, `prelude`, and `block`. A statement has a `null` block; supported blocks such as `@media` and `@font-face` contain ordered entries, and other blocks contain their raw text. Structural errors are rejected; property values are not validated.
 |===
 
@@ -391,7 +393,10 @@ A missing or non-string expression result, malformed content, or a document limi
 The parser limits successful output to 16 MiB per execution, and the worker's configured output limits also apply.
 Parsing does not follow links, load external resources, or execute scripts.
 
-=== Parse XML output formats
+The original dedicated nodes (*Parse JSON*, *Parse YAML*, *Parse XML*, *Parse HTML*, and *Parse CSS*) still return `{ "parsed": ... }` for compatibility.
+For new workflows, searching the node picker for a format such as `Parse XML` finds *Format Parser*.
+
+=== XML output formats
 
 *Values* is the default (`outputFormat: "values"`).
 Elements without attributes or child elements become strings, including `""` for empty elements.
@@ -406,22 +411,44 @@ For example, `<order id="042"><item>Pen</item><item>Paper</item></order>` yields
 [source,json]
 ----
 {
-  "parsed": {
-    "order": {
-      "@attributes": {"id": "042"},
-      "item": ["Pen", "Paper"]
-    }
+  "order": {
+    "@attributes": {"id": "042"},
+    "item": ["Pen", "Paper"]
   }
 }
 ----
 
-Use *Split Out* on `parsed.order.item` to emit each item separately.
+Use *Split Out* on `order.item` to emit each item separately.
 
 *DOM tree* (`outputFormat: "tree"`) returns the previous XML output shape:
 an element has `type: "element"`, `name` (local name), `namespace` (URI or `null`),
 `attributes` (an array of `{ name, namespace, value }`), and ordered `children`.
 Text and CDATA use `{ type: "text", value }`.
 For existing workflows that read XML's `children` or other DOM fields, select *DOM tree* on the Parse XML node.
+
+=== Write Document
+
+Select a *Target format*. *Value* defaults to `{{ $json }}` so the writer can follow *Format Parser* directly.
+If an existing *Format Parser* workflow refers to `{{ $json.parsed }}`, update that mapping to `{{ $json }}` or remove `parsed.` from its field path.
+Each successful item produces `{ "text": "..." }`. Use *UTF-8 Text File* to write a file if the next step expects one.
+
+* JSON and YAML accept structured values, including the parsed shapes of all five formats.
+* XML accepts the values shape or the XML DOM tree. Match *XML input format* on the writer to *Output format* on the parser.
+* HTML accepts an HTML document tree and CSS accepts a stylesheet rule list, as produced by their respective parsers.
+
+For example, to turn an XML response into YAML, select *XML* in *Format Parser* and *YAML* in *Write Document*.
+To convert back, parse that YAML from `{{ $json.text }}` and write it as XML using the original XML shape.
+
+Use an expression in *Value* or an *Edit Fields* step when the target expects a different shape.
+For example, *Extract HTML* with selector `h1` can provide a title for an XML writer using `{{ {page: {title: $json.matches[0]}} }}` as its *Value*.
+For the reverse direction, map `page.title` to the text of an `h1` in an HTML tree; a simple HTML tree can come from parsing an HTML template.
+To embed CSS in HTML, write the stylesheet as CSS, then map its `text` to the text node of an HTML `style` element.
+To recover the stylesheet, extract the `style` element's text and parse it as CSS.
+
+The writer checks that the result parses back to the supplied structure. Incompatible values follow the normal item error policy.
+Original formatting, namespace prefixes, comments, and other details the parsers discard are outside the round-trip contract.
+Generated documents are limited to 1 MiB each and must fit the target parser's depth and entry limits. Successful items are limited to 16 MiB per execution.
+HTML and CSS are emitted as document text; they are not sanitized for publishing.
 
 == Conditions
 

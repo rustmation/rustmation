@@ -22,6 +22,7 @@ pub mod maintenance;
 pub mod mcp_oauth;
 pub mod mcp_workflows;
 pub mod oidc;
+pub mod packages;
 pub mod plugins;
 pub mod published_fleet;
 pub mod queue;
