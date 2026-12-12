@@ -14,13 +14,22 @@ test('publish, export and call a package release from the editor', async ({ page
   const auth = createClient(AuthService, publicTransport)
   const admin = await auth.login({ email: 'smoke@example.test', password: 'browser-smoke-password' })
   const headers = { Authorization: `Bearer ${admin.token}` }
+  const team = createClient(TeamService, publicTransport)
+  // Keep the package's default variables separate from other tests' recorded editor input.
+  const tenantName = 'Package smoke'
+  const { tenantId } = await team.createTenant({ name: tenantName, slug: 'package-smoke' }, { headers })
+  await team.switchTenant({ tenantId }, { headers })
   const versions = createClient(VersionService, publicTransport)
   await versions.setVariable({ variable: { environment: 'default', name: 'service_url', valueJson: '"https://service.example.test"' } }, { headers })
   await versions.setVariable({ variable: { environment: 'staging', name: 'service_url', valueJson: '"https://staging.example.test"' } }, { headers })
-  await page.goto('/library')
+  await page.goto('/')
   await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
   await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByRole('button', { name: 'Active tenant: Default', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: tenantName, exact: true }).click()
+  await expect(page.getByRole('button', { name: `Active tenant: ${tenantName}`, exact: true })).toBeVisible()
+  await page.goto('/library')
   await page.getByRole('button', { name: 'New package', exact: true }).click()
   const packageName = page.getByLabel('Package name', { exact: true })
   const displayTitle = page.getByLabel('Display title', { exact: true })
@@ -405,7 +414,6 @@ test('publish, export and call a package release from the editor', async ({ page
   await expect(page.getByText(`${clonedName} · Package draft`, { exact: true })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Description', exact: true })).toBeEmpty()
 
-  const team = createClient(TeamService, publicTransport)
   const viewerCredentials = { email: 'library-reader@example.test', password: 'browser-reader-password' }
   const invitation = await team.invite({ email: viewerCredentials.email, role: 'viewer' }, { headers })
   await team.redeemInvitation({ token: invitation.token, displayName: 'Library reader', password: viewerCredentials.password })
