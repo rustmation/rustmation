@@ -3,6 +3,7 @@ import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { Activity, Archive, Copy, Download, FolderInput, FolderPlus, ListTree, Pencil, Plus, Search, Tags, Trash2, Upload, X } from '@lucide/vue'
 import { useStorage } from '@vueuse/core'
+import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -98,6 +99,7 @@ let changedOnMount = false
 let pendingState: FlowListState | undefined
 let remembering = false
 const unfiledGroup = 'unfiled'
+const visibleTagCount = 2
 
 const viewOptions = [{ value: 'folders', label: 'Folders' }, { value: 'flat', label: 'Flat list' }]
 const versionOptions = [{ value: 'draft', label: 'Draft' }, { value: 'published', label: 'Published' }]
@@ -336,7 +338,7 @@ const rows = computed<ListRow[]>(() => {
 const visibleIds = computed(() => new Set(rows.value.flatMap((row) => row.kind === 'flow' ? [row.id] : [])))
 const allVisibleSelected = computed(() => visibleIds.value.size > 0 && selectedIds.size === visibleIds.value.size)
 const selectionLocked = computed(() => loading.value || !!listError.value || movingItem.value || dialogBusy.value || !!auth.switchingTenant)
-const columnCount = computed(() => auth.editor ? 6 : 5)
+const columnCount = computed(() => auth.editor ? 7 : 6)
 const canMoveSelection = computed(() => {
   const current = dialog.value
   return current?.kind === 'bulk-move' && auth.editor && !selectionLocked.value
@@ -1011,6 +1013,9 @@ function flowActions(flow: Flow): RowAction[] {
             >
           </TableHead>
           <TableHead>Name</TableHead>
+          <TableHead class="w-px">
+            Tags
+          </TableHead>
           <TableHead>Active</TableHead>
           <TableHead>{{ activity !== 'off' ? 'Last execution started' : 'Last run' }}</TableHead>
           <TableHead>Updated</TableHead>
@@ -1030,7 +1035,7 @@ function flowActions(flow: Flow): RowAction[] {
             :depth="row.depth"
             :expanded="isFolderExpanded(row.id)"
             :drop-active="hoveredFolder === row.id"
-            :colspan="4"
+            :colspan="5"
             :hint="folderHint(row)"
             @toggle="setFolderExpanded(row.id, !isFolderExpanded(row.id))"
             @dragover="hoverFolder($event, row.id, !!row.folder)"
@@ -1076,7 +1081,7 @@ function flowActions(flow: Flow): RowAction[] {
                 >
               </TableCell>
               <TableCell :style="{ paddingInlineStart: directoryIndent(row.depth) }">
-                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <div class="flex items-center gap-2">
                   <FlowDragHandle
                     v-if="auth.editor && view === 'folders'"
                     :label="`Drag flow ${row.flow.name}`"
@@ -1086,10 +1091,11 @@ function flowActions(flow: Flow): RowAction[] {
                   />
                   <RouterLink
                     :to="`/flows/${row.id}`"
+                    :title="row.flow.name"
                     class="inline-flex items-center gap-1.5 font-medium text-primary-text hover:underline"
                   >
                     <FlowIcon />
-                    {{ row.flow.name }}
+                    <span class="max-w-72 truncate 2xl:max-w-lg">{{ row.flow.name }}</span>
                   </RouterLink>
                   <Button
                     v-if="row.flow.subflowCount"
@@ -1106,30 +1112,63 @@ function flowActions(flow: Flow): RowAction[] {
                     v-else-if="version === 'published' && !row.flow.publishedVersion"
                     class="text-xs text-muted-foreground"
                   >Not published</span>
-                </div>
-                <div
-                  v-if="view === 'flat' || row.flow.settings?.tags.length"
-                  class="mt-1 flex flex-wrap items-center gap-1"
-                >
                   <span
                     v-if="view === 'flat'"
-                    class="text-xs text-muted-foreground"
+                    :title="folderPath(row.flow.folderPath)"
+                    class="max-w-40 truncate text-xs text-muted-foreground"
                   >{{ folderPath(row.flow.folderPath) || 'Unfiled' }}</span>
-                  <button
-                    v-for="tag in row.flow.settings?.tags ?? []"
+                </div>
+              </TableCell>
+              <TableCell>
+                <div
+                  v-if="row.flow.settings?.tags.length"
+                  class="flex items-center gap-1"
+                >
+                  <Badge
+                    v-for="tag in row.flow.settings.tags.slice(0, visibleTagCount)"
                     :key="tag"
+                    as="button"
                     type="button"
-                    class="rounded-full focus-visible:ring-2"
+                    variant="outline"
+                    class="max-w-32 hover:bg-muted"
                     :aria-label="`Filter by tag ${tag}`"
+                    :title="tag"
                     @click="filterTag(tag)"
                   >
-                    <Badge
-                      variant="outline"
-                      class="hover:bg-muted"
-                    >
-                      {{ tag }}
-                    </Badge>
-                  </button>
+                    <span class="truncate">{{ tag }}</span>
+                  </Badge>
+                  <DropdownMenuRoot
+                    v-if="row.flow.settings.tags.length > visibleTagCount"
+                    :modal="false"
+                  >
+                    <DropdownMenuTrigger as-child>
+                      <Badge
+                        as="button"
+                        type="button"
+                        variant="outline"
+                        class="text-muted-foreground hover:bg-muted"
+                        :aria-label="`More tags for ${row.flow.name}`"
+                      >
+                        +{{ row.flow.settings.tags.length - visibleTagCount }}
+                      </Badge>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuPortal>
+                      <DropdownMenuContent
+                        :side-offset="4"
+                        :collision-padding="8"
+                        class="z-50 max-h-(--reka-dropdown-menu-content-available-height) min-w-32 max-w-72 overflow-y-auto rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+                      >
+                        <DropdownMenuItem
+                          v-for="tag in row.flow.settings.tags.slice(visibleTagCount)"
+                          :key="tag"
+                          class="cursor-default rounded-sm px-2 py-1.5 wrap-anywhere outline-none data-highlighted:bg-accent"
+                          @select="filterTag(tag)"
+                        >
+                          {{ tag }}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenuPortal>
+                  </DropdownMenuRoot>
                 </div>
               </TableCell>
               <TableCell>
@@ -1144,7 +1183,7 @@ function flowActions(flow: Flow): RowAction[] {
                 >{{ activityLabel(row.flow) }}</span>
                 <span
                   v-else-if="row.flow.lastRun"
-                  class="inline-flex flex-wrap items-center gap-2"
+                  class="inline-flex items-center gap-2"
                 >
                   <StatusBadge :status="row.flow.lastRun.status" />
                   <small class="text-muted-foreground">{{ formatTime(row.flow.lastRun.at) }}</small>

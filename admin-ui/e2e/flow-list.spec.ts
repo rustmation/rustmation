@@ -117,3 +117,61 @@ test('move only selected flows to a folder and back to Unfiled', async ({ page }
   await page.getByTitle('Drag flow Bulk move first').dragTo(page.getByRole('button', { name: 'Bulk destination', exact: true }))
   await expect(page.getByText('Moved Bulk move first to Bulk destination', { exact: true })).toBeVisible()
 })
+
+test('keep tags in their own column without increasing flow row height', async ({ page }) => {
+  await page.goto('/flows?view=flat')
+  await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
+  await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+
+  const firstTag = 'a long tag for testing the single line'
+  const taggedFlow = 'Tag layout with tags'
+  const untaggedFlow = 'Tag layout without tags'
+  for (const [name, tags] of [[taggedFlow, [firstTag, 'second tag', 'third tag']], [untaggedFlow, []]] as const) {
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'tag-layout.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({
+        name,
+        nodes: [{ id: 'start', type: 'trigger.start', configJson: '{}' }],
+        settings: { tags },
+      })),
+    })
+    await expect(page.getByRole('textbox', { name: 'Flow name' })).toHaveValue(name)
+    await page.goto('/flows?view=flat')
+  }
+
+  const taggedRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: taggedFlow, exact: true }) })
+  const untaggedRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: untaggedFlow, exact: true }) })
+  const tag = page.getByRole('button', { name: `Filter by tag ${firstTag}`, exact: true })
+  const moreTags = page.getByRole('button', { name: `More tags for ${taggedFlow}` })
+  const tagsHeader = page.getByRole('columnheader', { name: 'Tags', exact: true })
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    for (const view of ['flat', 'folders']) {
+      await page.goto(`/flows?view=${view}&q=Tag+layout`)
+      const tagsColumn = await tagsHeader.evaluate((header: HTMLTableCellElement) => header.cellIndex)
+      const tagsCell = taggedRow.getByRole('cell').nth(tagsColumn)
+      await expect(tagsCell.getByRole('button', { name: `Filter by tag ${firstTag}`, exact: true })).toBeVisible()
+      await expect(tagsCell.getByRole('button', { name: `More tags for ${taggedFlow}` })).toHaveText('+1')
+      const taggedHeight = await taggedRow.evaluate((row) => row.getBoundingClientRect().height)
+      const untaggedHeight = await untaggedRow.evaluate((row) => row.getBoundingClientRect().height)
+      // Collapsed table borders can differ by a fraction of a pixel.
+      expect(Math.abs(taggedHeight - untaggedHeight)).toBeLessThan(2)
+      if (view === 'flat') {
+        const name = taggedRow.getByRole('link', { name: taggedFlow, exact: true })
+        const folder = taggedRow.getByText('Unfiled', { exact: true })
+        const nameCenter = await name.evaluate((el) => el.getBoundingClientRect().y + el.clientHeight / 2)
+        const folderCenter = await folder.evaluate((el) => el.getBoundingClientRect().y + el.clientHeight / 2)
+        expect(Math.abs(nameCenter - folderCenter)).toBeLessThan(2)
+      }
+    }
+  }
+
+  await tag.click()
+  await expect(page.getByRole('button', { name: `Remove filter: ${firstTag}`, exact: true })).toBeVisible()
+  await moreTags.click()
+  await page.getByRole('menuitem', { name: 'third tag', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Remove filter: third tag', exact: true })).toBeVisible()
+})

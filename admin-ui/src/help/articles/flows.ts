@@ -15,6 +15,7 @@ export default {
       paragraphs: [
         'Search by name, browse folders, or use the available filters. Use Save view to return to a particular set of filters.',
         'In both Folders and Flat list, the workflow icon marks a flow. Expand its sub-flow links to see the other flows it calls.',
+        'Select a tag in the Tags column to filter the list. When a flow has more tags than shown, open its + count to see and select the rest.',
         'Use the row actions or select several flows to organize them together. Choose Archive to find flows taken out of normal use.',
       ],
     },

@@ -43,10 +43,10 @@ function toggle(id: string) {
     <TableRow class="bg-muted/25">
       <TableCell v-if="selectionColumn" />
       <TableCell
-        :colspan="5"
+        :colspan="6"
         :style="{ paddingInlineStart: `${Math.min(indent, 12) * 1.15 + 0.6}rem` }"
       >
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div class="flex items-center gap-2">
           <CornerDownRight
             aria-hidden="true"
             class="size-4 shrink-0 text-muted-foreground"
@@ -105,7 +105,7 @@ function toggle(id: string) {
   <TableRow v-if="!page || page.loading || page.error || page.nextOffset !== undefined || page.rows.length === 0">
     <TableCell v-if="selectionColumn" />
     <TableCell
-      :colspan="5"
+      :colspan="6"
       :style="{ paddingInlineStart: `${Math.min(indent, 12) * 1.15 + 0.6}rem` }"
       class="text-sm text-muted-foreground"
     >

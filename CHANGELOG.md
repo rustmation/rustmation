@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - List, create, and delete saved internal table views through MCP.
 - Publish version-tagged server, worker, and Admin UI Docker images to GitHub Container Registry.
 
+### Changed
+
+- The Flows list displays tags in a dedicated column and keeps each flow on one line. Open the **+** count to see extra tags.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added
