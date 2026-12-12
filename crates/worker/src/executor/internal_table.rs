@@ -122,18 +122,20 @@ impl Execution<'_> {
             ));
         }
         let schema = store::row_schema(tx, self.tenant, batch.table, write).await?;
-        let row_value = |row: store::Row| {
-            let values: serde_json::Map<_, _> = schema
+        let row_value = |mut row: store::Row| {
+            let mut item: serde_json::Map<_, _> = schema
                 .columns
                 .iter()
                 .filter_map(|column| {
                     row.values
                         .0
-                        .get(&column.id)
-                        .map(|value| (column.key.clone(), value.clone()))
+                        .remove(&column.id)
+                        .map(|value| (column.key.clone(), value))
                 })
                 .collect();
-            json!({"id": row.id, "revision": row.revision, "values": values})
+            item.insert("id".into(), json!(row.id));
+            item.insert("revision".into(), json!(row.revision));
+            Value::Object(item)
         };
         let mut output = PortItems::new();
         let items: Vec<Value> = match batch.action {

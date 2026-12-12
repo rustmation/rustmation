@@ -40,8 +40,12 @@ outputs use the immutable keys shown beside the column names.
   `main`. The `page` port always returns `{rowsReturned, hasMore, nextCursor}`,
   even on an empty page. Pass `nextCursor` into a later call to continue.
 * *Get row*, *Create row*, *Update row* and *Delete row* run once per input item,
-  with up to 100 inputs. Get, Create and Update emit `{id, revision, values}`;
-  Delete emits only the row `id`. Update and Delete can check the expected revision.
+  with up to 100 inputs. List, Get, Create and Update return `id`, `revision`, and
+  each populated column at the top level, for example
+  `{"id":"…","revision":2,"firstname_1":"Peter"}`. Use `{{ $json.firstname_1 }}`
+  in downstream expressions; update any earlier `{{ $json.values.firstname_1 }}`
+  references. Empty cells are omitted. Delete emits only the row `id`. Update and
+  Delete can check the expected revision.
 * A failed write batch is rolled back together with its node output. Reclaiming
   a run reuses a committed checkpoint. An editor test makes real changes, and
   starting a new run may apply the writes again.

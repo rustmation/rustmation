@@ -125,7 +125,10 @@ async fn publishes_linked_table_workflow_and_checkpoints_writes_once(pool: PgPoo
                 KIND,
                 json!({
                     "tableId": requests.table.id, "operation": "create",
-                    "values": {(link.id.to_string()): "{{ $json.id }}", (subject.id.to_string()): "New request"},
+                    "values": {
+                        (link.id.to_string()): "{{ $json.id }}",
+                        (subject.id.to_string()): format!("Request for {{{{ $json.{} }}}}", name.key),
+                    },
                 }),
             ),
         ],
@@ -207,6 +210,12 @@ async fn publishes_linked_table_workflow_and_checkpoints_writes_once(pool: PgPoo
     assert_eq!(claim.id, run);
     assert_eq!(execute_parallel(&pool, claim).await, Outcome::Succeeded);
     assert_eq!(
+        queue::port_items(&pool, TENANT, run, "lookup", MAIN)
+            .await
+            .unwrap(),
+        [json!({"id": customer, "revision": 1, (name.key.clone()): "Münch"})]
+    );
+    assert_eq!(
         queue::port_items(&pool, TENANT, run, "lookup", "page")
             .await
             .unwrap(),
@@ -215,7 +224,13 @@ async fn publishes_linked_table_workflow_and_checkpoints_writes_once(pool: PgPoo
     let output = queue::port_items(&pool, TENANT, run, "record", MAIN)
         .await
         .unwrap();
-    assert_eq!(output[0]["values"][&link.key], json!(customer));
+    assert_eq!(
+        output,
+        [json!({
+            "id": output[0]["id"], "revision": 1,
+            (link.key.clone()): customer, (subject.key.clone()): "Request for Münch",
+        })]
+    );
     assert_eq!(count(&pool, requests.table.id).await, 1);
     sqlx::query("UPDATE runs SET heartbeat_at = now() - interval '1 minute' WHERE tenant_id = $1 AND id = $2")
         .bind(TENANT).bind(run).execute(&pool).await.unwrap();
@@ -337,10 +352,22 @@ async fn publishes_linked_table_workflow_and_checkpoints_writes_once(pool: PgPoo
     let claimed = queue::claim_next(&pool, "crud").await.unwrap().unwrap();
     assert_eq!(run, claimed.id);
     assert_eq!(execute_parallel(&pool, claimed).await, Outcome::Succeeded);
+    assert_eq!(
+        queue::port_items(&pool, TENANT, run, "get", MAIN)
+            .await
+            .unwrap(),
+        output
+    );
     let updated = queue::port_items(&pool, TENANT, run, "update", MAIN)
         .await
         .unwrap();
-    assert_eq!(updated[0]["values"][&subject.key], "Updated");
+    assert_eq!(
+        updated,
+        [json!({
+            "id": row_id, "revision": 2,
+            (link.key.clone()): customer, (subject.key.clone()): "Updated",
+        })]
+    );
     let deleted = queue::port_items(&pool, TENANT, run, "delete", MAIN)
         .await
         .unwrap();
