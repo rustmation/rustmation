@@ -15,3 +15,44 @@
 :root[data-theme="dark"] .brand-wordmark-dark {
   display: block;
 }
+
+/* The docs theme uses a dark code surface in both site themes. */
+.doc .listingblock pre :is(.hljs-comment, .hljs-quote) {
+  color: #b6cadb;
+}
+
+.doc .listingblock pre :is(.hljs-keyword, .hljs-selector-tag, .hljs-meta, .hljs-meta-keyword) {
+  color: #dfc7ff;
+}
+
+.doc .listingblock pre :is(.hljs-string, .hljs-meta-string, .hljs-link, .hljs-regexp) {
+  color: #a9edca;
+}
+
+.doc .listingblock pre :is(
+  .hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable,
+  .hljs-symbol, .hljs-bullet, .hljs-doctag
+) {
+  color: #ffd393;
+}
+
+.doc .listingblock pre :is(
+  .hljs-title, .hljs-type, .hljs-built_in, .hljs-builtin-name,
+  .hljs-attr, .hljs-attribute, .hljs-name, .hljs-tag, .hljs-section, .hljs-selector-id
+) {
+  color: #a8ddff;
+}
+
+.doc .listingblock pre .hljs-subst {
+  color: #e5e5e5;
+}
+
+.doc .listingblock pre .hljs-addition {
+  color: #a9edca;
+  background-color: #1b4a3a;
+}
+
+.doc .listingblock pre .hljs-deletion {
+  color: #ffc4cf;
+  background-color: #5a283b;
+}
