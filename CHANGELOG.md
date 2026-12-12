@@ -6,10 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
 ### Added
 
 - Browse and create tenant environments, manage their non-secret variables, and select existing environments in flow settings, bundles, Git sync, and packages.
-
 - Free an occupied local development port with `just dev-free-port <port>`. `just dev` reports API and Admin UI port conflicts before startup when `lsof` is available.
 - Publish, import, and export versioned flow packages in **Library**. Organize their flows and folders by dragging them as in **Flows**, and call a named entry on an exact release from other flows.
 - Publish package drafts as automatically numbered releases (`v1`, `v2`, …) and open the editable draft from an installed release.
@@ -83,6 +84,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- Select a recorded execution for debugging while another run is active. The execution overview only offers replay for standalone flows.
 - Insert both parentheses when completing a function in the expression editor and place the cursor where arguments go.
 - Report whether the flow assistant produced a usable proposal, and show the canvas after applying it.
 - Show the SQL and write fields for the selected operation in the database node editor.
@@ -175,7 +177,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/commits/main/
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.6.0...main
+[0.6.0]: https://github.com/wormation/wormation/releases/tag/v0.6.0
 [0.5.0]: https://github.com/wormation/wormation/releases/tag/v0.5.0-clean
 [0.4.0]: https://github.com/wormation/wormation/releases/tag/v0.4.0-clean
 [0.3.0]: https://github.com/wormation/wormation/releases/tag/v0.3.0-clean
