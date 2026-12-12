@@ -6,7 +6,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
-use wormation_app::database_catalog;
+use wormation_app::{credential_inventory, database_catalog};
+use wormation_auth::Scope;
 use wormation_credentials::{Address, Error, SealKey, SecretFields, descriptor, oauth};
 use wormation_db::{Uuid, credential_jobs, credentials};
 
@@ -79,16 +80,75 @@ impl CredentialService for CredentialApi {
         &self,
         req: Request<pb::ListCredentialsRequest>,
     ) -> Result<Response<pb::ListCredentialsResponse>, Status> {
-        let tenant = auth::tenant(&req)?;
+        let principal = auth::principal(&req)?;
+        let tenant = principal.tenant_id;
+        let include_usage = req.get_ref().include_usage;
+        if include_usage {
+            require_flow_usage(principal)?;
+        }
         let rows = credentials::list(&self.state.pool, tenant)
             .await
             .map_err(db_err)?;
+        let counts = credential_inventory::flow_counts(
+            &self.state.pool,
+            tenant,
+            include_usage,
+            rows.iter().map(|row| row.id),
+        )
+        .await
+        .map_err(app_err)?;
         let key_id = self.state.credential_key.as_deref().map(SealKey::id);
         Ok(Response::new(pb::ListCredentialsResponse {
             credentials: rows
                 .into_iter()
-                .map(|row| to_pb(row, key_id.as_deref()))
+                .map(|row| {
+                    let flow_count = counts
+                        .as_ref()
+                        .map(|counts| counts.get(&row.id).copied().unwrap_or_default() as u64);
+                    pb::Credential {
+                        flow_count,
+                        ..to_pb(row, key_id.as_deref())
+                    }
+                })
                 .collect(),
+        }))
+    }
+
+    async fn list_credential_flows(
+        &self,
+        req: Request<pb::ListCredentialFlowsRequest>,
+    ) -> Result<Response<pb::ListCredentialFlowsResponse>, Status> {
+        let principal = auth::principal(&req)?;
+        require_flow_usage(principal)?;
+        let tenant = principal.tenant_id;
+        let req = req.into_inner();
+        let page = credential_inventory::list_flows(
+            &self.state.pool,
+            tenant,
+            parse_id(&req.credential_id)?,
+            req.offset,
+            req.limit,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::ListCredentialFlowsResponse {
+            flows: page
+                .flows
+                .into_iter()
+                .map(|flow| pb::CredentialFlowReference {
+                    id: flow.id.to_string(),
+                    name: flow.name,
+                    draft: flow.draft,
+                    published: flow.published,
+                    active: flow.active,
+                    archived: flow.archived,
+                    package_name: flow.package_name.unwrap_or_default(),
+                    package_version: flow.package_version.unwrap_or_default(),
+                    package_test: flow.package_test,
+                })
+                .collect(),
+            flow_count: page.flow_count,
+            next_offset: page.next_offset,
         }))
     }
 
@@ -634,7 +694,20 @@ fn invalid_field(err: Error) -> Status {
     Status::invalid_argument(err.to_string())
 }
 
+fn require_flow_usage(principal: &auth::Principal) -> Result<(), Status> {
+    if principal.allows(Scope::FlowsRead) && principal.allows(Scope::FlowsWrite) {
+        Ok(())
+    } else {
+        Err(Status::permission_denied(
+            "credential flow usage requires flows:read and flows:write",
+        ))
+    }
+}
+
 fn to_pb(row: credentials::Metadata, key_id: Option<&str>) -> pb::Credential {
+    use credential_inventory::SecretStorage;
+    let storage =
+        SecretStorage::from_sources(row.has_sealed_fields, !row.external_fields.0.is_empty());
     pb::Credential {
         id: row.id.to_string(),
         name: row.name,
@@ -645,6 +718,14 @@ fn to_pb(row: credentials::Metadata, key_id: Option<&str>) -> pb::Credential {
         encryption_key_mismatch: row.has_sealed_fields
             && key_id.is_some_and(|key_id| row.key_id != key_id),
         external_fields: row.external_fields.0.into_iter().collect(),
+        secret_storage: match storage {
+            SecretStorage::Local => pb::CredentialSecretStorage::Local,
+            SecretStorage::External => pb::CredentialSecretStorage::External,
+            SecretStorage::Mixed => pb::CredentialSecretStorage::Mixed,
+            SecretStorage::None => pb::CredentialSecretStorage::None,
+        }
+        .into(),
+        flow_count: None,
     }
 }
 
@@ -728,11 +809,16 @@ mod tests {
             node_preview_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         });
         let listed = api
-            .list_credentials(request(pb::ListCredentialsRequest {}, &principal))
+            .list_credentials(request(pb::ListCredentialsRequest::default(), &principal))
             .await
             .unwrap()
             .into_inner();
         assert!(listed.credentials[0].encryption_key_mismatch);
+        assert_eq!(
+            listed.credentials[0].secret_storage(),
+            pb::CredentialSecretStorage::Local
+        );
+        assert_eq!(listed.credentials[0].flow_count, None);
         let test = || {
             request(
                 pb::TestCredentialRequest {

@@ -1,8 +1,12 @@
+import { generateKeyPairSync } from 'node:crypto'
+
 import { defineConfig, devices } from '@playwright/test'
 
 const api = 'http://127.0.0.1:18380'
 const app = 'http://127.0.0.1:18381'
 const fixture = 'http://127.0.0.1:18382'
+const credentialPublicKey = generateKeyPairSync('x25519').publicKey
+  .export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex')
 
 export default defineConfig({
   testDir: './e2e',
@@ -24,6 +28,7 @@ export default defineConfig({
         `WORMATION_LISTEN=${new URL(api).host}`,
         'WORMATION_BOOTSTRAP_ADMIN_EMAIL=smoke@example.test',
         'WORMATION_BOOTSTRAP_ADMIN_PASSWORD=browser-smoke-password',
+        `WORMATION_CREDENTIALS_PUBLIC_KEY=${credentialPublicKey}`,
         'WORMATION_EDITOR_TRACE_DETAIL=true',
         'RUST_LOG=info "$E2E_SERVER" all',
       ].join(' '),

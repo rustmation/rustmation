@@ -169,6 +169,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.PluginService/SetPluginActivation"
         | "/wormation.v1.PluginService/DeletePlugin" => scoped(Scope::Admin),
         "/wormation.v1.CredentialService/ListCredentials"
+        | "/wormation.v1.CredentialService/ListCredentialFlows"
         | "/wormation.v1.CredentialService/ListCredentialTypes" => scoped(Scope::CredentialsRead),
         _ => false,
     }

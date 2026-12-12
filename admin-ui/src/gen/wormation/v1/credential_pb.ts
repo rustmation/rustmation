@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file wormation/v1/credential.proto.
  */
 export const file_wormation_v1_credential: GenFile = /*@__PURE__*/
-  fileDesc("Ch13b3JtYXRpb24vdjEvY3JlZGVudGlhbC5wcm90bxIMd29ybWF0aW9uLnYxIlAKD0NyZWRlbnRpYWxGaWVsZBIMCgRuYW1lGAEgASgJEg0KBWxhYmVsGAIgASgJEg4KBnNlY3JldBgDIAEoCBIQCghyZXF1aXJlZBgEIAEoCCKXAQoOQ3JlZGVudGlhbFR5cGUSDAoEdHlwZRgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSLQoGZmllbGRzGAMgAygLMh0ud29ybWF0aW9uLnYxLkNyZWRlbnRpYWxGaWVsZBIQCgh0ZXN0YWJsZRgEIAEoCBIgChhzdXBwb3J0c19leHRlcm5hbF9maWVsZHMYBSABKAgi7QIKCkNyZWRlbnRpYWwSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgR0eXBlGAMgASgJEj0KC3B1YmxpY19tZXRhGAQgAygLMigud29ybWF0aW9uLnYxLkNyZWRlbnRpYWwuUHVibGljTWV0YUVudHJ5EhIKCmNyZWF0ZWRfYXQYBSABKAkSEgoKdXBkYXRlZF9hdBgGIAEoCRIfChdlbmNyeXB0aW9uX2tleV9taXNtYXRjaBgHIAEoCBJFCg9leHRlcm5hbF9maWVsZHMYCCADKAsyLC53b3JtYXRpb24udjEuQ3JlZGVudGlhbC5FeHRlcm5hbEZpZWxkc0VudHJ5GjEKD1B1YmxpY01ldGFFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGjUKE0V4dGVybmFsRmllbGRzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASIcChpMaXN0Q3JlZGVudGlhbFR5cGVzUmVxdWVzdCJKChtMaXN0Q3JlZGVudGlhbFR5cGVzUmVzcG9uc2USKwoFdHlwZXMYASADKAsyHC53b3JtYXRpb24udjEuQ3JlZGVudGlhbFR5cGUiGAoWTGlzdENyZWRlbnRpYWxzUmVxdWVzdCJIChdMaXN0Q3JlZGVudGlhbHNSZXNwb25zZRItCgtjcmVkZW50aWFscxgBIAMoCzIYLndvcm1hdGlvbi52MS5DcmVkZW50aWFsIrICChdDcmVhdGVDcmVkZW50aWFsUmVxdWVzdBIMCgRuYW1lGAEgASgJEgwKBHR5cGUYAiABKAkSQQoGZmllbGRzGAMgAygLMjEud29ybWF0aW9uLnYxLkNyZWF0ZUNyZWRlbnRpYWxSZXF1ZXN0LkZpZWxkc0VudHJ5ElIKD2V4dGVybmFsX2ZpZWxkcxgEIAMoCzI5Lndvcm1hdGlvbi52MS5DcmVhdGVDcmVkZW50aWFsUmVxdWVzdC5FeHRlcm5hbEZpZWxkc0VudHJ5Gi0KC0ZpZWxkc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaNQoTRXh0ZXJuYWxGaWVsZHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkgKGENyZWF0ZUNyZWRlbnRpYWxSZXNwb25zZRIsCgpjcmVkZW50aWFsGAEgASgLMhgud29ybWF0aW9uLnYxLkNyZWRlbnRpYWwi6AIKF1VwZGF0ZUNyZWRlbnRpYWxSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSQQoGZmllbGRzGAMgAygLMjEud29ybWF0aW9uLnYxLlVwZGF0ZUNyZWRlbnRpYWxSZXF1ZXN0LkZpZWxkc0VudHJ5Eh8KEnJlcGxhY2Vfc2VjcmV0c19hdBgEIAEoCUgAiAEBElIKD2V4dGVybmFsX2ZpZWxkcxgFIAMoCzI5Lndvcm1hdGlvbi52MS5VcGRhdGVDcmVkZW50aWFsUmVxdWVzdC5FeHRlcm5hbEZpZWxkc0VudHJ5Gi0KC0ZpZWxkc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaNQoTRXh0ZXJuYWxGaWVsZHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBQhUKE19yZXBsYWNlX3NlY3JldHNfYXQiSAoYVXBkYXRlQ3JlZGVudGlhbFJlc3BvbnNlEiwKCmNyZWRlbnRpYWwYASABKAsyGC53b3JtYXRpb24udjEuQ3JlZGVudGlhbCI0ChdEZWxldGVDcmVkZW50aWFsUmVxdWVzdBIKCgJpZBgBIAEoCRINCgVmb3JjZRgCIAEoCCIaChhEZWxldGVDcmVkZW50aWFsUmVzcG9uc2UiZgoVVGVzdENyZWRlbnRpYWxSZXF1ZXN0EgoKAmlkGAEgASgJEkEKFnNmdHBfaG9zdF9rZXlfYXBwcm92YWwYAiABKAsyIS53b3JtYXRpb24udjEuU2Z0cEhvc3RLZXlBcHByb3ZhbCI6ChNTZnRwSG9zdEtleUFwcHJvdmFsEg4KBmpvYl9pZBgBIAEoCRITCgtmaW5nZXJwcmludBgCIAEoCSIoChZUZXN0Q3JlZGVudGlhbFJlc3BvbnNlEg4KBmpvYl9pZBgBIAEoCSIfChFCZWdpbk9BdXRoUmVxdWVzdBIKCgJpZBgBIAEoCSI/ChJCZWdpbk9BdXRoUmVzcG9uc2USGQoRYXV0aG9yaXphdGlvbl91cmwYASABKAkSDgoGam9iX2lkGAIgASgJIlQKFUJlZ2luTW9kZWxMaXN0UmVxdWVzdBIKCgJpZBgBIAEoCRIvCgdwdXJwb3NlGAIgASgOMh4ud29ybWF0aW9uLnYxLk1vZGVsTGlzdFB1cnBvc2UiKAoWQmVnaW5Nb2RlbExpc3RSZXNwb25zZRIOCgZqb2JfaWQYASABKAkiKwoZV2F0Y2hDcmVkZW50aWFsSm9iUmVxdWVzdBIOCgZqb2JfaWQYASABKAkiRgoaV2F0Y2hDcmVkZW50aWFsSm9iUmVzcG9uc2USKAoDam9iGAEgASgLMhsud29ybWF0aW9uLnYxLkNyZWRlbnRpYWxKb2IikAEKDUNyZWRlbnRpYWxKb2ISCgoCaWQYASABKAkSDgoGc3RhdHVzGAIgASgJEg0KBWVycm9yGAMgASgJEg4KBm1vZGVscxgEIAMoCRImChlzZnRwX2hvc3Rfa2V5X2ZpbmdlcnByaW50GAUgASgJSACIAQFCHAoaX3NmdHBfaG9zdF9rZXlfZmluZ2VycHJpbnQivAEKG0JlZ2luRGF0YWJhc2VDYXRhbG9nUmVxdWVzdBIVCg1jcmVkZW50aWFsX2lkGAEgASgJEhYKCW5hbWVzcGFjZRgCIAEoCUgAiAEBEhUKCHJlbGF0aW9uGAMgASgJSAGIAQESDgoGc2VhcmNoGAQgASgJEg4KBm9mZnNldBgFIAEoDRISCgVsaW1pdBgGIAEoDUgCiAEBQgwKCl9uYW1lc3BhY2VCCwoJX3JlbGF0aW9uQggKBl9saW1pdCIuChxCZWdpbkRhdGFiYXNlQ2F0YWxvZ1Jlc3BvbnNlEg4KBmpvYl9pZBgBIAEoCSIrChlHZXREYXRhYmFzZUNhdGFsb2dSZXF1ZXN0Eg4KBmpvYl9pZBgBIAEoCSJ0ChpHZXREYXRhYmFzZUNhdGFsb2dSZXNwb25zZRIOCgZzdGF0dXMYASABKAkSDQoFZXJyb3IYAiABKAkSDQoFbmFtZXMYAyADKAkSGAoLbmV4dF9vZmZzZXQYBCABKA1IAIgBAUIOCgxfbmV4dF9vZmZzZXQqdQoQTW9kZWxMaXN0UHVycG9zZRIiCh5NT0RFTF9MSVNUX1BVUlBPU0VfVU5TUEVDSUZJRUQQABIbChdNT0RFTF9MSVNUX1BVUlBPU0VfQ0hBVBABEiAKHE1PREVMX0xJU1RfUFVSUE9TRV9FTUJFRERJTkcQAjLWCAoRQ3JlZGVudGlhbFNlcnZpY2USagoTTGlzdENyZWRlbnRpYWxUeXBlcxIoLndvcm1hdGlvbi52MS5MaXN0Q3JlZGVudGlhbFR5cGVzUmVxdWVzdBopLndvcm1hdGlvbi52MS5MaXN0Q3JlZGVudGlhbFR5cGVzUmVzcG9uc2USXgoPTGlzdENyZWRlbnRpYWxzEiQud29ybWF0aW9uLnYxLkxpc3RDcmVkZW50aWFsc1JlcXVlc3QaJS53b3JtYXRpb24udjEuTGlzdENyZWRlbnRpYWxzUmVzcG9uc2USYQoQQ3JlYXRlQ3JlZGVudGlhbBIlLndvcm1hdGlvbi52MS5DcmVhdGVDcmVkZW50aWFsUmVxdWVzdBomLndvcm1hdGlvbi52MS5DcmVhdGVDcmVkZW50aWFsUmVzcG9uc2USYQoQVXBkYXRlQ3JlZGVudGlhbBIlLndvcm1hdGlvbi52MS5VcGRhdGVDcmVkZW50aWFsUmVxdWVzdBomLndvcm1hdGlvbi52MS5VcGRhdGVDcmVkZW50aWFsUmVzcG9uc2USYQoQRGVsZXRlQ3JlZGVudGlhbBIlLndvcm1hdGlvbi52MS5EZWxldGVDcmVkZW50aWFsUmVxdWVzdBomLndvcm1hdGlvbi52MS5EZWxldGVDcmVkZW50aWFsUmVzcG9uc2USWwoOVGVzdENyZWRlbnRpYWwSIy53b3JtYXRpb24udjEuVGVzdENyZWRlbnRpYWxSZXF1ZXN0GiQud29ybWF0aW9uLnYxLlRlc3RDcmVkZW50aWFsUmVzcG9uc2USTwoKQmVnaW5PQXV0aBIfLndvcm1hdGlvbi52MS5CZWdpbk9BdXRoUmVxdWVzdBogLndvcm1hdGlvbi52MS5CZWdpbk9BdXRoUmVzcG9uc2USWwoOQmVnaW5Nb2RlbExpc3QSIy53b3JtYXRpb24udjEuQmVnaW5Nb2RlbExpc3RSZXF1ZXN0GiQud29ybWF0aW9uLnYxLkJlZ2luTW9kZWxMaXN0UmVzcG9uc2USaQoSV2F0Y2hDcmVkZW50aWFsSm9iEicud29ybWF0aW9uLnYxLldhdGNoQ3JlZGVudGlhbEpvYlJlcXVlc3QaKC53b3JtYXRpb24udjEuV2F0Y2hDcmVkZW50aWFsSm9iUmVzcG9uc2UwARJtChRCZWdpbkRhdGFiYXNlQ2F0YWxvZxIpLndvcm1hdGlvbi52MS5CZWdpbkRhdGFiYXNlQ2F0YWxvZ1JlcXVlc3QaKi53b3JtYXRpb24udjEuQmVnaW5EYXRhYmFzZUNhdGFsb2dSZXNwb25zZRJnChJHZXREYXRhYmFzZUNhdGFsb2cSJy53b3JtYXRpb24udjEuR2V0RGF0YWJhc2VDYXRhbG9nUmVxdWVzdBooLndvcm1hdGlvbi52MS5HZXREYXRhYmFzZUNhdGFsb2dSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("Ch13b3JtYXRpb24vdjEvY3JlZGVudGlhbC5wcm90bxIMd29ybWF0aW9uLnYxIlAKD0NyZWRlbnRpYWxGaWVsZBIMCgRuYW1lGAEgASgJEg0KBWxhYmVsGAIgASgJEg4KBnNlY3JldBgDIAEoCBIQCghyZXF1aXJlZBgEIAEoCCKXAQoOQ3JlZGVudGlhbFR5cGUSDAoEdHlwZRgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSLQoGZmllbGRzGAMgAygLMh0ud29ybWF0aW9uLnYxLkNyZWRlbnRpYWxGaWVsZBIQCgh0ZXN0YWJsZRgEIAEoCBIgChhzdXBwb3J0c19leHRlcm5hbF9maWVsZHMYBSABKAgi1AMKCkNyZWRlbnRpYWwSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIMCgR0eXBlGAMgASgJEj0KC3B1YmxpY19tZXRhGAQgAygLMigud29ybWF0aW9uLnYxLkNyZWRlbnRpYWwuUHVibGljTWV0YUVudHJ5EhIKCmNyZWF0ZWRfYXQYBSABKAkSEgoKdXBkYXRlZF9hdBgGIAEoCRIfChdlbmNyeXB0aW9uX2tleV9taXNtYXRjaBgHIAEoCBJFCg9leHRlcm5hbF9maWVsZHMYCCADKAsyLC53b3JtYXRpb24udjEuQ3JlZGVudGlhbC5FeHRlcm5hbEZpZWxkc0VudHJ5Ej0KDnNlY3JldF9zdG9yYWdlGAkgASgOMiUud29ybWF0aW9uLnYxLkNyZWRlbnRpYWxTZWNyZXRTdG9yYWdlEhcKCmZsb3dfY291bnQYCiABKARIAIgBARoxCg9QdWJsaWNNZXRhRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARo1ChNFeHRlcm5hbEZpZWxkc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAFCDQoLX2Zsb3dfY291bnQiHAoaTGlzdENyZWRlbnRpYWxUeXBlc1JlcXVlc3QiSgobTGlzdENyZWRlbnRpYWxUeXBlc1Jlc3BvbnNlEisKBXR5cGVzGAEgAygLMhwud29ybWF0aW9uLnYxLkNyZWRlbnRpYWxUeXBlIi8KFkxpc3RDcmVkZW50aWFsc1JlcXVlc3QSFQoNaW5jbHVkZV91c2FnZRgBIAEoCCJIChdMaXN0Q3JlZGVudGlhbHNSZXNwb25zZRItCgtjcmVkZW50aWFscxgBIAMoCzIYLndvcm1hdGlvbi52MS5DcmVkZW50aWFsImEKGkxpc3RDcmVkZW50aWFsRmxvd3NSZXF1ZXN0EhUKDWNyZWRlbnRpYWxfaWQYASABKAkSDgoGb2Zmc2V0GAIgASgNEhIKBWxpbWl0GAMgASgNSACIAQFCCAoGX2xpbWl0IrwBChdDcmVkZW50aWFsRmxvd1JlZmVyZW5jZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWRyYWZ0GAMgASgIEhEKCXB1Ymxpc2hlZBgEIAEoCBIOCgZhY3RpdmUYBSABKAgSEAoIYXJjaGl2ZWQYBiABKAgSFAoMcGFja2FnZV9uYW1lGAcgASgJEhcKD3BhY2thZ2VfdmVyc2lvbhgIIAEoCRIUCgxwYWNrYWdlX3Rlc3QYCSABKAgikQEKG0xpc3RDcmVkZW50aWFsRmxvd3NSZXNwb25zZRI0CgVmbG93cxgBIAMoCzIlLndvcm1hdGlvbi52MS5DcmVkZW50aWFsRmxvd1JlZmVyZW5jZRISCgpmbG93X2NvdW50GAIgASgEEhgKC25leHRfb2Zmc2V0GAMgASgNSACIAQFCDgoMX25leHRfb2Zmc2V0IrICChdDcmVhdGVDcmVkZW50aWFsUmVxdWVzdBIMCgRuYW1lGAEgASgJEgwKBHR5cGUYAiABKAkSQQoGZmllbGRzGAMgAygLMjEud29ybWF0aW9uLnYxLkNyZWF0ZUNyZWRlbnRpYWxSZXF1ZXN0LkZpZWxkc0VudHJ5ElIKD2V4dGVybmFsX2ZpZWxkcxgEIAMoCzI5Lndvcm1hdGlvbi52MS5DcmVhdGVDcmVkZW50aWFsUmVxdWVzdC5FeHRlcm5hbEZpZWxkc0VudHJ5Gi0KC0ZpZWxkc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaNQoTRXh0ZXJuYWxGaWVsZHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkgKGENyZWF0ZUNyZWRlbnRpYWxSZXNwb25zZRIsCgpjcmVkZW50aWFsGAEgASgLMhgud29ybWF0aW9uLnYxLkNyZWRlbnRpYWwi6AIKF1VwZGF0ZUNyZWRlbnRpYWxSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSQQoGZmllbGRzGAMgAygLMjEud29ybWF0aW9uLnYxLlVwZGF0ZUNyZWRlbnRpYWxSZXF1ZXN0LkZpZWxkc0VudHJ5Eh8KEnJlcGxhY2Vfc2VjcmV0c19hdBgEIAEoCUgAiAEBElIKD2V4dGVybmFsX2ZpZWxkcxgFIAMoCzI5Lndvcm1hdGlvbi52MS5VcGRhdGVDcmVkZW50aWFsUmVxdWVzdC5FeHRlcm5hbEZpZWxkc0VudHJ5Gi0KC0ZpZWxkc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaNQoTRXh0ZXJuYWxGaWVsZHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBQhUKE19yZXBsYWNlX3NlY3JldHNfYXQiSAoYVXBkYXRlQ3JlZGVudGlhbFJlc3BvbnNlEiwKCmNyZWRlbnRpYWwYASABKAsyGC53b3JtYXRpb24udjEuQ3JlZGVudGlhbCI0ChdEZWxldGVDcmVkZW50aWFsUmVxdWVzdBIKCgJpZBgBIAEoCRINCgVmb3JjZRgCIAEoCCIaChhEZWxldGVDcmVkZW50aWFsUmVzcG9uc2UiZgoVVGVzdENyZWRlbnRpYWxSZXF1ZXN0EgoKAmlkGAEgASgJEkEKFnNmdHBfaG9zdF9rZXlfYXBwcm92YWwYAiABKAsyIS53b3JtYXRpb24udjEuU2Z0cEhvc3RLZXlBcHByb3ZhbCI6ChNTZnRwSG9zdEtleUFwcHJvdmFsEg4KBmpvYl9pZBgBIAEoCRITCgtmaW5nZXJwcmludBgCIAEoCSIoChZUZXN0Q3JlZGVudGlhbFJlc3BvbnNlEg4KBmpvYl9pZBgBIAEoCSIfChFCZWdpbk9BdXRoUmVxdWVzdBIKCgJpZBgBIAEoCSI/ChJCZWdpbk9BdXRoUmVzcG9uc2USGQoRYXV0aG9yaXphdGlvbl91cmwYASABKAkSDgoGam9iX2lkGAIgASgJIlQKFUJlZ2luTW9kZWxMaXN0UmVxdWVzdBIKCgJpZBgBIAEoCRIvCgdwdXJwb3NlGAIgASgOMh4ud29ybWF0aW9uLnYxLk1vZGVsTGlzdFB1cnBvc2UiKAoWQmVnaW5Nb2RlbExpc3RSZXNwb25zZRIOCgZqb2JfaWQYASABKAkiKwoZV2F0Y2hDcmVkZW50aWFsSm9iUmVxdWVzdBIOCgZqb2JfaWQYASABKAkiRgoaV2F0Y2hDcmVkZW50aWFsSm9iUmVzcG9uc2USKAoDam9iGAEgASgLMhsud29ybWF0aW9uLnYxLkNyZWRlbnRpYWxKb2IikAEKDUNyZWRlbnRpYWxKb2ISCgoCaWQYASABKAkSDgoGc3RhdHVzGAIgASgJEg0KBWVycm9yGAMgASgJEg4KBm1vZGVscxgEIAMoCRImChlzZnRwX2hvc3Rfa2V5X2ZpbmdlcnByaW50GAUgASgJSACIAQFCHAoaX3NmdHBfaG9zdF9rZXlfZmluZ2VycHJpbnQivAEKG0JlZ2luRGF0YWJhc2VDYXRhbG9nUmVxdWVzdBIVCg1jcmVkZW50aWFsX2lkGAEgASgJEhYKCW5hbWVzcGFjZRgCIAEoCUgAiAEBEhUKCHJlbGF0aW9uGAMgASgJSAGIAQESDgoGc2VhcmNoGAQgASgJEg4KBm9mZnNldBgFIAEoDRISCgVsaW1pdBgGIAEoDUgCiAEBQgwKCl9uYW1lc3BhY2VCCwoJX3JlbGF0aW9uQggKBl9saW1pdCIuChxCZWdpbkRhdGFiYXNlQ2F0YWxvZ1Jlc3BvbnNlEg4KBmpvYl9pZBgBIAEoCSIrChlHZXREYXRhYmFzZUNhdGFsb2dSZXF1ZXN0Eg4KBmpvYl9pZBgBIAEoCSJ0ChpHZXREYXRhYmFzZUNhdGFsb2dSZXNwb25zZRIOCgZzdGF0dXMYASABKAkSDQoFZXJyb3IYAiABKAkSDQoFbmFtZXMYAyADKAkSGAoLbmV4dF9vZmZzZXQYBCABKA1IAIgBAUIOCgxfbmV4dF9vZmZzZXQq2gEKF0NyZWRlbnRpYWxTZWNyZXRTdG9yYWdlEikKJUNSRURFTlRJQUxfU0VDUkVUX1NUT1JBR0VfVU5TUEVDSUZJRUQQABIjCh9DUkVERU5USUFMX1NFQ1JFVF9TVE9SQUdFX0xPQ0FMEAESJgoiQ1JFREVOVElBTF9TRUNSRVRfU1RPUkFHRV9FWFRFUk5BTBACEiMKH0NSRURFTlRJQUxfU0VDUkVUX1NUT1JBR0VfTUlYRUQQAxIiCh5DUkVERU5USUFMX1NFQ1JFVF9TVE9SQUdFX05PTkUQBCp1ChBNb2RlbExpc3RQdXJwb3NlEiIKHk1PREVMX0xJU1RfUFVSUE9TRV9VTlNQRUNJRklFRBAAEhsKF01PREVMX0xJU1RfUFVSUE9TRV9DSEFUEAESIAocTU9ERUxfTElTVF9QVVJQT1NFX0VNQkVERElORxACMsIJChFDcmVkZW50aWFsU2VydmljZRJqChNMaXN0Q3JlZGVudGlhbFR5cGVzEigud29ybWF0aW9uLnYxLkxpc3RDcmVkZW50aWFsVHlwZXNSZXF1ZXN0Gikud29ybWF0aW9uLnYxLkxpc3RDcmVkZW50aWFsVHlwZXNSZXNwb25zZRJeCg9MaXN0Q3JlZGVudGlhbHMSJC53b3JtYXRpb24udjEuTGlzdENyZWRlbnRpYWxzUmVxdWVzdBolLndvcm1hdGlvbi52MS5MaXN0Q3JlZGVudGlhbHNSZXNwb25zZRJqChNMaXN0Q3JlZGVudGlhbEZsb3dzEigud29ybWF0aW9uLnYxLkxpc3RDcmVkZW50aWFsRmxvd3NSZXF1ZXN0Gikud29ybWF0aW9uLnYxLkxpc3RDcmVkZW50aWFsRmxvd3NSZXNwb25zZRJhChBDcmVhdGVDcmVkZW50aWFsEiUud29ybWF0aW9uLnYxLkNyZWF0ZUNyZWRlbnRpYWxSZXF1ZXN0GiYud29ybWF0aW9uLnYxLkNyZWF0ZUNyZWRlbnRpYWxSZXNwb25zZRJhChBVcGRhdGVDcmVkZW50aWFsEiUud29ybWF0aW9uLnYxLlVwZGF0ZUNyZWRlbnRpYWxSZXF1ZXN0GiYud29ybWF0aW9uLnYxLlVwZGF0ZUNyZWRlbnRpYWxSZXNwb25zZRJhChBEZWxldGVDcmVkZW50aWFsEiUud29ybWF0aW9uLnYxLkRlbGV0ZUNyZWRlbnRpYWxSZXF1ZXN0GiYud29ybWF0aW9uLnYxLkRlbGV0ZUNyZWRlbnRpYWxSZXNwb25zZRJbCg5UZXN0Q3JlZGVudGlhbBIjLndvcm1hdGlvbi52MS5UZXN0Q3JlZGVudGlhbFJlcXVlc3QaJC53b3JtYXRpb24udjEuVGVzdENyZWRlbnRpYWxSZXNwb25zZRJPCgpCZWdpbk9BdXRoEh8ud29ybWF0aW9uLnYxLkJlZ2luT0F1dGhSZXF1ZXN0GiAud29ybWF0aW9uLnYxLkJlZ2luT0F1dGhSZXNwb25zZRJbCg5CZWdpbk1vZGVsTGlzdBIjLndvcm1hdGlvbi52MS5CZWdpbk1vZGVsTGlzdFJlcXVlc3QaJC53b3JtYXRpb24udjEuQmVnaW5Nb2RlbExpc3RSZXNwb25zZRJpChJXYXRjaENyZWRlbnRpYWxKb2ISJy53b3JtYXRpb24udjEuV2F0Y2hDcmVkZW50aWFsSm9iUmVxdWVzdBooLndvcm1hdGlvbi52MS5XYXRjaENyZWRlbnRpYWxKb2JSZXNwb25zZTABEm0KFEJlZ2luRGF0YWJhc2VDYXRhbG9nEikud29ybWF0aW9uLnYxLkJlZ2luRGF0YWJhc2VDYXRhbG9nUmVxdWVzdBoqLndvcm1hdGlvbi52MS5CZWdpbkRhdGFiYXNlQ2F0YWxvZ1Jlc3BvbnNlEmcKEkdldERhdGFiYXNlQ2F0YWxvZxInLndvcm1hdGlvbi52MS5HZXREYXRhYmFzZUNhdGFsb2dSZXF1ZXN0Gigud29ybWF0aW9uLnYxLkdldERhdGFiYXNlQ2F0YWxvZ1Jlc3BvbnNlYgZwcm90bzM");
 
 /**
  * @generated from message wormation.v1.CredentialField
@@ -130,6 +130,18 @@ export type Credential = Message<"wormation.v1.Credential"> & {
    * @generated from field: map<string, string> external_fields = 8;
    */
   externalFields: { [key: string]: string };
+
+  /**
+   * @generated from field: wormation.v1.CredentialSecretStorage secret_storage = 9;
+   */
+  secretStorage: CredentialSecretStorage;
+
+  /**
+   * Present only if requested. Zero means no indexed flow references.
+   *
+   * @generated from field: optional uint64 flow_count = 10;
+   */
+  flowCount?: bigint | undefined;
 };
 
 /**
@@ -173,6 +185,12 @@ export const ListCredentialTypesResponseSchema: GenMessage<ListCredentialTypesRe
  * @generated from message wormation.v1.ListCredentialsRequest
  */
 export type ListCredentialsRequest = Message<"wormation.v1.ListCredentialsRequest"> & {
+  /**
+   * Requires permission to inspect both standalone flows and package members.
+   *
+   * @generated from field: bool include_usage = 1;
+   */
+  includeUsage: boolean;
 };
 
 /**
@@ -198,6 +216,119 @@ export type ListCredentialsResponse = Message<"wormation.v1.ListCredentialsRespo
  */
 export const ListCredentialsResponseSchema: GenMessage<ListCredentialsResponse> = /*@__PURE__*/
   messageDesc(file_wormation_v1_credential, 6);
+
+/**
+ * @generated from message wormation.v1.ListCredentialFlowsRequest
+ */
+export type ListCredentialFlowsRequest = Message<"wormation.v1.ListCredentialFlowsRequest"> & {
+  /**
+   * @generated from field: string credential_id = 1;
+   */
+  credentialId: string;
+
+  /**
+   * @generated from field: uint32 offset = 2;
+   */
+  offset: number;
+
+  /**
+   * Defaults to 50; maximum 100.
+   *
+   * @generated from field: optional uint32 limit = 3;
+   */
+  limit?: number | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.ListCredentialFlowsRequest.
+ * Use `create(ListCredentialFlowsRequestSchema)` to create a new message.
+ */
+export const ListCredentialFlowsRequestSchema: GenMessage<ListCredentialFlowsRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_credential, 7);
+
+/**
+ * @generated from message wormation.v1.CredentialFlowReference
+ */
+export type CredentialFlowReference = Message<"wormation.v1.CredentialFlowReference"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: bool draft = 3;
+   */
+  draft: boolean;
+
+  /**
+   * @generated from field: bool published = 4;
+   */
+  published: boolean;
+
+  /**
+   * @generated from field: bool active = 5;
+   */
+  active: boolean;
+
+  /**
+   * @generated from field: bool archived = 6;
+   */
+  archived: boolean;
+
+  /**
+   * @generated from field: string package_name = 7;
+   */
+  packageName: string;
+
+  /**
+   * @generated from field: string package_version = 8;
+   */
+  packageVersion: string;
+
+  /**
+   * @generated from field: bool package_test = 9;
+   */
+  packageTest: boolean;
+};
+
+/**
+ * Describes the message wormation.v1.CredentialFlowReference.
+ * Use `create(CredentialFlowReferenceSchema)` to create a new message.
+ */
+export const CredentialFlowReferenceSchema: GenMessage<CredentialFlowReference> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_credential, 8);
+
+/**
+ * @generated from message wormation.v1.ListCredentialFlowsResponse
+ */
+export type ListCredentialFlowsResponse = Message<"wormation.v1.ListCredentialFlowsResponse"> & {
+  /**
+   * @generated from field: repeated wormation.v1.CredentialFlowReference flows = 1;
+   */
+  flows: CredentialFlowReference[];
+
+  /**
+   * @generated from field: uint64 flow_count = 2;
+   */
+  flowCount: bigint;
+
+  /**
+   * @generated from field: optional uint32 next_offset = 3;
+   */
+  nextOffset?: number | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.ListCredentialFlowsResponse.
+ * Use `create(ListCredentialFlowsResponseSchema)` to create a new message.
+ */
+export const ListCredentialFlowsResponseSchema: GenMessage<ListCredentialFlowsResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_credential, 9);
 
 /**
  * @generated from message wormation.v1.CreateCredentialRequest
@@ -229,7 +360,7 @@ export type CreateCredentialRequest = Message<"wormation.v1.CreateCredentialRequ
  * Use `create(CreateCredentialRequestSchema)` to create a new message.
  */
 export const CreateCredentialRequestSchema: GenMessage<CreateCredentialRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 7);
+  messageDesc(file_wormation_v1_credential, 10);
 
 /**
  * @generated from message wormation.v1.CreateCredentialResponse
@@ -246,7 +377,7 @@ export type CreateCredentialResponse = Message<"wormation.v1.CreateCredentialRes
  * Use `create(CreateCredentialResponseSchema)` to create a new message.
  */
 export const CreateCredentialResponseSchema: GenMessage<CreateCredentialResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 8);
+  messageDesc(file_wormation_v1_credential, 11);
 
 /**
  * @generated from message wormation.v1.UpdateCredentialRequest
@@ -293,7 +424,7 @@ export type UpdateCredentialRequest = Message<"wormation.v1.UpdateCredentialRequ
  * Use `create(UpdateCredentialRequestSchema)` to create a new message.
  */
 export const UpdateCredentialRequestSchema: GenMessage<UpdateCredentialRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 9);
+  messageDesc(file_wormation_v1_credential, 12);
 
 /**
  * @generated from message wormation.v1.UpdateCredentialResponse
@@ -310,7 +441,7 @@ export type UpdateCredentialResponse = Message<"wormation.v1.UpdateCredentialRes
  * Use `create(UpdateCredentialResponseSchema)` to create a new message.
  */
 export const UpdateCredentialResponseSchema: GenMessage<UpdateCredentialResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 10);
+  messageDesc(file_wormation_v1_credential, 13);
 
 /**
  * @generated from message wormation.v1.DeleteCredentialRequest
@@ -334,7 +465,7 @@ export type DeleteCredentialRequest = Message<"wormation.v1.DeleteCredentialRequ
  * Use `create(DeleteCredentialRequestSchema)` to create a new message.
  */
 export const DeleteCredentialRequestSchema: GenMessage<DeleteCredentialRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 11);
+  messageDesc(file_wormation_v1_credential, 14);
 
 /**
  * @generated from message wormation.v1.DeleteCredentialResponse
@@ -347,7 +478,7 @@ export type DeleteCredentialResponse = Message<"wormation.v1.DeleteCredentialRes
  * Use `create(DeleteCredentialResponseSchema)` to create a new message.
  */
 export const DeleteCredentialResponseSchema: GenMessage<DeleteCredentialResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 12);
+  messageDesc(file_wormation_v1_credential, 15);
 
 /**
  * @generated from message wormation.v1.TestCredentialRequest
@@ -371,7 +502,7 @@ export type TestCredentialRequest = Message<"wormation.v1.TestCredentialRequest"
  * Use `create(TestCredentialRequestSchema)` to create a new message.
  */
 export const TestCredentialRequestSchema: GenMessage<TestCredentialRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 13);
+  messageDesc(file_wormation_v1_credential, 16);
 
 /**
  * @generated from message wormation.v1.SftpHostKeyApproval
@@ -393,7 +524,7 @@ export type SftpHostKeyApproval = Message<"wormation.v1.SftpHostKeyApproval"> & 
  * Use `create(SftpHostKeyApprovalSchema)` to create a new message.
  */
 export const SftpHostKeyApprovalSchema: GenMessage<SftpHostKeyApproval> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 14);
+  messageDesc(file_wormation_v1_credential, 17);
 
 /**
  * @generated from message wormation.v1.TestCredentialResponse
@@ -410,7 +541,7 @@ export type TestCredentialResponse = Message<"wormation.v1.TestCredentialRespons
  * Use `create(TestCredentialResponseSchema)` to create a new message.
  */
 export const TestCredentialResponseSchema: GenMessage<TestCredentialResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 15);
+  messageDesc(file_wormation_v1_credential, 18);
 
 /**
  * @generated from message wormation.v1.BeginOAuthRequest
@@ -427,7 +558,7 @@ export type BeginOAuthRequest = Message<"wormation.v1.BeginOAuthRequest"> & {
  * Use `create(BeginOAuthRequestSchema)` to create a new message.
  */
 export const BeginOAuthRequestSchema: GenMessage<BeginOAuthRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 16);
+  messageDesc(file_wormation_v1_credential, 19);
 
 /**
  * @generated from message wormation.v1.BeginOAuthResponse
@@ -449,7 +580,7 @@ export type BeginOAuthResponse = Message<"wormation.v1.BeginOAuthResponse"> & {
  * Use `create(BeginOAuthResponseSchema)` to create a new message.
  */
 export const BeginOAuthResponseSchema: GenMessage<BeginOAuthResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 17);
+  messageDesc(file_wormation_v1_credential, 20);
 
 /**
  * @generated from message wormation.v1.BeginModelListRequest
@@ -471,7 +602,7 @@ export type BeginModelListRequest = Message<"wormation.v1.BeginModelListRequest"
  * Use `create(BeginModelListRequestSchema)` to create a new message.
  */
 export const BeginModelListRequestSchema: GenMessage<BeginModelListRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 18);
+  messageDesc(file_wormation_v1_credential, 21);
 
 /**
  * @generated from message wormation.v1.BeginModelListResponse
@@ -488,7 +619,7 @@ export type BeginModelListResponse = Message<"wormation.v1.BeginModelListRespons
  * Use `create(BeginModelListResponseSchema)` to create a new message.
  */
 export const BeginModelListResponseSchema: GenMessage<BeginModelListResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 19);
+  messageDesc(file_wormation_v1_credential, 22);
 
 /**
  * @generated from message wormation.v1.WatchCredentialJobRequest
@@ -505,7 +636,7 @@ export type WatchCredentialJobRequest = Message<"wormation.v1.WatchCredentialJob
  * Use `create(WatchCredentialJobRequestSchema)` to create a new message.
  */
 export const WatchCredentialJobRequestSchema: GenMessage<WatchCredentialJobRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 20);
+  messageDesc(file_wormation_v1_credential, 23);
 
 /**
  * @generated from message wormation.v1.WatchCredentialJobResponse
@@ -522,7 +653,7 @@ export type WatchCredentialJobResponse = Message<"wormation.v1.WatchCredentialJo
  * Use `create(WatchCredentialJobResponseSchema)` to create a new message.
  */
 export const WatchCredentialJobResponseSchema: GenMessage<WatchCredentialJobResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 21);
+  messageDesc(file_wormation_v1_credential, 24);
 
 /**
  * @generated from message wormation.v1.CredentialJob
@@ -563,7 +694,7 @@ export type CredentialJob = Message<"wormation.v1.CredentialJob"> & {
  * Use `create(CredentialJobSchema)` to create a new message.
  */
 export const CredentialJobSchema: GenMessage<CredentialJob> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 22);
+  messageDesc(file_wormation_v1_credential, 25);
 
 /**
  * @generated from message wormation.v1.BeginDatabaseCatalogRequest
@@ -607,7 +738,7 @@ export type BeginDatabaseCatalogRequest = Message<"wormation.v1.BeginDatabaseCat
  * Use `create(BeginDatabaseCatalogRequestSchema)` to create a new message.
  */
 export const BeginDatabaseCatalogRequestSchema: GenMessage<BeginDatabaseCatalogRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 23);
+  messageDesc(file_wormation_v1_credential, 26);
 
 /**
  * @generated from message wormation.v1.BeginDatabaseCatalogResponse
@@ -624,7 +755,7 @@ export type BeginDatabaseCatalogResponse = Message<"wormation.v1.BeginDatabaseCa
  * Use `create(BeginDatabaseCatalogResponseSchema)` to create a new message.
  */
 export const BeginDatabaseCatalogResponseSchema: GenMessage<BeginDatabaseCatalogResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 24);
+  messageDesc(file_wormation_v1_credential, 27);
 
 /**
  * @generated from message wormation.v1.GetDatabaseCatalogRequest
@@ -641,7 +772,7 @@ export type GetDatabaseCatalogRequest = Message<"wormation.v1.GetDatabaseCatalog
  * Use `create(GetDatabaseCatalogRequestSchema)` to create a new message.
  */
 export const GetDatabaseCatalogRequestSchema: GenMessage<GetDatabaseCatalogRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 25);
+  messageDesc(file_wormation_v1_credential, 28);
 
 /**
  * @generated from message wormation.v1.GetDatabaseCatalogResponse
@@ -673,7 +804,43 @@ export type GetDatabaseCatalogResponse = Message<"wormation.v1.GetDatabaseCatalo
  * Use `create(GetDatabaseCatalogResponseSchema)` to create a new message.
  */
 export const GetDatabaseCatalogResponseSchema: GenMessage<GetDatabaseCatalogResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_credential, 26);
+  messageDesc(file_wormation_v1_credential, 29);
+
+/**
+ * @generated from enum wormation.v1.CredentialSecretStorage
+ */
+export enum CredentialSecretStorage {
+  /**
+   * @generated from enum value: CREDENTIAL_SECRET_STORAGE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: CREDENTIAL_SECRET_STORAGE_LOCAL = 1;
+   */
+  LOCAL = 1,
+
+  /**
+   * @generated from enum value: CREDENTIAL_SECRET_STORAGE_EXTERNAL = 2;
+   */
+  EXTERNAL = 2,
+
+  /**
+   * @generated from enum value: CREDENTIAL_SECRET_STORAGE_MIXED = 3;
+   */
+  MIXED = 3,
+
+  /**
+   * @generated from enum value: CREDENTIAL_SECRET_STORAGE_NONE = 4;
+   */
+  NONE = 4,
+}
+
+/**
+ * Describes the enum wormation.v1.CredentialSecretStorage.
+ */
+export const CredentialSecretStorageSchema: GenEnum<CredentialSecretStorage> = /*@__PURE__*/
+  enumDesc(file_wormation_v1_credential, 0);
 
 /**
  * @generated from enum wormation.v1.ModelListPurpose
@@ -699,7 +866,7 @@ export enum ModelListPurpose {
  * Describes the enum wormation.v1.ModelListPurpose.
  */
 export const ModelListPurposeSchema: GenEnum<ModelListPurpose> = /*@__PURE__*/
-  enumDesc(file_wormation_v1_credential, 0);
+  enumDesc(file_wormation_v1_credential, 1);
 
 /**
  * @generated from service wormation.v1.CredentialService
@@ -720,6 +887,14 @@ export const CredentialService: GenService<{
     methodKind: "unary";
     input: typeof ListCredentialsRequestSchema;
     output: typeof ListCredentialsResponseSchema;
+  },
+  /**
+   * @generated from rpc wormation.v1.CredentialService.ListCredentialFlows
+   */
+  listCredentialFlows: {
+    methodKind: "unary";
+    input: typeof ListCredentialFlowsRequestSchema;
+    output: typeof ListCredentialFlowsResponseSchema;
   },
   /**
    * @generated from rpc wormation.v1.CredentialService.CreateCredential

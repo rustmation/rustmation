@@ -2,6 +2,7 @@ import { create, toBinary } from '@bufbuild/protobuf'
 import { Code } from '@connectrpc/connect'
 import { expect, test, type Page, type Route } from '@playwright/test'
 
+import { ListCredentialsResponseSchema } from '../src/gen/wormation/v1/credential_pb'
 import { GetRunResponseSchema } from '../src/gen/wormation/v1/run_pb'
 
 const errorList = (page: Page) => page.getByRole('list', { name: 'Error notifications' })
@@ -124,6 +125,54 @@ test('validation errors stay open, stack, and copy full details even on a narrow
   await expect(localError.getByRole('button', { name: 'Show details' })).toHaveCount(0)
   await localError.getByRole('button', { name: 'Copy error' }).click()
   await expect(page.getByRole('textbox', { name: 'Full error report' })).not.toHaveValue(/gRPC status/)
+})
+
+test('credential errors retain public guidance and clear on tenant switch and sign-out', async ({ page }) => {
+  const credentials = create(ListCredentialsResponseSchema, {
+    credentials: [{ id: 'a4e98878-0783-4427-83e4-8ef769a95855', name: 'Example credential', type: 'httpBasic' }],
+  })
+  await page.route('**/wormation.v1.CredentialService/ListCredentials', (route) => grpcSuccess(route, toBinary(ListCredentialsResponseSchema, credentials)))
+  let code = Code.FailedPrecondition
+  await page.route('**/wormation.v1.CredentialService/DeleteCredential', (route) => grpcError(
+    route, code, code === Code.FailedPrecondition ? 'Credential changed; reload Credentials and try again.' : 'database error',
+  ))
+  await login(page)
+  await page.goto('/credentials')
+  const folder = page.getByRole('button', { name: 'HTTP Basic', exact: true })
+  await folder.click()
+  const remove = async () => {
+    await page.getByRole('button', { name: 'Actions for credential Example credential' }).click()
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+  }
+  const errors = errorList(page)
+  await remove()
+  await page.getByRole('button', { name: 'Delete credential', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete anyway', exact: true }).click()
+  await expect(errors).toContainText('Credential changed; reload Credentials and try again.')
+  code = Code.Internal
+  await remove()
+  await page.getByRole('button', { name: 'Delete credential', exact: true }).click()
+  await expect(errors).toContainText('database error')
+
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Admin settings' }).click()
+  await page.getByRole('link', { name: 'Tenants', exact: true }).click()
+  await expect(errors).toContainText('database error')
+  await page.getByLabel('Name', { exact: true }).fill('Notification test tenant')
+  await page.getByLabel('Slug', { exact: true }).fill('notification-test-tenant')
+  await page.getByRole('button', { name: 'Create tenant', exact: true }).click()
+  await expect(page.getByRole('row').filter({ hasText: 'Notification test tenant' })).toContainText('Active')
+  await expect(errors).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Credentials', exact: true }).click()
+  await folder.click()
+  await remove()
+  await page.getByRole('button', { name: 'Delete credential', exact: true }).click()
+  await expect(errors).toContainText('database error')
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Log out' }).click()
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  await expect(errors).toHaveCount(0)
 })
 
 test('copy execution and node details live and from history', async ({ context, page }) => {

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use sqlx::types::Json;
 use wormation_credentials::descriptor::{MQTT_PROTOCOL_VERSION, MqttVersion};
@@ -45,23 +47,85 @@ pub async fn list(pool: &PgPool, tenant: Uuid) -> Result<Vec<Metadata>> {
     .await?)
 }
 
-#[derive(sqlx::FromRow, serde::Serialize)]
+#[derive(sqlx::FromRow)]
 pub struct Brief {
     pub id: Uuid,
     pub name: String,
-    #[serde(rename = "type")]
     pub kind: String,
+    pub has_sealed_fields: bool,
+    pub has_external_fields: bool,
 }
 
 pub async fn list_page(pool: &PgPool, tenant: Uuid, offset: i64, limit: i64) -> Result<Vec<Brief>> {
     Ok(sqlx::query_as(
-        "SELECT id, name, type AS kind FROM credentials WHERE tenant_id = $1
+        "SELECT id, name, type AS kind,
+                sealed_fields <> '{}'::jsonb AS has_sealed_fields,
+                external_fields <> '{}'::jsonb AS has_external_fields
+         FROM credentials WHERE tenant_id = $1
          ORDER BY lower(name), id LIMIT $3 OFFSET $2",
     )
     .bind(tenant)
     .bind(offset)
     .bind(limit)
     .fetch_all(pool)
+    .await?)
+}
+
+pub async fn flow_counts(pool: &PgPool, tenant: Uuid, ids: &[Uuid]) -> Result<HashMap<Uuid, i64>> {
+    let rows = sqlx::query_as(
+        "SELECT credential_id, count(*) FROM flow_credentials
+         WHERE tenant_id = $1 AND credential_id = ANY($2) GROUP BY credential_id",
+    )
+    .bind(tenant)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct FlowReference {
+    pub id: Uuid,
+    pub name: String,
+    pub draft: bool,
+    pub published: bool,
+    pub active: bool,
+    pub archived: bool,
+    pub package_name: Option<String>,
+    pub package_version: Option<String>,
+    pub package_test: bool,
+}
+
+pub async fn flow_page(
+    pool: &PgPool,
+    address: Address,
+    offset: i64,
+    limit: i64,
+) -> Result<Option<(i64, Json<Vec<FlowReference>>)>> {
+    // Read existence, count, and page from a single snapshot. One indexed
+    // reference row represents one credential/flow pair, regardless of flags.
+    Ok(sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM flow_credentials WHERE tenant_id = $1 AND credential_id = $2),
+           (SELECT coalesce(jsonb_agg(to_jsonb(usage) ORDER BY lower(usage.name), usage.id), '[]'::jsonb)
+            FROM (
+              SELECT f.id, f.name, r.draft, r.published, f.enabled AS active,
+                     f.archive_id IS NOT NULL AS archived, f.package_name,
+                     CASE WHEN NOT p.is_test THEN p.version END AS package_version,
+                     coalesce(p.is_test, false) AS package_test
+              FROM flow_credentials r
+              JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
+              LEFT JOIN flow_package_releases p ON p.tenant_id = f.tenant_id AND p.id = f.package_release_id
+              WHERE r.tenant_id = $1 AND r.credential_id = $2
+              ORDER BY lower(f.name), f.id LIMIT $4 OFFSET $3
+            ) usage)
+         FROM credentials WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(address.tenant)
+    .bind(address.credential)
+    .bind(offset)
+    .bind(limit)
+    .fetch_optional(pool)
     .await?)
 }
 

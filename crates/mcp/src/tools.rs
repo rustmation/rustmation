@@ -7,7 +7,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use wormation_app::{
-    database_catalog, environments, flow_directory, flows, mcp_workflows, packages, run_trace, runs,
+    credential_inventory, database_catalog, environments, flow_directory, flows, mcp_workflows,
+    packages, run_trace, runs,
 };
 use wormation_auth::Scope;
 use wormation_db::{
@@ -416,6 +417,23 @@ struct Publish {
 struct Page {
     offset: Option<u32>,
     /// Page size, default 20 and maximum 50.
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ListCredentials {
+    #[serde(flatten)]
+    page: Page,
+    /// Include saved-flow reference counts. Requires flows:read and flows:write.
+    #[serde(default)]
+    include_usage: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ListCredentialFlows {
+    credential_id: String,
+    offset: Option<u32>,
+    /// Defaults to 50. Maximum 100.
     limit: Option<u32>,
 }
 
@@ -2263,22 +2281,77 @@ impl Mcp {
     }
 
     #[tool(
-        description = "List credential IDs, names, and types in the token's tenant. Secret fields and public connection settings are omitted.",
+        description = "List credential IDs, names, types, and secret storage in the token's tenant. Optionally include saved-flow reference counts. Secret fields and public connection settings are omitted.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_credentials(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(page): Parameters<Page>,
+        Parameters(input): Parameters<ListCredentials>,
     ) -> Tool {
-        let tenant = tenant(&parts, Scope::CredentialsRead)?;
-        let (offset, limit) = page.limits(50);
-        let mut rows = credentials::list_page(&self.pool, tenant, offset, limit + 1)
+        let tenant_id = tenant(&parts, Scope::CredentialsRead)?;
+        if input.include_usage {
+            tenant(&parts, Scope::FlowsRead)?;
+            tenant(&parts, Scope::FlowsWrite)?;
+        }
+        let (offset, limit) = input.page.limits(50);
+        let mut rows = credentials::list_page(&self.pool, tenant_id, offset, limit + 1)
             .await
             .map_err(|error| app_error(error.into()))?;
         let next_offset = (rows.len() as i64 > limit).then_some(offset + limit);
         rows.truncate(limit as usize);
-        output(json!({"credentials": rows, "next_offset": next_offset}))
+        let counts = credential_inventory::flow_counts(
+            &self.pool,
+            tenant_id,
+            input.include_usage,
+            rows.iter().map(|row| row.id),
+        )
+        .await
+        .map_err(app_error)?;
+        let credentials: Vec<_> = rows
+            .into_iter()
+            .map(|row| {
+                let mut item = json!({
+                    "id": row.id,
+                    "name": row.name,
+                    "type": row.kind,
+                    "secret_storage": credential_inventory::SecretStorage::from_sources(
+                        row.has_sealed_fields, row.has_external_fields
+                    )
+                });
+                if let Some(counts) = &counts {
+                    item["flow_count"] = json!(counts.get(&row.id).copied().unwrap_or_default());
+                }
+                item
+            })
+            .collect();
+        output(json!({"credentials": credentials, "next_offset": next_offset}))
+    }
+
+    #[tool(
+        description = "List saved flows that reference a credential, including drafts, published versions, and package members. Requires credentials:read, flows:read, and flows:write.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_credential_flows(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<ListCredentialFlows>,
+    ) -> Tool {
+        let tenant_id = tenant(&parts, Scope::CredentialsRead)?;
+        tenant(&parts, Scope::FlowsRead)?;
+        tenant(&parts, Scope::FlowsWrite)?;
+        let page = credential_inventory::list_flows(
+            &self.pool,
+            tenant_id,
+            id(&input.credential_id)?,
+            input.offset.unwrap_or_default(),
+            input.limit,
+        )
+        .await
+        .map_err(app_error)?;
+        output(
+            json!({"flows": page.flows, "flow_count": page.flow_count, "next_offset": page.next_offset}),
+        )
     }
 
     #[tool(

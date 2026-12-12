@@ -15,6 +15,102 @@ mod internal_tables;
 mod published_fleet;
 mod workflow_endpoints;
 
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn credential_inventory_tools_keep_usage_scoped(pool: PgPool) {
+    let owner = user(&pool, "default").await;
+    let credential: Uuid = sqlx::query_scalar(
+        "INSERT INTO credentials (id, tenant_id, name, type, sealed_fields, key_id, public_meta, external_fields)
+         VALUES (gen_random_uuid(), $1, 'Orders', 'httpBearer', '{}', 'fixture',
+                 '{\"origin\":\"https://example.invalid\"}', '{\"token\":\"orders-alias\"}')
+         RETURNING id",
+    )
+    .bind(owner.tenant_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let router = wormation_mcp::router(
+        pool.clone(),
+        Registry::with_builtins(&BuiltinOptions::default()),
+        RunEvents::start(pool.clone()),
+        vec![],
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    for (name, scopes, include_usage) in [
+        (
+            "metadata",
+            vec![Scope::CredentialsRead, Scope::FlowsRead],
+            false,
+        ),
+        (
+            "inventory",
+            vec![Scope::CredentialsRead, Scope::FlowsRead, Scope::FlowsWrite],
+            true,
+        ),
+    ] {
+        let (token, _) = api_tokens::issue(
+            &pool,
+            &owner,
+            name,
+            false,
+            scopes.into_iter().collect(),
+            None,
+        )
+        .await
+        .unwrap();
+        let client = ()
+            .serve(StreamableHttpClientTransport::with_client(
+                reqwest::Client::new(),
+                StreamableHttpClientTransportConfig::with_uri(url.clone()).auth_header(token),
+            ))
+            .await
+            .unwrap();
+        let request = tool("list_credentials", json!({"include_usage":include_usage}));
+        let listed = client
+            .call_tool(request)
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        let mut item = json!({
+            "id": credential, "name": "Orders", "type": "httpBearer", "secret_storage": "external"
+        });
+        if include_usage {
+            item["flow_count"] = json!(0);
+        }
+        assert_eq!(listed["credentials"], json!([item]));
+
+        let flows = client
+            .call_tool(tool(
+                "list_credential_flows",
+                json!({"credential_id":credential}),
+            ))
+            .await;
+        if include_usage {
+            assert_eq!(flows.unwrap().structured_content.unwrap()["flow_count"], 0);
+            let missing = client
+                .call_tool(tool(
+                    "list_credential_flows",
+                    json!({"credential_id":Uuid::new_v4()}),
+                ))
+                .await
+                .unwrap_err();
+            assert!(missing.to_string().contains("credential not found"));
+        } else {
+            assert!(flows.unwrap_err().to_string().contains("flows:write"));
+            let denied = client
+                .call_tool(tool("list_credentials", json!({"include_usage":true})))
+                .await
+                .unwrap_err();
+            assert!(denied.to_string().contains("flows:write"));
+        }
+        client.cancel().await.unwrap();
+    }
+    server.abort();
+}
+
 async fn user(pool: &PgPool, tenant: &str) -> Principal {
     let email = format!("{tenant}@example.invalid");
     let password = "test password for Wormation";

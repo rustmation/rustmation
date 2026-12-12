@@ -1,4 +1,5 @@
 pub mod bundles;
+pub mod credential_inventory;
 pub mod database_catalog;
 pub mod environments;
 pub mod events;
