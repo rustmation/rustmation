@@ -8,6 +8,5 @@ title: Wormation
 version:
   main: next
   release/(?<version>+({0..9}).+({0..9})): $<version>
-prerelease: true
 nav:
   - modules/ROOT/nav.adoc
