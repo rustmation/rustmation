@@ -1,0 +1,77 @@
+x-app-environment: &app-environment
+  DATABASE_URL: postgres://${POSTGRES_USER:-wormation}:${POSTGRES_PASSWORD:?Set a URL-safe PostgreSQL password}@postgres:5432/${POSTGRES_DB:-wormation}
+
+name: wormation-prod
+
+services:
+  admin-ui:
+    image: ghcr.io/wormation/wormation-admin-ui:v0.8.0
+    depends_on:
+      server:
+        condition: service_healthy
+        restart: true
+    ports:
+      - host_ip: ${WORMATION_HTTP_BIND:-127.0.0.1}
+        published: "${WORMATION_HTTP_PORT:-8000}"
+        target: 80
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18
+    volumes:
+      - pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-wormation}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a URL-safe PostgreSQL password}
+      POSTGRES_USER: ${POSTGRES_USER:-wormation}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  server:
+    image: ghcr.io/wormation/wormation-server:v0.8.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *app-environment
+      WORMATION_BOOTSTRAP_ADMIN_EMAIL: ${WORMATION_BOOTSTRAP_ADMIN_EMAIL:-}
+      WORMATION_BOOTSTRAP_ADMIN_PASSWORD: ${WORMATION_BOOTSTRAP_ADMIN_PASSWORD:-}
+      WORMATION_CREDENTIALS_PUBLIC_KEY: ${WORMATION_CREDENTIALS_PUBLIC_KEY:-}
+      WORMATION_MCP_ALLOWED_HOSTS: ${WORMATION_MCP_ALLOWED_HOSTS:-}
+      WORMATION_PUBLIC_BASE_URL: ${WORMATION_PUBLIC_BASE_URL:-}
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /readyz HTTP/1.0\r\n\r\n' >&3
+          read -r status <&3
+          [[ "$$status" == HTTP/*" 200 "* ]]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  worker:
+    image: ghcr.io/wormation/wormation-worker:v0.8.0
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      <<: *app-environment
+      WORMATION_CREDENTIALS_PRIVATE_KEY: ${WORMATION_CREDENTIALS_PRIVATE_KEY:-}
+      WORMATION_HTTP_DENY_PRIVATE_NETWORKS: ${WORMATION_HTTP_DENY_PRIVATE_NETWORKS:-true}
+      WORMATION_WORKER_CONCURRENCY: ${WORMATION_WORKER_CONCURRENCY:-4}
+      WORMATION_WORKER_PARALLEL_NODE_SLOTS: ${WORMATION_WORKER_PARALLEL_NODE_SLOTS:-0}
+    restart: unless-stopped
+    stop_grace_period: 1m
+
+volumes:
+  pgdata:

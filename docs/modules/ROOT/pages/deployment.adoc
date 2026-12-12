@@ -134,6 +134,38 @@ Each image uses the exact Git tag as its image tag. Use the same version for all
 New packages are private by default in GitHub Container Registry. Pulling a private
 image requires read access to that package.
 
+== Production Docker Compose
+
+`docker/compose.production.yml` runs the server, worker, Admin UI, and PostgreSQL on
+a single Linux x86-64 Docker host. It pulls release images without building from source.
+From the repository root, copy the production example to a private environment file:
+
+[source,shell]
+----
+umask 077
+cp docker/.env.production.example docker/.env
+----
+
+Set `POSTGRES_PASSWORD` to a URL-safe secret (for example, generate one with
+`openssl rand -hex 32`). Set the bootstrap admin email and password for a new database.
+If the images are private, sign in with `docker login ghcr.io` using a token with package
+read access. Once the images are published, start the stack:
+
+[source,shell]
+----
+docker compose --env-file docker/.env -f docker/compose.production.yml up -d --wait
+----
+
+The Admin UI and its API proxy listen on `127.0.0.1:8000` by default. For external
+access, point a TLS reverse proxy at that address and set `WORMATION_PUBLIC_BASE_URL`
+and `WORMATION_MCP_ALLOWED_HOSTS` as shown in the example. PostgreSQL and the server
+have no published host ports.
+
+The `wormation-prod` project keeps PostgreSQL data in its `pgdata` volume across
+container replacements. After the first login, clear the two bootstrap variables in
+`docker/.env` and rerun the `up` command. To store encrypted flow credentials, configure
+a matching key pair in `docker/.env`; see xref:credentials.adoc#_configure_keys[Configure keys].
+
 == Kubernetes
 
 The Helm chart at `deploy/helm/wormation` installs the API, workers and Admin UI.
