@@ -28,6 +28,14 @@ struct Writer {
     tree: bool,
 }
 
+pub(in crate::builtin) fn write_json(value: &Value) -> ParseResult<String> {
+    Writer {
+        format: Format::Json,
+        tree: false,
+    }
+    .write(value)
+}
+
 impl Writer {
     fn from_config(config: &Value) -> Result<Self, &'static str> {
         let format = Format::from_config(config, "select a Target format")?;

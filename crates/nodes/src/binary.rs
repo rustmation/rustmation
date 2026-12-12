@@ -20,6 +20,13 @@ pub struct BinaryReference {
 pub trait BinaryStore: Debug + Send + Sync {
     async fn read(&self, tenant: Uuid, id: Uuid) -> Result<(i64, ByteStream), String>;
 
+    async fn read_in_run(
+        &self,
+        tenant: Uuid,
+        run: Uuid,
+        id: Uuid,
+    ) -> Result<(i64, ByteStream), String>;
+
     async fn write(
         &self,
         tenant: Uuid,

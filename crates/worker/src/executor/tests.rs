@@ -11,6 +11,7 @@ use super::*;
 mod bookmark_sync;
 mod document_retrieval;
 mod durable_approvals;
+mod file_conversion;
 mod flow_packages;
 mod interactive_debug;
 mod internal_tables;

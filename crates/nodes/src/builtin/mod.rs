@@ -9,6 +9,7 @@ mod conditional;
 mod document_chunks;
 mod document_transform;
 mod faker;
+mod file_conversion;
 mod http;
 pub(crate) mod http_auth;
 mod internal_table;
@@ -70,6 +71,9 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
         options.binary_store.clone(),
     )));
     registry.register(Arc::new(text_file::TextFile(options.binary_store.clone())));
+    registry.register(Arc::new(file_conversion::FileConversion(
+        options.binary_store.clone(),
+    )));
     ai::register(registry, &options.http);
     agent::register(registry, &options.http);
     if options.enable_vector_store {

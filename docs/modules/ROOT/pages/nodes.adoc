@@ -292,6 +292,23 @@ binary reference. It accepts files up to 1 MiB, strips an optional UTF-8 byte
 order mark on read, and rejects invalid UTF-8. Use the CSV nodes for structured
 CSV rows.
 
+== JSON and Base64 File
+
+*Read JSON* reads a UTF-8 object or array of objects from `binary.id` and returns
+it as `value`. Arrays retain their order and are kept in a single item. *Write JSON*
+takes an object or array of objects as literal JSON or an expression, defaults
+to the current item, and returns a new `binary` reference. JSON files follow the
+document parser's structure limits and may contain up to 1 MiB of UTF-8.
+
+*Encode Base64* converts a file of up to 1 MiB to a `base64` string. *Decode
+Base64* uses that field by default and returns a new file, including for bytes
+that are not UTF-8. It accepts standard padded Base64 with no whitespace, up to
+1,398,104 encoded bytes and 1 MiB of decoded data.
+
+Input file IDs must belong to the current tenant and execution. Malformed input
+fails the item before a file is created. The combined successful output is
+limited to 16 MiB per node execution.
+
 == HTML extraction and Markdown
 
 *Extract HTML* takes HTML text (by default, `{{ $json.body }}`) and a CSS selector,

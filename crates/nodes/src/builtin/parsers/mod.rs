@@ -24,7 +24,8 @@ use crate::{
     util::schema,
 };
 
-const MAX_TEXT_BYTES: usize = 1024 * 1024;
+pub(super) const MAX_TEXT_BYTES: usize = 1024 * 1024;
+pub(super) use writer::write_json;
 pub(super) const MAX_DEPTH: usize = 64;
 pub(super) const MAX_ENTRIES: usize = 50_000;
 pub(super) const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
@@ -33,6 +34,11 @@ pub(super) const ENTRY_ERROR: &str = "document exceeds 50,000 structural entries
 
 type ParseResult<T = Value> = Result<T, String>;
 type ParseFn = fn(&str) -> ParseResult;
+
+pub(super) fn parse_json(text: &str) -> ParseResult {
+    check_text_size(text)?;
+    json::parse(text)
+}
 
 pub(super) static PARSE_SLOTS: LazyLock<Semaphore> =
     LazyLock::new(|| Semaphore::new(std::thread::available_parallelism().map_or(1, usize::from)));

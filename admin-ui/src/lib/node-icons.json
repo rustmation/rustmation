@@ -80,6 +80,11 @@
     "kind": "core.faker"
   },
   {
+    "category": "Data",
+    "icon": "file-digit",
+    "kind": "core.fileConvert"
+  },
+  {
     "category": "Flow",
     "icon": "filter",
     "kind": "core.filter"

@@ -86,6 +86,17 @@ pub async fn size(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<Option<i64>> 
     )
 }
 
+pub async fn size_in_run(pool: &PgPool, tenant: Uuid, run: Uuid, id: Uuid) -> Result<Option<i64>> {
+    Ok(sqlx::query_scalar(
+        "SELECT size FROM binary_objects WHERE tenant_id = $1 AND run_id = $2 AND id = $3",
+    )
+    .bind(tenant)
+    .bind(run)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?)
+}
+
 pub fn chunks(pool: &PgPool, tenant: Uuid, object: Uuid) -> BoxStream<'_, Result<Bytes>> {
     sqlx::query_scalar::<_, Vec<u8>>(
         "SELECT data FROM binary_chunks WHERE tenant_id = $1 AND object_id = $2 ORDER BY number",

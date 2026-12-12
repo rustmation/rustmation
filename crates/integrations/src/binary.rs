@@ -13,22 +13,20 @@ impl BinaryStore for PostgresBinaryStore {
             .await
             .map_err(|error| error.to_string())?
             .ok_or("binary object not found")?;
-        let pool = self.0.clone();
-        let source = async_stream::try_stream! {
-            let mut chunks = binary::chunks(&pool, tenant, id);
-            let mut remaining = size;
-            while let Some(chunk) = chunks.try_next().await.map_err(|error| error.to_string())? {
-                remaining -= chunk.len() as i64;
-                if remaining < 0 {
-                    Err("binary object size changed during transfer")?;
-                }
-                yield chunk;
-            }
-            if remaining != 0 {
-                Err("binary object disappeared during transfer")?;
-            }
-        };
-        Ok((size, source.boxed()))
+        Ok((size, chunks(self.0.clone(), tenant, id, size)))
+    }
+
+    async fn read_in_run(
+        &self,
+        tenant: Uuid,
+        run: Uuid,
+        id: Uuid,
+    ) -> Result<(i64, ByteStream), String> {
+        let size = binary::size_in_run(&self.0, tenant, run, id)
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or("binary object not found in this execution")?;
+        Ok((size, chunks(self.0.clone(), tenant, id, size)))
     }
 
     async fn write(
@@ -49,4 +47,22 @@ impl BinaryStore for PostgresBinaryStore {
             size: reference.size,
         })
     }
+}
+
+fn chunks(pool: PgPool, tenant: Uuid, id: Uuid, size: i64) -> ByteStream {
+    let source = async_stream::try_stream! {
+        let mut chunks = binary::chunks(&pool, tenant, id);
+        let mut remaining = size;
+        while let Some(chunk) = chunks.try_next().await.map_err(|error| error.to_string())? {
+            remaining -= chunk.len() as i64;
+            if remaining < 0 {
+                Err("binary object size changed during transfer")?;
+            }
+            yield chunk;
+        }
+        if remaining != 0 {
+            Err("binary object disappeared during transfer")?;
+        }
+    };
+    source.boxed()
 }

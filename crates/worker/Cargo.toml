@@ -37,3 +37,6 @@ tracing.workspace = true
 zeroize.workspace = true
 
 wormation-triggers.workspace = true
+
+[dev-dependencies]
+base64.workspace = true

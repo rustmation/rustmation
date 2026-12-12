@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Read and write run-scoped JSON files and round-trip arbitrary file bytes as Base64.
 - Combine items across up to four Merge inputs by position or matching fields, with linked-item ancestry for every contributing row.
 - Manage typed, linked tenant data in **Tables** and read or change it in workflows with **Internal Table**. The gRPC and MCP APIs support the same catalog, revision checks, filtering and paging.
 - Archive and restore standalone workflows without losing version or execution history. Admins can preview dependencies and permanently purge selected archived flows.
