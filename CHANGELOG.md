@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
 ### Added
 
 - Run operator-approved SSH commands using tenant-bound credentials and pinned host keys. Interrupted commands are never replayed automatically.
@@ -25,11 +27,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Flow names have a workflow icon in the Admin UI lists, making them easier to spot among folders.
 - Open **Flow health** from the **Flows** list to inspect or export published flows. Existing **Published fleet** links still work.
 - Admin UI error popups stay open until dismissed. **Copy error** includes the full message and available details, such as a gRPC status or the failed execution’s run and node.
-- `DeleteFlow` now archives the flow. Permanent deletion requires `flows:purge` and a selection from the archive preview.
+- **Breaking:** `DeleteFlow` now archives the flow. Permanent deletion requires `flows:purge` and a selection from the archive preview.
 - Edit existing table rows directly in the grid. New columns default to **Short text** (`varchar`, 255 characters), and the column picker uses plain-language type names.
 - Choose column types in groups with icons and example values in the **Add column** dialog.
 - Work in a spreadsheet-style table with a fixed header, arrow-key selection, Tab-to-save editing, and a column **+** in the header. Add rows in place and keep them at the end of the table after saving.
-- **Internal Table** emits flat row items with `id`, `revision`, and column keys at the top level. Update downstream expressions from `$json.values.<key>` to `$json.<key>`.
+- **Breaking:** **Internal Table** emits flat row items with `id`, `revision`, and column keys at the top level. Update downstream expressions from `$json.values.<key>` to `$json.<key>`. Restart paging from the first page if you have a cursor from before the upgrade.
 - Use `.wormation-plugin` for new WASM plugin bundles. The Admin UI and `plugin test` still accept existing `.rmplugin` bundles.
 
 ### Fixed
@@ -207,7 +209,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.6.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.7.0...main
+[0.7.0]: https://github.com/wormation/wormation/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wormation/wormation/releases/tag/v0.6.0
 [0.5.0]: https://github.com/wormation/wormation/releases/tag/v0.5.0-clean
 [0.4.0]: https://github.com/wormation/wormation/releases/tag/v0.4.0-clean
