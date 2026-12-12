@@ -21,7 +21,6 @@ const props = defineProps<{
   currentRunId?: string
   recordedRunId?: string
   canDebug?: boolean
-  runBusy?: boolean
 }>()
 const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ open: [runId: string]; debug: [runId: string]; deleted: [runId: string] }>()
@@ -190,7 +189,7 @@ watch(visible, (open) => open && void load())
             :aria-label="`Debug this execution, ${formatTime(r.createdAt)}`"
             variant="ghost"
             size="icon-sm"
-            :disabled="r.dataDiscarded || runBusy || loading || deleting || retrying"
+            :disabled="r.dataDiscarded || loading || deleting || retrying"
             @click="emit('debug', r.id)"
           >
             <Bug />

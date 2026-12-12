@@ -1311,7 +1311,8 @@ function attachRecorded(source: RecordedData) {
   recorded.value = source
   backToEditor()
   if (source.selection === 'execution') {
-    selectedId.value = undefined
+    // Keep the current node open when a live run is paused or still executing.
+    if (!runBusy.value) selectedId.value = undefined
     return
   }
   openNodeDetails(source.nodeId)
@@ -1521,8 +1522,8 @@ async function stop() {
 
 async function openRun(runId: string, mode: 'inspect' | 'test' | 'debug' = 'inspect', focusNodeId?: string) {
   if (!auth.operator) return
-  if (mode === 'debug' && (!canSelectExecution.value || runBusy.value)) {
-    toast.error('Select a recorded execution from an idle, editable flow.')
+  if (mode === 'debug' && !canSelectExecution.value) {
+    toast.error('Debugging recorded executions requires edit access to a standalone flow.')
     return
   }
   executionRequest?.abort()
@@ -1545,7 +1546,6 @@ async function openRun(runId: string, mode: 'inspect' | 'test' | 'debug' = 'insp
         toast.error('This execution has no completed trigger output to replay.')
         return
       }
-      if (runBusy.value) return
       attachRecorded({
         selection: 'execution',
         runId,
@@ -2348,7 +2348,6 @@ watch([() => route.query.run, () => route.query.debugExecution], openExecutionFr
       :current-run-id="run.runId"
       :recorded-run-id="recorded?.runId"
       :can-debug="canSelectExecution"
-      :run-busy="runBusy"
       @open="openRun"
       @debug="openRun($event, 'debug')"
       @deleted="onRunDeleted"
