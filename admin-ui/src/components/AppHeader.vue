@@ -19,14 +19,15 @@ import AppLogo from '@/components/AppLogo.vue'
 import TenantMenuItems from '@/components/TenantMenuItems.vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import GuideLink from '@/help/GuideLink.vue'
 import { notifyError } from '@/lib/errorNotifications'
 import { adminSettingsPath, navigation } from '@/lib/navigation'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const router = useRouter()
-// Match Tailwind's md breakpoint so hidden items never enter the menu's keyboard order.
-const wide = useMediaQuery('(min-width: 48rem)')
+// Match Tailwind's lg breakpoint so the primary links and account controls fit on one row.
+const wide = useMediaQuery('(min-width: 64rem)')
 const visible = computed(() => navigation.filter((entry) => entry.visible(auth)))
 const primary = computed(() => visible.value.filter(({ group }) => group === 'primary'))
 const account = computed(() => visible.value.filter(({ group }) => group === 'account'))
@@ -138,7 +139,7 @@ async function logout() {
     </RouterLink>
 
     <nav
-      class="hidden h-full min-w-0 flex-1 items-stretch gap-4 text-sm whitespace-nowrap md:flex"
+      class="hidden h-full min-w-0 flex-1 items-stretch gap-4 text-sm whitespace-nowrap lg:flex"
       aria-label="Main navigation"
     >
       <RouterLink
@@ -162,6 +163,7 @@ async function logout() {
       ref="accountControls"
       class="ml-auto flex shrink-0 items-center gap-1"
     >
+      <GuideLink />
       <DropdownMenuRoot v-if="wide && auth.tenants.length > 1">
         <DropdownMenuTrigger as-child>
           <Button

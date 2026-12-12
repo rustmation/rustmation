@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import GuideLink from '@/help/GuideLink.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
@@ -58,9 +59,12 @@ async function submit() {
       class="flex w-[min(360px,90vw)] flex-col gap-3 rounded-xl border bg-card p-8 shadow-sm"
       @submit.prevent="submit"
     >
-      <h1 class="mb-2 text-xl font-semibold">
-        Sign in
-      </h1>
+      <div class="mb-2 flex items-center justify-between gap-2">
+        <h1 class="text-xl font-semibold">
+          Sign in
+        </h1>
+        <GuideLink v-if="!auth.loggedIn" />
+      </div>
       <Alert
         v-if="error"
         variant="destructive"

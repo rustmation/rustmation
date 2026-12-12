@@ -19,7 +19,7 @@ async function signIn(page: Page, account = admin) {
   await expect(page.getByRole('heading', { name: 'Credentials', exact: true })).toBeVisible()
 }
 
-test('browse credential folders, and follow saved flow references', async ({ page, browser, baseURL }) => {
+test('browse credential folders, follow saved flow references, and read Credentials Help', async ({ page, browser, baseURL }) => {
   if (!baseURL) throw new Error('Expected the Playwright base URL')
   const transport = createGrpcWebTransport({ baseUrl: baseURL })
   const auth = createClient(AuthService, transport)
@@ -173,6 +173,13 @@ test('browse credential folders, and follow saved flow references', async ({ pag
   await expect(externalRow.getByText('External secret')).toBeVisible()
   await expect(externalRow.getByText('No flow references')).toBeVisible()
   expect(await table.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(360)
+  const help = page.getByRole('link', { name: 'Help', exact: true })
+  await help.click()
+  const guide = page.getByRole('dialog', { name: 'User Guide' })
+  await expect(guide.getByRole('heading', { name: 'Find credentials and the flows that use them' })).toBeVisible()
+  await expect(guide.getByRole('heading', { name: 'Check where secrets are stored' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(help).toBeFocused()
 
   await versions.publishFlow({
     flowId: first.id, expectedDraftVersion: removal.flow.draftVersion, expectedPublishedVersion: first.draftVersion,

@@ -7,6 +7,7 @@ import AppLogo from '@/components/AppLogo.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import GuideLink from '@/help/GuideLink.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
@@ -38,9 +39,12 @@ async function accept() {
 <template>
   <section class="mx-auto max-w-md space-y-4 p-6">
     <AppLogo variant="claim" />
-    <h1 class="text-xl font-semibold">
-      Sign in
-    </h1>
+    <div class="flex items-center justify-between gap-2">
+      <h1 class="text-xl font-semibold">
+        Sign in
+      </h1>
+      <GuideLink v-if="!auth.loggedIn" />
+    </div>
     <p v-if="!token">
       Open the invitation link shared by your team administrator.
     </p>

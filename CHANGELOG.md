@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Build nested **All (AND)** and **Any (OR)** filters in **Internal Table → List rows**, including **Starts with** and **Ends with** for text. The MCP row-list tool also accepts grouped filters.
 - Archive and restore standalone workflows without losing version or execution history. Admins can preview dependencies and permanently purge selected archived flows.
 - Export selected flow drafts together from the Flows page. Bundle downloads use `.bundle.json`.
+- Open the English User Guide from **Help** on any Admin UI page. The matching article opens over your current work, with screenshots for key tasks and a shareable link.
 - Browse **Credentials** in folders by type or as a flat list, open the flows that reference each credential, filter for credentials with no flow references, and see whether secret values are stored in Wormation, externally, or both.
 - Choose **Wormatia** for light and dark mode in the Admin UI, with colors from the VfR Wormatia 08 Worms website.
 

@@ -1,0 +1,64 @@
+import type { GuideArticle } from '../topics'
+
+export default {
+  intro: 'Build workflows by connecting nodes on the canvas. Test the current draft, inspect its data, and publish a version when it is ready for production.',
+  sections: [
+    {
+      title: 'Configure a node',
+      id: 'configure',
+      steps: [
+        'Use the plus after an existing node to insert a connected step, or add a node from the palette and connect the handles yourself.',
+        'Select a node on the canvas. Use Parameters to set its inputs. Where a field offers an Expression mode, switch to it to use incoming data or values from earlier nodes.',
+      ],
+      figures: [{
+        file: 'flow-parameters.png',
+        width: 420,
+        height: 465,
+        alt: 'Limit node with Parameters selected and Maximum items set to 1.',
+        caption: 'Parameters contains the settings for the selected node. Limit keeps up to the number of items you enter.',
+      }],
+    },
+    {
+      title: 'Filter rows in an Internal Table node',
+      id: 'internal-table-filters',
+      steps: [
+        'In the Internal Table node’s Parameters, choose List rows and select a table. Under Row filters, choose All (AND) to require every condition or Any (OR) to require at least one.',
+        'To find requests with priority above 2 that are open or awaiting review, keep All (AND) at the top. Add a Priority condition with Greater than and 2, then choose Add group and set that group to Any (OR).',
+        'In the group, add two conditions on Status: Starts with open and Ends with review. These operators ignore case and match the text you enter literally. Use Expression next to a value to read it from the workflow input.',
+        'Execute the workflow and open the node’s Output to check the matching rows. If a column is unavailable, choose another column or remove its condition before running again.',
+      ],
+    },
+    {
+      title: 'Test a draft and inspect output',
+      id: 'test',
+      steps: [
+        'For your first test, connect Start to a Limit node and set Maximum items to 1.',
+        'Use Run input to enter a sample JSON item such as {"order":"A-104","status":"ready"}, then choose Execute. This runs the current canvas, including unsaved edits.',
+        'When execution finishes, select Limit on the canvas and open Output. Use the Input pane or tab to see what reached the node.',
+      ],
+      figures: [{
+        file: 'flow-output.png',
+        width: 420,
+        height: 350,
+        alt: 'Limit node Output tab showing one item in the table.',
+        caption: 'Output shows the items the selected node returned in this run.',
+      }],
+    },
+    {
+      title: 'Debug an execution',
+      id: 'debug',
+      paragraphs: [
+        'Use Debug for execution status and trace details. If a node fails, Show node opens the failed step. In Executions, select a past run to inspect its retained data without rerunning the flow.',
+        'Use a breakpoint for an interactive run or Test this node in the node panel when you only need to check one step. Use the assistant for drafts and debugging when it is configured for your tenant.',
+      ],
+    },
+    {
+      title: 'Save, publish, and activate',
+      id: 'publish',
+      paragraphs: [
+        'Save draft stores your edits. Publish creates a production version from the saved draft. Turn on Active when published triggers should accept production events.',
+        'Select a trigger node to edit its settings and see any available test controls. Automatic triggers use the published configuration until you publish again.',
+      ],
+    },
+  ],
+} satisfies GuideArticle

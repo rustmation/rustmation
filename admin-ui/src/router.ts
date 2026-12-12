@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 import { onSessionExpired } from './api/session'
+import { guideDestination, guideIsPublic, type GuideTopicId } from './help/topics'
 import { adminSettingsPath, adminSettingsSections, visibleAdminSettings } from './lib/navigation'
 import { setPageTitle } from './lib/pageTitle'
 import { useAuthStore } from './stores/auth'
@@ -12,6 +13,7 @@ declare module 'vue-router' {
     editor?: boolean
     operator?: boolean
     settingsAccess?: (typeof adminSettingsSections)[number]['access']
+    help?: GuideTopicId
   }
 }
 
@@ -19,34 +21,36 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', redirect: '/flows' },
-    { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { title: 'Sign in', public: true } },
-    { path: '/invite', name: 'invite', component: () => import('./views/InvitationView.vue'), meta: { title: 'Invitation', public: true } },
+    { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { title: 'Sign in', public: true, help: 'login' } },
+    { path: '/invite', name: 'invite', component: () => import('./views/InvitationView.vue'), meta: { title: 'Invitation', public: true, help: 'invite' } },
+    { path: '/help/published-fleet', redirect: { name: 'guide', params: { topic: ['flows', 'health'] } } },
+    { path: '/help/:topic(.*)*', name: 'guide', component: () => import('./help/GuideLanding.vue'), meta: { title: 'User Guide' } },
     {
       path: '/flows',
       children: [
-        { path: '', name: 'flows', component: () => import('./views/FlowList.vue'), meta: { title: 'Flows' } },
-        { path: 'archive', name: 'flow-archive', component: () => import('./views/FlowArchiveView.vue'), meta: { title: 'Flow archive' } },
-        { path: 'health', name: 'flow-health', component: () => import('./views/FlowHealthView.vue'), meta: { title: 'Flow health', operator: true } },
-        { path: ':id', name: 'flow', component: () => import('./views/FlowEditor.vue'), props: true, meta: { title: 'Flow editor' } },
+        { path: '', name: 'flows', component: () => import('./views/FlowList.vue'), meta: { title: 'Flows', help: 'flows' } },
+        { path: 'archive', name: 'flow-archive', component: () => import('./views/FlowArchiveView.vue'), meta: { title: 'Flow archive', help: 'flow-archive' } },
+        { path: 'health', name: 'flow-health', component: () => import('./views/FlowHealthView.vue'), meta: { title: 'Flow health', operator: true, help: 'flow-health' } },
+        { path: ':id', name: 'flow', component: () => import('./views/FlowEditor.vue'), props: true, meta: { title: 'Flow editor', help: 'flow' } },
       ],
     },
-    { path: '/executions', name: 'executions', component: () => import('./views/ExecutionsView.vue'), meta: { title: 'Executions', operator: true } },
-    { path: '/tables', name: 'tables', component: () => import('./views/TablesView.vue'), meta: { title: 'Tables' } },
-    { path: '/tables/:id', name: 'internal-table', component: () => import('./views/InternalTableView.vue'), props: true, meta: { title: 'Table' } },
-    { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue'), meta: { title: 'Library' } },
-    { path: '/library/drafts/:name', name: 'package-draft', component: () => import('./views/PackageDraftView.vue'), props: true, meta: { title: 'Package draft', editor: true } },
+    { path: '/executions', name: 'executions', component: () => import('./views/ExecutionsView.vue'), meta: { title: 'Executions', operator: true, help: 'executions' } },
+    { path: '/tables', name: 'tables', component: () => import('./views/TablesView.vue'), meta: { title: 'Tables', help: 'tables' } },
+    { path: '/tables/:id', name: 'internal-table', component: () => import('./views/InternalTableView.vue'), props: true, meta: { title: 'Table', help: 'internal-table' } },
+    { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue'), meta: { title: 'Library', help: 'library' } },
+    { path: '/library/drafts/:name', name: 'package-draft', component: () => import('./views/PackageDraftView.vue'), props: true, meta: { title: 'Package draft', editor: true, help: 'package-draft' } },
     { path: '/published-fleet', redirect: { name: 'flow-health' } },
-    { path: '/approvals', name: 'approvals', component: () => import('./views/ApprovalsView.vue'), meta: { title: 'Approvals', operator: true } },
-    { path: '/credentials', name: 'credentials', component: () => import('./views/CredentialsView.vue'), meta: { title: 'Credentials', editor: true } },
-    { path: '/environments', name: 'environments', component: () => import('./views/EnvironmentsView.vue'), meta: { title: 'Environments', editor: true } },
-    { path: '/api-tokens', name: 'api-tokens', component: () => import('./views/ApiTokensView.vue'), meta: { title: 'API tokens' } },
+    { path: '/approvals', name: 'approvals', component: () => import('./views/ApprovalsView.vue'), meta: { title: 'Approvals', operator: true, help: 'approvals' } },
+    { path: '/credentials', name: 'credentials', component: () => import('./views/CredentialsView.vue'), meta: { title: 'Credentials', editor: true, help: 'credentials' } },
+    { path: '/environments', name: 'environments', component: () => import('./views/EnvironmentsView.vue'), meta: { title: 'Environments', editor: true, help: 'environments' } },
+    { path: '/api-tokens', name: 'api-tokens', component: () => import('./views/ApiTokensView.vue'), meta: { title: 'API tokens', help: 'api-tokens' } },
     {
       path: adminSettingsPath,
       name: 'admin-settings',
       component: () => import('./views/AdminSettingsLayout.vue'),
-      meta: { title: 'Admin settings' },
+      meta: { title: 'Admin settings', help: 'admin-settings' },
       children: adminSettingsSections.map(({ path, label, access, component }) => ({
-        path, name: path, component, meta: { title: label, settingsAccess: access },
+        path, name: path, component, meta: { title: label, settingsAccess: access, help: path },
       })),
     },
     { path: '/team', redirect: { name: 'team' } },
@@ -54,16 +58,21 @@ export const router = createRouter({
     { path: '/system', redirect: { name: 'system' } },
     // Review page for node icons, only in dev builds.
     ...(import.meta.env.DEV
-      ? [{ path: '/dev/icons', name: 'dev-icons', component: () => import('./views/IconGalleryView.vue'), meta: { title: 'Icon gallery', public: true } }]
+      ? [{ path: '/dev/icons', name: 'dev-icons', component: () => import('./views/IconGalleryView.vue'), meta: { title: 'Icon gallery', public: true, help: 'dev-icons' as const } }]
       : []),
   ],
 })
 
-// Only public routes can be opened without a session.
+function isPublicRoute(to: Pick<typeof router.currentRoute.value, 'name' | 'meta' | 'params' | 'hash'>): boolean {
+  if (to.name === 'guide') return guideIsPublic(guideDestination(to.params.topic, to.hash))
+  return to.meta.public ?? false
+}
+
+// Only public routes and public guide topics can be opened without a session.
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
   await auth.restore()
-  if (to.meta.public) return auth.loggedIn && to.name === 'login' ? '/flows' : true
+  if (isPublicRoute(to)) return auth.loggedIn && to.name === 'login' ? '/flows' : true
   if (!auth.loggedIn) return { name: 'login', query: { redirect: to.fullPath } }
   if (to.name === 'admin-settings') {
     const [first] = visibleAdminSettings(auth)
@@ -82,5 +91,5 @@ router.afterEach((to, _, failure) => {
 onSessionExpired(() => {
   useAuthStore().clear()
   const current = router.currentRoute.value
-  if (!current.meta.public) void router.push({ name: 'login', query: { redirect: current.fullPath } })
+  if (!isPublicRoute(current)) void router.push({ name: 'login', query: { redirect: current.fullPath } })
 })

@@ -6,7 +6,10 @@ import { BRAND_ICONS } from '@/lib/brand-icons'
 import { findNodeIcon } from '@/lib/icons'
 import manifest from '@/lib/node-icons.json'
 import { categoryStyle } from '@/flow/nodeCategories'
+import GuideLink from '@/help/GuideLink.vue'
+import { useAuthStore } from '@/stores/auth'
 
+const auth = useAuthStore()
 const SIZES = [16, 24, 32]
 const themes = ['light', 'dark'] as const
 const brands = Object.keys(BRAND_ICONS).map((name) => `brand:${name}`)
@@ -15,6 +18,15 @@ const nodes = [...manifest].sort((a, b) => a.category.localeCompare(b.category) 
 
 <template>
   <main class="grid gap-6 p-6 lg:grid-cols-2">
+    <header
+      v-if="!auth.loggedIn"
+      class="flex items-center justify-between lg:col-span-2"
+    >
+      <h1 class="text-xl font-semibold">
+        Icon gallery
+      </h1>
+      <GuideLink />
+    </header>
     <section
       v-for="theme in themes"
       :key="theme"

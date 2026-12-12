@@ -23,7 +23,7 @@ interface AdminSettingsSection {
   component: () => Promise<RouteComponent>
 }
 
-export const adminSettingsSections: readonly AdminSettingsSection[] = [
+export const adminSettingsSections = [
   { path: 'team', label: 'Team', icon: Users, access: 'administrator', component: () => import('@/views/TeamView.vue') },
   { path: 'plugins', label: 'Plugins', icon: Plug, access: 'administrator', component: () => import('@/views/PluginsView.vue') },
   { path: 'environment-variables', label: 'Environment variables', icon: Braces, access: 'administrator', component: () => import('@/views/EnvironmentVariablesView.vue') },
@@ -34,7 +34,7 @@ export const adminSettingsSections: readonly AdminSettingsSection[] = [
   { path: 'tenants', label: 'Tenants', icon: Building2, access: 'installationAdmin', component: () => import('@/views/TenantsView.vue') },
   { path: 'deployment-environment', label: 'Deployment environment', icon: Terminal, access: 'installationAdmin', component: () => import('@/views/DeploymentEnvironmentView.vue') },
   { path: 'appearance', label: 'Platform appearance', icon: Palette, access: 'installationAdmin', component: () => import('@/views/PlatformAppearanceView.vue') },
-]
+] as const satisfies readonly AdminSettingsSection[]
 
 export function visibleAdminSettings(auth: NavigationAuth) {
   return adminSettingsSections.filter(({ access }) => auth[access])
