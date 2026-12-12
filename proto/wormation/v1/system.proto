@@ -28,6 +28,7 @@ enum LightColorScheme {
   LIGHT_COLOR_SCHEME_CATPPUCCIN_LATTE = 3;
   LIGHT_COLOR_SCHEME_SOLARIZED_LIGHT = 4;
   LIGHT_COLOR_SCHEME_MODERN_PULSE_LIGHT = 5;
+  LIGHT_COLOR_SCHEME_WORMATIA = 6;
 }
 
 // Values are persisted in the database; never renumber or reuse them.
@@ -40,6 +41,7 @@ enum DarkColorScheme {
   DARK_COLOR_SCHEME_CATPPUCCIN_MOCHA = 5;
   DARK_COLOR_SCHEME_SOLARIZED_DARK = 6;
   DARK_COLOR_SCHEME_MODERN_PULSE_DARK = 7;
+  DARK_COLOR_SCHEME_WORMATIA = 8;
 }
 
 message AppearanceDefaults {

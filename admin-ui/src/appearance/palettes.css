@@ -2,6 +2,7 @@
 @import './catppuccin.css';
 @import './solarized.css';
 @import './modern-pulse.css';
+@import './wormatia.css';
 
 /* Shared role mappings for the built-in alternatives, also used in scheme swatches. */
 [data-scheme]:where(:not([data-scheme^='default-'])) {

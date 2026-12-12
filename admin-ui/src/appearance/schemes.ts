@@ -11,6 +11,7 @@ const lightCatalog = {
   [LightColorScheme.CATPPUCCIN_LATTE]: { id: 'catppuccin-latte', label: 'Catppuccin Latte' },
   [LightColorScheme.SOLARIZED_LIGHT]: { id: 'solarized-light', label: 'Solarized Light' },
   [LightColorScheme.MODERN_PULSE_LIGHT]: { id: 'modern-pulse-light', label: 'Modern Pulse Light' },
+  [LightColorScheme.WORMATIA]: { id: 'wormatia-light', label: 'Wormatia' },
 } as const satisfies Record<Exclude<LightColorScheme, LightColorScheme.UNSPECIFIED>, Scheme>
 
 const darkCatalog = {
@@ -21,6 +22,7 @@ const darkCatalog = {
   [DarkColorScheme.CATPPUCCIN_MOCHA]: { id: 'catppuccin-mocha', label: 'Catppuccin Mocha' },
   [DarkColorScheme.SOLARIZED_DARK]: { id: 'solarized-dark', label: 'Solarized Dark' },
   [DarkColorScheme.MODERN_PULSE_DARK]: { id: 'modern-pulse-dark', label: 'Modern Pulse Dark' },
+  [DarkColorScheme.WORMATIA]: { id: 'wormatia-dark', label: 'Wormatia' },
 } as const satisfies Record<Exclude<DarkColorScheme, DarkColorScheme.UNSPECIFIED>, Scheme>
 
 export const lightSchemes = Object.values(LightColorScheme).flatMap((code) =>

@@ -8,6 +8,8 @@ The stylesheets adapt reference colors to Wormation's semantic tokens.
 | Catppuccin | [catppuccin/palette at `07d02aa`](https://github.com/catppuccin/palette/tree/07d02aa110ef9eb7e7427afca5c73ba9cf7f8ebd) | MIT |
 | Solarized | [altercation/solarized at `62f656a`](https://github.com/altercation/solarized/tree/62f656a02f93c5190a8753159e34b385588d5ff3) | MIT |
 
+Wormatia uses color values from the [official VfR Wormatia 08 Worms website palette](https://www.wormatia.de/wp-content/themes/wormatia-mh-magazine-modern/css/base.css).
+
 ## MIT notices
 
 - Copyright (c) 2021 Catppuccin
