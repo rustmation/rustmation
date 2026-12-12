@@ -1,0 +1,50 @@
+name: Publish Docker images
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  publish:
+    if: github.event.created
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build server, worker and Admin UI images
+        run: |
+          image_prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wormation"
+          revision="$(git rev-parse HEAD)"
+          labels=(
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+            --label "org.opencontainers.image.revision=${revision}"
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME}"
+          )
+
+          for target in server worker; do
+            docker build -f docker/Dockerfile --target "$target" \
+              --build-arg "WORMATION_BUILD_COMMIT=${revision}" "${labels[@]}" \
+              -t "${image_prefix}-${target}:${GITHUB_REF_NAME}" .
+          done
+          docker build -f docker/admin-ui.Dockerfile "${labels[@]}" \
+            -t "${image_prefix}-admin-ui:${GITHUB_REF_NAME}" .
+          echo "IMAGE_PREFIX=${image_prefix}" >> "$GITHUB_ENV"
+
+      - name: Push images to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for component in server worker admin-ui; do
+            docker push "${IMAGE_PREFIX}-${component}:${GITHUB_REF_NAME}"
+          done

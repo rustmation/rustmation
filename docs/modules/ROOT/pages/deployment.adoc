@@ -122,11 +122,23 @@ For installations already using UUID-based tenant schema names, the naming
 migration renames those schemas in place without moving rows. Update any external
 queries, grants scripts, or backup filters that refer to the old schema names.
 
+== Release container images
+
+Pushing a new `v*` Git tag publishes Linux x86-64 images to GitHub Container Registry.
+Each image uses the exact Git tag as its image tag. Use the same version for all three images:
+
+* `ghcr.io/wormation/wormation-server:<tag>`
+* `ghcr.io/wormation/wormation-worker:<tag>`
+* `ghcr.io/wormation/wormation-admin-ui:<tag>`
+
+New packages are private by default in GitHub Container Registry. Pulling a private
+image requires read access to that package.
+
 == Kubernetes
 
-The Helm chart at `deploy/helm/wormation` installs the API, workers and Admin UI. Build
-and publish the images with the Dockerfiles under `docker/`, and supply their image names
-in the chart values.
+The Helm chart at `deploy/helm/wormation` installs the API, workers and Admin UI.
+Set `server.image`, `worker.image`, and `adminUi.image` to the corresponding release
+images above or to images you build from the Dockerfiles under `docker/`.
 
 The chart requires an existing Postgres instance and a Secret containing `DATABASE_URL`.
 Use separate Secrets for server bootstrap and public credentials key, and for the worker
