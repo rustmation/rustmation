@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
 ### Added
 
 - Build nested AND/OR filters in the table grid and saved views, in If, Filter, and Switch, and in Select Rows on PostgreSQL, MariaDB, and MySQL. SQL filters run in the database before pagination.
@@ -220,7 +222,8 @@ Initial release.
 - Manage tenant access with roles, invitations, audit logs, and local or OpenID Connect sign-in.
 - Deploy with Docker Compose or Helm, scale API replicas and workers independently, and monitor the installation with Prometheus metrics and OpenTelemetry traces.
 
-[Unreleased]: https://github.com/wormation/wormation/compare/v0.7.0...main
+[Unreleased]: https://github.com/wormation/wormation/compare/v0.8.0...main
+[0.8.0]: https://github.com/wormation/wormation/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/wormation/wormation/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/wormation/wormation/releases/tag/v0.6.0
 [0.5.0]: https://github.com/wormation/wormation/releases/tag/v0.5.0-clean
