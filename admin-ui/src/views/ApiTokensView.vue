@@ -4,6 +4,7 @@ import { onMounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { authClient, errorMessage } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -97,7 +98,7 @@ async function copyToken() {
     await navigator.clipboard.writeText(secret.value)
     toast.success('Token copied')
   } catch {
-    toast.error('Could not copy the token')
+    notifyError('Could not copy the token', { message: 'Check whether this browser allows clipboard access.' })
   }
 }
 

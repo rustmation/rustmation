@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { toast } from 'vue-sonner'
 
-import { errorMessage, teamClient } from '@/api/client'
+import { teamClient } from '@/api/client'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { AuditEvent, TeamMember, TenantMembership } from '@/gen/wormation/v1/team_pb'
+import { notifyError } from '@/lib/errorNotifications'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
@@ -36,22 +36,22 @@ async function loadAudit(index: number) {
   page.value = index
 }
 
-async function action(work: () => Promise<void>) {
+async function action(title: string, work: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
   try {
     await work()
   } catch (error) {
-    toast.error(errorMessage(error))
+    notifyError(title, { error })
   } finally {
     busy.value = false
   }
 }
 
-onMounted(() => action(async () => { await Promise.all([loadTeam(), loadAudit(0)]) }))
+onMounted(() => action('Could not load team information', async () => { await Promise.all([loadTeam(), loadAudit(0)]) }))
 
 function invite() {
-  return action(async () => {
+  return action('Could not invite the team member', async () => {
     inviteLink.value = ''
     const { token } = await teamClient.invite({ email: email.value, role: inviteRole.value ?? 'viewer' })
     inviteLink.value = `${window.location.origin}/invite#${token}`
@@ -62,7 +62,7 @@ function invite() {
 
 function setRole(member: TeamMember, role: string | undefined) {
   if (role === undefined || member.role === role) return
-  return action(async () => {
+  return action('Could not change the team member’s role', async () => {
     await teamClient.setMember({ userId: member.id, role })
     if (member.id === auth.user?.id) { window.location.replace('/flows'); return }
     await Promise.all([loadTeam(), loadAudit(0)])
@@ -71,14 +71,14 @@ function setRole(member: TeamMember, role: string | undefined) {
 
 function toggleLocalLogin() {
   const enabled = !tenant.value?.localLogin
-  return action(async () => {
+  return action('Could not change local sign-in settings', async () => {
     await teamClient.setLocalLogin({ enabled })
     await Promise.all([loadTeam(), loadAudit(0)])
   })
 }
 
 function exportAudit() {
-  return action(async () => {
+  return action('Could not export the audit log', async () => {
     const records: AuditEvent[] = []
     let rows: AuditEvent[]
     do {
@@ -241,7 +241,7 @@ function exportAudit() {
             variant="outline"
             size="sm"
             :disabled="busy || page === 0"
-            @click="action(() => loadAudit(page - 1))"
+            @click="action('Could not load the audit log', () => loadAudit(page - 1))"
           >
             Previous
           </Button>
@@ -249,7 +249,7 @@ function exportAudit() {
             variant="outline"
             size="sm"
             :disabled="busy || events.length < pageSize"
-            @click="action(() => loadAudit(page + 1))"
+            @click="action('Could not load the audit log', () => loadAudit(page + 1))"
           >
             Next
           </Button>

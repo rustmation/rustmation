@@ -7,6 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, packageClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import LibraryReleaseHistory from '@/components/LibraryReleaseHistory.vue'
 import PackageBindingsForm from '@/components/PackageBindingsForm.vue'
 import { Button } from '@/components/ui/button'
@@ -152,7 +153,7 @@ async function refreshPackage(packageName: string) {
       focusSearch()
     }
   } catch (failure) {
-    if (!controller.signal.aborted) toast.error(errorMessage(failure))
+    if (!controller.signal.aborted) notifyError('Could not load the package release history', { error: failure })
   } finally {
     if (summaryRequests.get(packageName) === controller) summaryRequests.delete(packageName)
   }

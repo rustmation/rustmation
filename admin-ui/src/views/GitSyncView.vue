@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { GitConfigSchema, GitSyncDirection, GitSyncJobSchema, type GitSyncJob } from '@/gen/wormation/v1/version_pb'
+import { notifyError } from '@/lib/errorNotifications'
 import { useFlowStore } from '@/stores/flows'
 
 const store = useFlowStore()
@@ -54,20 +55,20 @@ async function load() {
 onMounted(load)
 onUnmounted(() => lifetime.abort())
 
-async function action(work: () => Promise<void>) {
+async function action(title: string, work: () => Promise<void>) {
   if (busy.value || running.value) return
   busy.value = true
   try {
     await work()
   } catch (error) {
-    if (!lifetime.signal.aborted) toast.error(errorMessage(error))
+    if (!lifetime.signal.aborted) notifyError(title, { error })
   } finally {
     busy.value = false
   }
 }
 
 function save() {
-  return action(async () => {
+  return action('Could not save the Git repository settings', async () => {
     await versionClient.saveGitConfig({ config: git.value })
     if (lifetime.signal.aborted) return
     configured.value = true
@@ -76,7 +77,7 @@ function save() {
 }
 
 function sync(direction: GitSyncDirection) {
-  return action(async () => {
+  return action(direction === GitSyncDirection.PUSH ? 'Could not start the Git push' : 'Could not start the Git pull', async () => {
     const { jobId } = await versionClient.startGitSync({ direction })
     if (lifetime.signal.aborted) return
     job.value = create(GitSyncJobSchema, {
@@ -101,7 +102,9 @@ watch([() => job.value?.id, running], ([jobId, active], _, cleanup) => {
       job.value = state
       if (running.value) timer = setTimeout(() => void refresh(id), 1000)
       else if (state.direction === 'pull' && state.status === 'succeeded') {
-        void store.load().catch((error: unknown) => toast.error(errorMessage(error)))
+        void store.load().catch((error: unknown) => {
+          if (!lifetime.signal.aborted) notifyError('Could not reload flows after pulling from Git', { error })
+        })
       }
     } catch (error) {
       if (signal.aborted) return

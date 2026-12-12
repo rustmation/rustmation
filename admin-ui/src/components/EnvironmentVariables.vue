@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, versionClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import JsonTextarea from '@/components/JsonTextarea.vue'
 import JsonView from '@/components/JsonView.vue'
 import { Button } from '@/components/ui/button'
@@ -152,7 +153,7 @@ async function remove(variable: EnvironmentVariable) {
     if (environment.value === variable.environment) reloadVariables()
     toast.success('Variable removed')
   } catch (failure) {
-    if (!disposed && tenantId === tenant.value) toast.error(errorMessage(failure))
+    if (!disposed && tenantId === tenant.value) notifyError('Could not remove the variable', { error: failure })
   } finally {
     busy.value = false
   }

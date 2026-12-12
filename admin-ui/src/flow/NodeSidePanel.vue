@@ -71,6 +71,10 @@ const errorTitle = computed(() => {
   if (props.nodeState?.status === 'failed') return 'Node failed'
   return 'Node error'
 })
+const errorDetails = computed(() => [
+  { label: 'Run ID', value: props.runId ?? '' },
+  { label: 'Node', value: props.name?.trim() || props.nodeType?.displayName || props.nodeId },
+].filter(({ value }) => value))
 
 function openOutput() {
   if (props.runId) tab.value = 'output'
@@ -351,10 +355,11 @@ const usage = computed(() => {
       </p>
       <ExecutionError
         v-if="runId && (nodeError || nodeState?.status === 'failed')"
-        :key="runId"
+        :key="`${runId}:${nodeId}`"
         ref="errorPanel"
         :title="errorTitle"
         :message="nodeError"
+        :details="errorDetails"
         class="mx-4 mt-2"
       >
         <template

@@ -137,6 +137,13 @@ When an execution fails, the editor shows the error above the canvas and marks f
 nodes with a *Failed* label and a red outline. Click *Show node* to center the failed
 node and open its error in the node panel. Click *Show full error* to read long or
 multiline messages. These details also appear when you open a past execution.
+Use *Copy error* on the banner or node panel to copy the message with the run ID
+and node when available.
+
+If an editor action such as saving a draft fails, a notification appears in the
+bottom-right and stays there until dismissed. Use *Show details* when available
+to read a long message or see extra context, such as the gRPC status. *Copy error*
+copies the complete report even if the notification shows only a preview.
 
 == Watch Log nodes
 

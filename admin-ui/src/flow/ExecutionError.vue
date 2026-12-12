@@ -2,23 +2,24 @@
 import { TriangleAlert } from '@lucide/vue'
 import { computed, ref, useId, useTemplateRef } from 'vue'
 
+import ErrorCopyActions from '@/components/ErrorCopyActions.vue'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { errorPreview, type ErrorDetail } from '@/lib/errorText'
 
-const props = defineProps<{ title: string; message: string }>()
+const props = defineProps<{ title: string; message: string; details: readonly ErrorDetail[] }>()
 const titleId = useId()
 const detailsId = useId()
 const heading = useTemplateRef<HTMLHeadingElement>('heading')
 const expanded = ref(false)
 
-const PREVIEW_LENGTH = 160
-const text = computed(() => props.message.trim())
-const firstLine = computed(() => text.value.split(/\r\n?|\n/, 1)[0] ?? '')
-const hasDetails = computed(() => firstLine.value.length > PREVIEW_LENGTH || text.value !== firstLine.value)
-const preview = computed(() => {
-  if (!text.value) return 'No error details were recorded.'
-  return hasDetails.value ? `${firstLine.value.slice(0, PREVIEW_LENGTH).trimEnd()}…` : text.value
+const message = computed(() => {
+  if (!props.message.trim()) return 'No error details were recorded.'
+  // HTTP Request's recorded status error can end in an upstream response excerpt.
+  const status = /^((?:(?:node `[^`\r\n]+` failed|item \d+): )*request failed with status \d{3}[^:\r\n]*): /.exec(props.message)
+  return status?.[1] ?? props.message
 })
+const preview = computed(() => errorPreview(message.value))
 
 function focus() {
   heading.value?.focus()
@@ -45,18 +46,17 @@ defineExpose({ focus })
         {{ title }}
       </h2>
       <p
-        v-if="!hasDetails || !expanded"
+        v-if="!preview.shortened || !expanded"
         class="text-foreground wrap-anywhere"
       >
-        {{ preview }}
+        {{ preview.text }}
       </p>
       <div
-        v-if="hasDetails || $slots.actions"
         class="flex flex-wrap items-center gap-x-3 gap-y-1"
       >
         <slot name="actions" />
         <Button
-          v-if="hasDetails"
+          v-if="preview.shortened"
           variant="link"
           size="sm"
           class="h-auto p-0"
@@ -66,9 +66,14 @@ defineExpose({ focus })
         >
           {{ expanded ? 'Hide full error' : 'Show full error' }}
         </Button>
+        <ErrorCopyActions
+          :title="title"
+          :message="message"
+          :details="details"
+        />
       </div>
       <pre
-        v-if="hasDetails"
+        v-if="preview.shortened"
         v-show="expanded"
         :id="detailsId"
         tabindex="0"

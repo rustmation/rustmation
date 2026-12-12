@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, runClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/composables/useConfirm'
@@ -66,7 +67,7 @@ async function decide(row: RunApproval, decision: ApprovalDecision.APPROVE | App
     offset.value = 0
     revision.value++
   } catch (error) {
-    toast.error(errorMessage(error))
+    notifyError('Could not record the approval decision', { error })
     revision.value++
   } finally {
     busy.value = ''

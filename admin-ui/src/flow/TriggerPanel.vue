@@ -4,6 +4,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, flowClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import { Button } from '@/components/ui/button'
 import { EventPollOutcome, type Flow, type GetFlowTriggersResponse } from '@/gen/wormation/v1/flow_pb'
 
@@ -89,7 +90,7 @@ const poll = useTimeoutPoll(async () => {
     if (listener.value !== active) return
     listener.value = undefined
     poll.pause()
-    if (!controller.signal.aborted) toast.error('Webhook listener ended', { description: errorMessage(error) })
+    if (!controller.signal.aborted) notifyError('Webhook listener ended', { error })
   }
 }, 750, { immediate: false })
 
@@ -108,7 +109,7 @@ async function startListening() {
     listener.value = { id: listenerId, url: new URL(path, window.location.origin).href }
     poll.resume()
   } catch (error) {
-    if (!controller.signal.aborted) toast.error('Could not listen', { description: errorMessage(error) })
+    if (!controller.signal.aborted) notifyError('Could not start the webhook listener', { error })
   } finally {
     starting.value = false
   }
@@ -122,7 +123,7 @@ async function stopListening() {
   try {
     await flowClient.cancelWebhookListener({ listenerId: active.id })
   } catch (error) {
-    if (!controller.signal.aborted) toast.error('Could not stop listening', { description: errorMessage(error) })
+    if (!controller.signal.aborted) notifyError('Could not stop the webhook listener', { error })
   }
 }
 
@@ -137,7 +138,7 @@ async function copy(url: string) {
     await navigator.clipboard.writeText(url)
     toast.success('URL copied')
   } catch {
-    toast.error('Could not copy the URL')
+    notifyError('Could not copy the URL', { message: 'Check whether this browser allows clipboard access.' })
   }
 }
 

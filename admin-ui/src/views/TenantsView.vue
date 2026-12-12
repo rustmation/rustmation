@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { toast } from 'vue-sonner'
 
 import { errorMessage, teamClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,7 +46,7 @@ async function switchTenant(tenantId: string) {
   try {
     await auth.switchTenant(tenantId)
   } catch (error) {
-    toast.error('Could not switch tenants', { description: errorMessage(error) })
+    notifyError('Could not switch tenants', { error })
   }
 }
 
@@ -67,7 +67,7 @@ async function createTenant() {
   } catch (error) {
     if (controller.signal.aborted) return
     if (created) {
-      toast.error('Tenant created, but switching failed', { description: errorMessage(error) })
+      notifyError('Tenant created, but switching failed', { error })
       await load()
     } else {
       createError.value = errorMessage(error) || 'Try again.'

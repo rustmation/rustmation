@@ -8,6 +8,7 @@ import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, flowClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -188,7 +189,7 @@ async function rememberState(state: FlowListState) {
       try {
         await flowClient.rememberFlowListView({ state: current }, { timeoutMs: 3000 })
       } catch (error) {
-        if (route.name === 'flows') toast.error('Could not remember the flow filters', { description: errorMessage(error) })
+        if (route.name === 'flows') notifyError('Could not remember the flow filters', { error })
       }
     }
   } finally {
@@ -208,7 +209,7 @@ onMounted(async () => {
     }
   } catch (error) {
     if (!prefsRequest.signal.aborted && route.name === 'flows') {
-      toast.error('Could not load saved views', { description: errorMessage(error) })
+      notifyError('Could not load saved views', { error })
     }
   } finally {
     prefsReady.value = true
@@ -466,7 +467,7 @@ async function moveDroppedItem(item: DirectoryItem, folderId: string) {
     toast.success(`Moved ${item.name} to ${destination}`)
     refresh()
   } catch (error) {
-    toast.error(`Could not move ${item.name}`, { description: errorMessage(error) })
+    notifyError(`Could not move ${item.name}`, { error })
   } finally {
     movingItem.value = false
   }
@@ -541,7 +542,7 @@ async function saveDialog() {
     refresh()
   } catch (error) {
     if (current.kind === 'tags' && ConnectError.from(error).code === Code.FailedPrecondition) {
-      toast.error('The flow draft changed. Reopen Edit tags to apply your changes.')
+      notifyError('Could not update the tags', { error, message: 'The flow draft changed. Reopen Edit tags to apply your changes.' })
       dialog.value = undefined
       refresh()
     } else if (current.kind === 'bulk-move' && ConnectError.from(error).code === Code.NotFound) {
@@ -565,7 +566,7 @@ async function createFlow(destination = folderId.value) {
     const { flow } = await flowClient.createFlow({ name: 'Untitled flow', folderId: destination })
     if (flow) await router.push(`/flows/${flow.id}`)
   } catch (error) {
-    fail(error)
+    notifyError('Could not create the flow', { error })
   } finally {
     creating.value = false
   }
@@ -583,7 +584,7 @@ async function archive(flow: Flow) {
     toast.success('Flow archived')
     refresh()
   } catch (error) {
-    fail(error)
+    notifyError('Could not archive the flow', { error })
   }
 }
 
@@ -601,7 +602,7 @@ async function removeFolder(folder: FlowFolder) {
     if (folderId.value === folder.id) await setFilter('folder', undefined)
     refresh()
   } catch (error) {
-    fail(error)
+    notifyError('Could not delete the folder', { error })
   }
 }
 
@@ -625,7 +626,7 @@ async function duplicate(flow: Flow) {
     const source = await loadDefinition(flow.id)
     await saveCopy(source, `${source.name} copy`, source.folderId)
   } catch (error) {
-    fail(error)
+    notifyError('Could not duplicate the flow', { error })
   } finally {
     transferBusy.value = false
   }

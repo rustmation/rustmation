@@ -13,6 +13,7 @@ import '@xyflow/vue/dist/style.css'
 import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
 import JsonTextarea from '@/components/JsonTextarea.vue'
 import { errorMessage, flowClient, packageClient, runClient, versionClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -196,8 +197,8 @@ async function openSettings() {
     flowClient.listFlows({}).then(({ flows }) => {
       errorFlows.value = flows.filter((flow) => flow.hasErrorTrigger && flow.id !== props.id)
         .map((flow) => ({ value: flow.id, label: flow.name }))
-    }).catch((error: unknown) => fail(error, 'Could not load error flows')),
-    loadFolderCatalogue().catch((error: unknown) => fail(error, 'Could not load folders and tags'))
+    }).catch((error: unknown) => notifyError('Could not load error flows', { error })),
+    loadFolderCatalogue().catch((error: unknown) => notifyError('Could not load folders and tags', { error }))
       .finally(() => { loadingFolders.value = false }),
   ])
 }
@@ -219,7 +220,7 @@ async function applySettings() {
     flowSettings.value = pendingSettings.value
     showSettings.value = false
   } catch (error) {
-    fail(error, 'Could not move flow')
+    notifyError('Could not move the flow', { error })
   } finally {
     applyingSettings.value = false
   }
@@ -245,7 +246,7 @@ async function archiveFlow() {
     toast.success('Flow archived')
     await router.replace({ name: 'flows' })
   } catch (error) {
-    fail(error, 'Could not archive flow')
+    notifyError('Could not archive the flow', { error })
   } finally {
     archivingFlow.value = false
   }
@@ -316,7 +317,7 @@ watch(() => nodes.value.flatMap((node) =>
       request.outputs = outputs
       setRuntimePorts(id, outputs)
     }).catch((error: unknown) => {
-      if (!abort.signal.aborted) fail(error, 'Could not load plugin ports')
+      if (!abort.signal.aborted) notifyError('Could not load plugin ports', { error })
     })
   }
 })
@@ -324,10 +325,6 @@ watch(() => nodes.value.flatMap((node) =>
 function setRuntimePorts(id: string, runtimePorts: string[]) {
   nodes.value = nodes.value.map((node) => node.id === id && node.data
     ? { ...node, data: { ...node.data, runtimePorts } } : node)
-}
-
-function fail(err: unknown, summary = 'Request failed') {
-  toast.error(summary, { description: errorMessage(err) })
 }
 
 // --- dirty tracking -------------------------------------------------------
@@ -471,7 +468,7 @@ function openAssistant(entry: AssistantEntry) {
     ...entry,
     useExpression: useExpression && ((expression) => {
       if (selectedId.value !== entry.nodeId || readonly.value) {
-        toast.error('The expression field is no longer selected.')
+        notifyError('Could not insert the expression', { message: 'The expression field is no longer selected.' })
         return
       }
       useExpression(expression)
@@ -507,8 +504,8 @@ async function copySelection(nodeId?: string) {
   try {
     await navigator.clipboard.writeText(toJsonString(FlowSchema, create(FlowSchema, graph)))
     toast.success('Nodes copied')
-  } catch (error) {
-    fail(error, 'Could not copy nodes')
+  } catch {
+    notifyError('Could not copy nodes', { message: 'Check whether this browser allows clipboard access.' })
   }
 }
 
@@ -522,12 +519,21 @@ function appendGraph(graph: Pick<Flow, 'nodes' | 'edges'>) {
 }
 
 async function pasteSelection() {
+  let text: string
   try {
-    const text = await navigator.clipboard.readText()
-    if (text.length > 2 * 1024 * 1024) throw new Error('Clipboard graph exceeds 2 MiB')
+    text = await navigator.clipboard.readText()
+  } catch {
+    notifyError('Could not paste nodes', { message: 'Check whether this browser allows clipboard access.' })
+    return
+  }
+  if (text.length > 2 * 1024 * 1024 || !text.trim()) {
+    notifyError('Could not paste nodes', { message: 'Copy a Wormation node selection of up to 2 MiB and try again.' })
+    return
+  }
+  try {
     appendGraph(fromJsonString(FlowSchema, text))
-  } catch (error) {
-    toast.error('Could not paste a Wormation node selection', { description: error instanceof Error ? error.message : undefined })
+  } catch {
+    notifyError('Could not paste nodes', { message: 'Copy a valid Wormation selection of up to 200 nodes and try again.' })
   }
 }
 
@@ -593,7 +599,9 @@ async function save() {
     savedSnapshot.value = savingSnapshot
     toast.success('Saved')
   } catch (err) {
-    fail(err, 'Could not save')
+    notifyError('Could not save the flow', {
+      error: err, validationHint: 'Check the flow settings and the node configuration mentioned above.',
+    })
   } finally {
     saving.value = false
   }
@@ -633,7 +641,7 @@ async function setActive(active: boolean) {
       publishedVersion.value = flow.publishedVersion
     }
   } catch (error) {
-    fail(error, 'Could not change activation')
+    notifyError('Could not change flow activation', { error })
   } finally {
     activating.value = false
   }
@@ -980,7 +988,7 @@ async function insertOnEdge(type: string, state: EdgeQuickAdd) {
   const nodeType = store.typeMap.get(type)
   if (!nodeType) {
     closeQuickAdd(true)
-    toast.error('This node type is no longer available.')
+    notifyError('Could not insert node', { message: 'This node type is no longer available.' })
     return
   }
   const config = defaultConfig(nodeType)
@@ -995,7 +1003,7 @@ async function insertOnEdge(type: string, state: EdgeQuickAdd) {
     } catch (error) {
       if (quickAdd.value === state) {
         closeQuickAdd(true)
-        fail(error, 'Could not load ports for the new node')
+        notifyError('Could not load ports for the new node', { error })
       }
       return
     }
@@ -1016,7 +1024,7 @@ async function insertOnEdge(type: string, state: EdgeQuickAdd) {
   )
   if (!nextEdges) {
     closeQuickAdd(true)
-    toast.error('Could not insert node', { description: 'The connection or the node’s default ports are no longer available.' })
+    notifyError('Could not insert node', { message: 'The connection or the node’s default ports are no longer available.' })
     return
   }
   closeQuickAdd()
@@ -1307,7 +1315,7 @@ function useRecordedData() {
 function attachRecorded(source: RecordedData) {
   const draftNode = (stash.value?.nodes ?? nodes.value).find((candidate) => candidate.id === source.nodeId)
   if (draftNode?.data?.type !== source.type) {
-    toast.error('The recorded node was removed or replaced in the current draft.')
+    notifyError('Could not use recorded data', { message: 'The recorded node was removed or replaced in the current draft.' })
     return
   }
   recorded.value = source
@@ -1330,7 +1338,7 @@ function toggleBreakpoint(nodeId: string) {
   const next = new Set(breakpoints.value)
   if (!next.delete(nodeId)) {
     if (next.size >= 50) {
-      toast.error('A debug run can have up to 50 breakpoints.')
+      notifyError('Could not add breakpoint', { message: 'A debug run can have up to 50 breakpoints.' })
       return
     }
     next.add(nodeId)
@@ -1418,7 +1426,7 @@ async function testMemberNode(nodeId: string) {
     })
     followNodeRun(runId, definition, nodeId, 'test')
   } catch (err) {
-    fail(err, 'Could not test this node')
+    notifyError('Could not test this node', { error: err })
   } finally {
     starting.value = false
   }
@@ -1485,7 +1493,7 @@ async function execute(
     partialRun.value = targetNodeId && action ? { id: runId, nodeId: targetNodeId, action } : undefined
     void run.watch(runId)
   } catch (err) {
-    fail(err, 'Could not start')
+    notifyError('Could not start the flow', { error: err })
   } finally {
     starting.value = false
   }
@@ -1508,7 +1516,7 @@ function pinOutput(port: string, items: unknown[]) {
   const pins = { ...parseConfig(selected.value?.data?.pinData || ''), [port]: items }
   const pinData = JSON.stringify(pins)
   if (new TextEncoder().encode(pinData).length > 1024 * 1024) {
-    toast.error('Pinned output exceeds 1 MiB per node.')
+    notifyError('Could not pin output', { message: 'Pinned output exceeds 1 MiB per node.' })
     return
   }
   updateNodePresentation({ pinData })
@@ -1518,14 +1526,14 @@ async function stop() {
   try {
     await run.cancel()
   } catch (err) {
-    fail(err, 'Could not stop')
+    notifyError('Could not stop the flow', { error: err })
   }
 }
 
 async function openRun(runId: string, mode: 'inspect' | 'test' | 'debug' = 'inspect', focusNodeId?: string) {
   if (!auth.operator) return
   if (mode === 'debug' && !canSelectExecution.value) {
-    toast.error('Debugging recorded executions requires edit access to a standalone flow.')
+    notifyError('Could not debug the execution', { message: 'Debugging recorded executions requires edit access to a standalone flow.' })
     return
   }
   executionRequest?.abort()
@@ -1539,13 +1547,13 @@ async function openRun(runId: string, mode: 'inspect' | 'test' | 'debug' = 'insp
       const state = res.state
       const status = state?.run
       if (!state || !status?.finishedAt || status.dataDiscarded) {
-        toast.error('Choose a finished execution with retained trigger data.')
+        notifyError('Could not debug the execution', { message: 'Choose a finished execution with retained trigger data.' })
         return
       }
       const trigger = res.definition.nodes.find((node) => status.triggerNodeId
         ? node.id === status.triggerNodeId : store.typeMap.get(node.type)?.trigger)
       if (!trigger || !state.nodes.some((node) => node.nodeId === trigger.id && node.status === 'succeeded')) {
-        toast.error('This execution has no completed trigger output to replay.')
+        notifyError('Could not debug the execution', { message: 'This execution has no completed trigger output to replay.' })
         return
       }
       attachRecorded({
@@ -1576,7 +1584,9 @@ async function openRun(runId: string, mode: 'inspect' | 'test' | 'debug' = 'insp
       if (run.runId === runId && !selectedId.value) void fitView(FIT_VIEW_OPTIONS)
     }, 50)
   } catch (err) {
-    if (!request.signal.aborted) fail(err, mode === 'debug' ? 'Could not select execution for debugging' : 'Could not open execution')
+    if (!request.signal.aborted) {
+      notifyError(mode === 'debug' ? 'Could not select execution for debugging' : 'Could not open execution', { error: err })
+    }
   } finally {
     if (executionRequest === request) executionRequest = undefined
   }
@@ -1625,7 +1635,7 @@ async function continueRun() {
   try {
     await runClient.continueRun({ runId, pauseId: pause.id })
   } catch (error) {
-    fail(error, 'Could not continue')
+    notifyError('Could not continue the execution', { error })
   } finally {
     continuing.value = false
   }
@@ -1638,6 +1648,10 @@ const runFailure = computed(() => {
   return {
     title: name ? `Execution failed at ${name}` : 'Execution failed',
     message: node && failure?.error.trim() ? failure.error : runStatus.value.error,
+    details: [
+      { label: 'Run ID', value: runStatus.value.id },
+      { label: 'Failed node', value: name || failure?.nodeId || '' },
+    ].filter(({ value }) => value),
     node,
   }
 })
@@ -2023,6 +2037,7 @@ watch([() => route.query.run, () => route.query.debugExecution], openExecutionFr
         :key="run.runId"
         :title="runFailure.title"
         :message="runFailure.message"
+        :details="runFailure.details"
         class="mx-3 my-2 md:mx-5"
       >
         <template

@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, flowClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirm } from '@/composables/useConfirm'
@@ -45,7 +46,7 @@ async function restore(flow: ArchivedFlow) {
     toast.success('Flow restored as inactive.')
     await load([''])
   } catch (error) {
-    toast.error(errorMessage(error))
+    notifyError('Could not restore the flow', { error })
   } finally {
     busy.value = false
   }
@@ -67,10 +68,10 @@ async function purge(flow: ArchivedFlow) {
     })
     const outcome = result.results[0]?.outcome ?? FlowPurgeOutcome.UNSPECIFIED
     if (outcome === FlowPurgeOutcome.PURGED) toast.success(outcomes[outcome])
-    else toast.error(outcomes[outcome])
+    else notifyError('Could not purge the flow', { message: outcomes[outcome] })
     await load([''])
   } catch (error) {
-    toast.error(errorMessage(error))
+    notifyError('Could not purge the flow', { error })
   } finally {
     busy.value = false
   }

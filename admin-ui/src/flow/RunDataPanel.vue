@@ -4,6 +4,7 @@ import { computed, inject, onUnmounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, runClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import DataTypeBadge from '@/components/DataTypeBadge.vue'
 import ItemPager from '@/components/ItemPager.vue'
 import JsonView from '@/components/JsonView.vue'
@@ -156,7 +157,7 @@ async function copy(text: string) {
     await navigator.clipboard.writeText(text)
     toast.success('Copied')
   } catch {
-    toast.error('Clipboard is unavailable')
+    notifyError('Could not copy to clipboard', { message: 'Check whether this browser allows clipboard access.' })
   }
 }
 
@@ -173,10 +174,12 @@ async function pin() {
   try {
     const response = await runClient.getNodePin({ runId, nodeId, port: source.port })
     const value: unknown = JSON.parse(response.itemsJson)
-    if (!Array.isArray(value)) throw new Error('Invalid pinned items')
+    if (!Array.isArray(value)) throw new SyntaxError('Invalid pinned items')
     if (props.runId === runId && props.nodeId === nodeId) emit('pin', source.port, value)
   } catch (error) {
-    toast.error(errorMessage(error))
+    if (props.runId === runId && props.nodeId === nodeId) {
+      notifyError('Could not pin output', { error, message: error instanceof SyntaxError ? 'The recorded output is invalid.' : undefined })
+    }
   } finally {
     pinning.value = false
   }

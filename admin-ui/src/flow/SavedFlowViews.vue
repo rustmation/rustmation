@@ -2,9 +2,9 @@
 import { Code, ConnectError } from '@connectrpc/connect'
 import { BookmarkPlus, Trash2 } from '@lucide/vue'
 import { computed, ref, useId } from 'vue'
-import { toast } from 'vue-sonner'
 
 import { errorMessage, flowClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -96,7 +96,7 @@ async function remove(view: SavedFlowListView) {
     await flowClient.deleteFlowListView({ id: view.id })
     emit('deleted', view.id)
   } catch (failure) {
-    toast.error('Could not delete the saved view', { description: errorMessage(failure) })
+    notifyError('Could not delete the saved view', { error: failure })
   } finally {
     busy.value = false
   }

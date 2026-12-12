@@ -8,6 +8,7 @@ import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
 import EnvironmentVariables from '@/components/EnvironmentVariables.vue'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { notifyError } from '@/lib/errorNotifications'
 import { useAuthStore } from '@/stores/auth'
 import { useEnvironmentStore } from '@/stores/environments'
 import { useFlowStore } from '@/stores/flows'
@@ -44,13 +45,13 @@ async function loadFlows() {
 
 onMounted(loadFlows)
 
-async function action(work: () => Promise<void>) {
+async function action(title: string, work: () => Promise<void>) {
   if (busy.value || auth.switchingTenant) return
   busy.value = true
   try {
     await work()
   } catch (error) {
-    toast.error(errorMessage(error))
+    notifyError(title, { error })
   } finally {
     busy.value = false
   }
@@ -58,7 +59,7 @@ async function action(work: () => Promise<void>) {
 
 function exportBundle() {
   if (includeVariables.value && !exportEnvironment.value) return
-  return action(async () => {
+  return action('Could not export the flow bundle', async () => {
     const { bundleJson } = await versionClient.exportBundle({
       flowIds: selection.value, environment: includeVariables.value ? exportEnvironment.value : '',
     })
@@ -76,8 +77,11 @@ function importBundle() {
   const file = input?.files?.[0]
   if (!input || !file) return
   const environment = target.value
-  return action(async () => {
-    if (file.size > 2 * 1024 * 1024) throw new Error('Bundles are limited to 2 MiB.')
+  return action('Could not import the flow bundle', async () => {
+    if (file.size > 2 * 1024 * 1024) {
+      notifyError('Could not import the flow bundle', { message: 'Bundles are limited to 2 MiB.' })
+      return
+    }
     const { flowIds } = await versionClient.importBundle({ bundleJson: await file.text(), environment })
     input.value = ''
     toast.success(`Imported ${flowIds.length} inactive draft(s)`)

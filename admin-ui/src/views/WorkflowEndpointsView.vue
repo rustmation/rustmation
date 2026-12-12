@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { errorMessage, flowClient, workflowEndpointClient } from '@/api/client'
+import { notifyError } from '@/lib/errorNotifications'
 import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -253,7 +254,7 @@ async function copy(value: string) {
     await navigator.clipboard.writeText(value)
     toast.success('Copied to clipboard')
   } catch {
-    toast.error('Could not copy to clipboard')
+    notifyError('Could not copy to clipboard', { message: 'Check whether this browser allows clipboard access.' })
   }
 }
 

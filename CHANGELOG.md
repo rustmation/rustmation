@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- Admin UI error popups stay open until dismissed. **Copy error** includes the full message and available details, such as a gRPC status or the failed execution’s run and node.
 - `DeleteFlow` now archives the flow. Permanent deletion requires `flows:purge` and a selection from the archive preview.
 
 ## [0.6.0] - 2026-12-12

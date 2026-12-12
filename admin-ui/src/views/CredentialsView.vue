@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirm } from '@/composables/useConfirm'
 import { formatTime } from '@/flow/runview'
+import { notifyError } from '@/lib/errorNotifications'
 import type { Credential, CredentialType, SftpHostKeyApproval } from '@/gen/wormation/v1/credential_pb'
 import { statusStyle } from '@/lib/status'
 import { useAuthStore } from '@/stores/auth'
@@ -227,7 +228,7 @@ async function remove(item: Credential) {
     items.value = items.value.filter((credential) => credential.id !== item.id)
     toast.success('Credential deleted')
   } catch (err) {
-    toast.error('Could not delete credential', { description: errorMessage(err) })
+    notifyError('Could not delete credential', { error: err })
   } finally {
     deleting.value = false
   }

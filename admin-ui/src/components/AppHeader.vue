@@ -12,14 +12,14 @@ import {
 } from 'reka-ui'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { toast } from 'vue-sonner'
 
-import { errorMessage, teamClient } from '@/api/client'
+import { teamClient } from '@/api/client'
 import AppearanceDialog from '@/components/AppearanceDialog.vue'
 import AppLogo from '@/components/AppLogo.vue'
 import TenantMenuItems from '@/components/TenantMenuItems.vue'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { notifyError } from '@/lib/errorNotifications'
 import { adminSettingsPath, navigation } from '@/lib/navigation'
 import { useAuthStore } from '@/stores/auth'
 
@@ -54,7 +54,7 @@ watch(() => auth.user, async (user, _, invalidate) => {
     const result = await teamClient.listTenants({}, { signal: controller.signal })
     if (!controller.signal.aborted) auth.tenants = result.tenants
   } catch (error) {
-    if (!controller.signal.aborted) toast.error(errorMessage(error))
+    if (!controller.signal.aborted) notifyError('Could not load tenants', { error })
   }
 }, { immediate: true })
 
@@ -62,15 +62,15 @@ async function switchTenant(tenantId: string) {
   try {
     await auth.switchTenant(tenantId, '/flows')
   } catch (error) {
-    toast.error(errorMessage(error))
+    notifyError('Could not switch tenants', { error })
   }
 }
 
 async function logout() {
   try {
     await auth.logout()
-  } catch (error) {
-    toast.error(errorMessage(error))
+  } catch {
+    notifyError('Could not complete sign-out on the server')
   }
   await router.push({ name: 'login' })
 }

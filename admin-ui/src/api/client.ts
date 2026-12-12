@@ -16,6 +16,14 @@ import { WorkflowEndpointService } from '@/gen/wormation/v1/workflow_endpoint_pb
 
 import { csrfToken, sessionExpired } from './session'
 
+const requestSessions = new WeakMap<ConnectError, string>()
+
+/** Ignore failures from requests that outlived their authenticated session. */
+export function isCurrentRequestError(error: ConnectError): boolean {
+  const session = requestSessions.get(error)
+  return session === undefined || session === csrfToken()
+}
+
 // The session cookie stays out of JavaScript. Only the CSRF proof is readable.
 const auth: Interceptor = (next) => async (req) => {
   const token = csrfToken()
@@ -23,8 +31,12 @@ const auth: Interceptor = (next) => async (req) => {
   try {
     return await next(req)
   } catch (err) {
-    if (ConnectError.from(err).code === Code.Unauthenticated && token) sessionExpired()
-    throw err
+    const error = ConnectError.from(err)
+    if (token) {
+      requestSessions.set(error, token)
+      if (error.code === Code.Unauthenticated && isCurrentRequestError(error)) sessionExpired()
+    }
+    throw error
   }
 }
 
