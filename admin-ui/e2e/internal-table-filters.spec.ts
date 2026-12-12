@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
 import { AuthService } from '../src/gen/wormation/v1/auth_pb'
 import { FlowService } from '../src/gen/wormation/v1/flow_pb'
 import { RunService } from '../src/gen/wormation/v1/run_pb'
-import { InternalColumnKind, TableService } from '../src/gen/wormation/v1/table_pb'
+import { InternalColumnKind, InternalFilterCombinator, TableService } from '../src/gen/wormation/v1/table_pb'
 
 test('build, save and execute nested filters in the Internal Table node', async ({ page, baseURL }) => {
   test.setTimeout(75_000)
@@ -142,4 +142,117 @@ test('build, save and execute nested filters in the Internal Table node', async 
   await input.getByLabel('Run input JSON').fill('{"prefix":"open"}')
   await input.getByRole('button', { name: 'Execute', exact: true }).click()
   await expect(succeeded).toBeVisible()
+})
+
+test('apply and save grouped grid filters without changing rows on cancel or error', async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('Expected the browser stack URL')
+  const transport = createGrpcWebTransport({ baseUrl: baseURL })
+  const account = { email: 'smoke@example.test', password: 'browser-smoke-password' }
+  const accounts = createClient(AuthService, transport)
+  const { token } = await accounts.login(account)
+  const auth = { headers: { Authorization: `Bearer ${token}` } }
+  const tables = createClient(TableService, transport)
+  const created = await tables.editTable({ change: { case: 'createName', value: 'Grouped table view fixture' } }, auth)
+  const tableId = created.schema?.table?.id
+  if (!tableId) throw new Error('Expected the new table')
+  const statusSchema = await tables.editTable({
+    tableId, revision: created.schema?.table?.revision,
+    change: { case: 'addColumn', value: { name: 'Status', kind: InternalColumnKind.VARCHAR } },
+  }, auth)
+  const fullSchema = await tables.editTable({
+    tableId, revision: statusSchema.schema?.table?.revision,
+    change: { case: 'addColumn', value: { name: 'Priority', kind: InternalColumnKind.INT } },
+  }, auth)
+  const [status, priority] = fullSchema.schema?.columns ?? []
+  if (!status || !priority) throw new Error('Expected filter columns')
+  for (const [label, priorityValue] of [['Open incident', 4], ['Needs review', 3], ['Open low', 1], ['Closed', 6]]) {
+    await tables.editRow({
+      tableId,
+      change: { case: 'create', value: { valuesJson: { [status.id]: JSON.stringify(label), [priority.id]: JSON.stringify(priorityValue) } } },
+    }, auth)
+  }
+  await page.goto(`/tables/${tableId}`)
+  await page.getByLabel('Email', { exact: true }).fill(account.email)
+  await page.getByLabel('Password', { exact: true }).fill(account.password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  const sheet = page.getByRole('region', { name: 'Grouped table view fixture sheet' })
+  const dialog = page.getByRole('dialog', { name: 'Filter rows' })
+  const root = dialog.getByRole('group', { name: 'Row filters', exact: true })
+  async function choose(label: string, value: string) {
+    await dialog.getByRole('combobox', { name: label, exact: true }).click()
+    await page.getByRole('option', { name: value, exact: true }).click()
+  }
+  await page.getByRole('button', { name: 'Filters', exact: true }).click()
+  await root.getByRole('button', { name: 'Add condition', exact: true }).press('Enter')
+  await choose('Condition 1 field', 'Priority')
+  await choose('Condition 1 operator', 'Greater than')
+  await dialog.getByLabel('Condition 1 value', { exact: true }).fill('2')
+  await root.getByRole('button', { name: 'Add group', exact: true }).click()
+  const group = dialog.getByRole('group', { name: 'Filter group 2', exact: true })
+  await group.getByText('Any (OR)', { exact: true }).press('Enter')
+  await group.getByRole('button', { name: 'Add condition', exact: true }).click()
+  await choose('Condition 2.1 field', 'Status')
+  await choose('Condition 2.1 operator', 'Starts with')
+  await dialog.getByLabel('Condition 2.1 value', { exact: true }).fill('open')
+  await group.getByRole('button', { name: 'Add condition', exact: true }).click()
+  await choose('Condition 2.2 field', 'Status')
+  await choose('Condition 2.2 operator', 'Ends with')
+  await dialog.getByLabel('Condition 2.2 value', { exact: true }).fill('review')
+  const groupedRpc = '**/wormation.v1.TableService/ListRowsWithFilterGroup'
+  await page.route(groupedRpc, (route) => route.fulfill({ status: 501 }))
+  await dialog.getByRole('button', { name: 'Apply filters', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await page.unroute(groupedRpc)
+  await dialog.getByRole('button', { name: 'Apply filters', exact: true }).click()
+  await expect(sheet.getByText('Open incident', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('Needs review', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('Closed', { exact: true })).toHaveCount(0)
+  await expect(sheet.getByText('Open low', { exact: true })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Filter Status', exact: true }).click()
+  await expect(dialog.getByLabel('Condition 2.1 field', { exact: true })).toBeFocused()
+  await dialog.getByLabel('Condition 2.1 value', { exact: true }).fill('')
+  await dialog.getByRole('button', { name: 'Apply filters', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('filters.2.1')
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(sheet.getByText('Open incident', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Save as view', exact: true }).click()
+  const save = page.getByRole('dialog', { name: 'Save as view' })
+  await save.getByLabel('View name').fill('Open or review')
+  await save.getByRole('button', { name: 'Save view', exact: true }).click()
+  await expect(page).toHaveURL(/[?&]view=/)
+  await page.reload()
+  await expect(sheet.getByText('Needs review', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('Open low', { exact: true })).toHaveCount(0)
+  const reader = await accounts.issueApiToken({ name: 'Grouped table view reader', scopes: ['tables:read'] }, auth)
+  const readOnly = { headers: { Authorization: `Bearer ${reader.token}` } }
+  const filterGroup = (await tables.listFilterViews({ tableId }, readOnly)).views[0]?.filterGroup
+  if (!filterGroup) throw new Error('Expected the grouped view')
+  expect(filterGroup.children).toHaveLength(2)
+  expect((await tables.listViews({ tableId }, auth)).views).toHaveLength(0)
+  const first = await tables.listRowsWithFilterGroup({ tableId, limit: 1, filterGroup }, readOnly)
+  expect(first.rows[0]?.valuesJson[status.id]).toBe('"Open incident"')
+  const second = await tables.listRowsWithFilterGroup({ tableId, limit: 1, filterGroup, cursor: first.nextCursor }, auth)
+  expect(second.rows[0]?.valuesJson[status.id]).toBe('"Needs review"')
+  await expect(tables.listRowsWithFilterGroup({
+    tableId, cursor: first.nextCursor, filterGroup: { ...filterGroup, combinator: InternalFilterCombinator.OR },
+  }, auth)).rejects.toMatchObject({ code: Code.FailedPrecondition })
+  await expect(tables.createFilterView({ tableId, name: 'Unauthorized', filterGroup }, readOnly))
+    .rejects.toMatchObject({ code: Code.PermissionDenied })
+
+  const renamed = await tables.editTable({
+    tableId, revision: fullSchema.schema?.table?.revision,
+    change: { case: 'renameColumn', value: { id: status.id, name: 'State' } },
+  }, auth)
+  await page.reload()
+  await expect(sheet.getByRole('columnheader').getByText('State', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('Needs review', { exact: true })).toBeVisible()
+  await tables.editTable({
+    tableId, revision: renamed.schema?.table?.revision,
+    change: { case: 'deleteColumnId', value: status.id },
+  }, auth)
+  await page.reload()
+  await expect(page.getByText('A column used by this view was deleted.', { exact: false })).toBeVisible()
+  await expect(sheet.getByText('Needs review', { exact: true })).toHaveCount(0)
 })

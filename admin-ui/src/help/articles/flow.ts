@@ -29,6 +29,24 @@ export default {
       ],
     },
     {
+      title: 'Combine conditions in If, Filter, or Switch',
+      id: 'workflow-conditions',
+      steps: [
+        'In If or Filter, open Conditions. In Switch, add a routing rule first. Use Add condition to compare a left value and, where needed, a right value. Switch either value to Expression to read from the current item.',
+        'Choose All (AND) to require every condition or Any (OR) to require at least one. Use Add group when part of the rule needs different logic. For example, put Status is equal to open and Status is equal to review in an Any group inside an All group that also requires Priority > 2.',
+        'Test the node and check its outputs. If routes to true or false. Filter keeps matching items. Switch applies its First matching rule or All matching rules setting and can send unmatched items to Fallback.',
+      ],
+    },
+    {
+      title: 'Filter rows in PostgreSQL, MariaDB, or MySQL',
+      id: 'database-filters',
+      steps: [
+        'Choose Select Rows, then browse or enter the schema or database and the table or view.',
+        'Under Filters, choose Add condition, then open Select column to pick a column from the list. If the catalog is unavailable, choose Enter column name manually. Type a plain text value without surrounding quotes, or switch to Expression. Use In list with a JSON array, or Is null without a value.',
+        'Use Add group to combine All (AND) and Any (OR). The database applies these filters before sorting and pagination. If you choose Run SQL, put the filter in your SQL statement’s WHERE clause instead.',
+      ],
+    },
+    {
       title: 'Test a draft and inspect output',
       id: 'test',
       steps: [

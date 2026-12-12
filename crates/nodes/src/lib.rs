@@ -303,6 +303,15 @@ pub trait Node: Send + Sync {
         Ok(())
     }
 
+    /// Validate config that is already known before runtime bindings are resolved.
+    fn check_config_with_bindings(
+        &self,
+        _config: &Value,
+        _bindings: &serde_json::Map<String, Value>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Input ports for a given config. Defaults to the static inputs.
     fn input_ports(&self, _config: &Value) -> Vec<String> {
         self.descriptor().inputs

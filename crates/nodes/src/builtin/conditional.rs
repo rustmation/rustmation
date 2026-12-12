@@ -17,6 +17,13 @@ struct ConditionConfig {
     conditions: ConditionGroup,
 }
 
+fn check_conditions(config: &Value) -> Result<(), String> {
+    if let Some(conditions) = config.get("conditions") {
+        ConditionGroup::validate(conditions, "conditions")?;
+    }
+    Ok(())
+}
+
 /// Evaluates `group` for each item and returns the per-item results.
 fn evaluate_all(
     ctx: &NodeContext<'_>,
@@ -47,6 +54,10 @@ pub struct If;
 
 #[async_trait]
 impl Node for If {
+    fn check_config(&self, config: &Value) -> Result<(), String> {
+        check_conditions(config)
+    }
+
     fn descriptor(&self) -> NodeDescriptor {
         NodeDescriptor {
             outputs: vec!["true".into(), "false".into()],
@@ -62,6 +73,7 @@ impl Node for If {
     }
 
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
+        self.check_config(ctx.config).map_err(NodeError::Config)?;
         let cfg: ConditionConfig = config(ctx.config)?;
         let items = ctx.take_main();
         let (matches, errors) = evaluate_all(&ctx, &items, &cfg.conditions)?;
@@ -93,6 +105,10 @@ pub struct Filter;
 
 #[async_trait]
 impl Node for Filter {
+    fn check_config(&self, config: &Value) -> Result<(), String> {
+        check_conditions(config)
+    }
+
     fn descriptor(&self) -> NodeDescriptor {
         descriptor(
             "core.filter",
@@ -105,6 +121,7 @@ impl Node for Filter {
     }
 
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
+        self.check_config(ctx.config).map_err(NodeError::Config)?;
         let cfg: ConditionConfig = config(ctx.config)?;
         let items = ctx.take_main();
         let (matches, errors) = evaluate_all(&ctx, &items, &cfg.conditions)?;
@@ -163,6 +180,21 @@ enum SwitchMode {
 
 #[async_trait]
 impl Node for Switch {
+    fn check_config(&self, config: &Value) -> Result<(), String> {
+        if let Some(rules) = config.get("rules") {
+            let rules = rules.as_array().ok_or("rules must be an array")?;
+            for (index, rule) in rules.iter().enumerate() {
+                if let Some(conditions) = rule.get("conditions") {
+                    ConditionGroup::validate(
+                        conditions,
+                        &format!("rules.{}.conditions", index + 1),
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn descriptor(&self) -> NodeDescriptor {
         NodeDescriptor {
             outputs: vec![],
@@ -195,15 +227,16 @@ impl Node for Switch {
     }
 
     fn output_ports(&self, config_value: &Value) -> Vec<String> {
-        let cfg: SwitchConfig = config(config_value).unwrap_or_default();
-        let mut ports: Vec<String> = (0..cfg.rules.len()).map(|i| i.to_string()).collect();
-        if cfg.fallback {
+        let count = config_value["rules"].as_array().map_or(0, Vec::len);
+        let mut ports: Vec<String> = (0..count).map(|i| i.to_string()).collect();
+        if config_value["fallback"] == true {
             ports.push(FALLBACK.into());
         }
         ports
     }
 
     async fn execute(&self, mut ctx: NodeContext<'_>) -> Result<NodeResult, NodeError> {
+        self.check_config(ctx.config).map_err(NodeError::Config)?;
         let cfg: SwitchConfig = config(ctx.config)?;
         if cfg.rules.is_empty() {
             return Err(NodeError::Config("add at least one rule".into()));
@@ -315,5 +348,77 @@ mod tests {
             panic!()
         };
         assert_eq!(ports["1"].len(), 2);
+    }
+
+    #[tokio::test]
+    async fn nested_conditions_route_and_preserve_short_circuiting() {
+        let group = json!({
+            "combinator":"and", "conditions":[
+                {"combinator":"or", "conditions":[
+                    {"left":"{{ $json.age }}","operator":"gte","right":"18"},
+                    {"left":"{{ $json.age }}","operator":"lt","right":"13"},
+                    {"left":"unused","operator":"regex","right":"["}
+                ]},
+                {"left":"{{ $json.age }}","operator":"isNotEmpty"}
+            ]
+        });
+        let filters = json!({"conditions":group});
+        assert!(
+            serde_json::from_value::<Vec<wormation_expr::Condition>>(
+                filters["conditions"]["conditions"].clone()
+            )
+            .is_err()
+        );
+        let output = If.execute(ctx(&filters, people())).await.unwrap();
+        let NodeResult::Output(ports) = output else {
+            panic!("expected routed items")
+        };
+        assert_eq!(ports["true"], people());
+        assert!(ports["false"].is_empty());
+        assert_eq!(
+            port(Filter.execute(ctx(&filters, people())).await.unwrap(), MAIN),
+            people()
+        );
+        assert!(
+            Filter
+                .execute(ctx(&filters, vec![json!({"age":14})]))
+                .await
+                .is_err()
+        );
+
+        let mut switch = json!({
+            "fallback":true, "rules":[
+                {"name":"Combined","conditions":{"combinator":"and","conditions":[
+                    filters["conditions"].clone(), {"left":"{{ $json.age }}","operator":"gt","right":"20"}
+                ]}},
+                {"name":"Adult","conditions":adults()["conditions"].clone()}
+            ]
+        });
+        for (mode, second) in [
+            ("first", vec![json!({"age":18})]),
+            ("all", vec![json!({"age":30}), json!({"age":18})]),
+        ] {
+            switch["mode"] = json!(mode);
+            assert_eq!(Switch.output_ports(&switch), ["0", "1", "fallback"]);
+            let NodeResult::Output(ports) = Switch.execute(ctx(&switch, people())).await.unwrap()
+            else {
+                panic!("expected routed items")
+            };
+            assert_eq!(ports["0"], [json!({"age":30})]);
+            assert_eq!(ports["1"], second);
+            assert_eq!(ports["fallback"], [json!({"age":12})]);
+        }
+
+        let malformed = json!({"conditions":{"conditions":[{"combinator":"or","conditions":[]}]}});
+        assert!(
+            If.check_config(&malformed)
+                .unwrap_err()
+                .contains("conditions.1")
+        );
+        let legacy = json!({"conditions":{"combinator":"or","conditions":[]}});
+        assert_eq!(
+            port(Filter.execute(ctx(&legacy, people())).await.unwrap(), MAIN),
+            people()
+        );
     }
 }

@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Build nested AND/OR filters in the table grid and saved views, in If, Filter, and Switch, and in Select Rows on PostgreSQL, MariaDB, and MySQL. SQL filters run in the database before pagination.
+- List, create, and delete saved internal table views through MCP.
 - Publish version-tagged server, worker, and Admin UI Docker images to GitHub Container Registry.
 
 ## [0.7.0] - 2026-12-12

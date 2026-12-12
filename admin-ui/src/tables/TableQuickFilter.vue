@@ -8,7 +8,7 @@ import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { InternalRowFilterSchema, type InternalColumn, type InternalRowFilter } from '@/gen/wormation/v1/table_pb'
 import TableValueInput from '@/tables/TableValueInput.vue'
-import { controlValue, encodeValue, filterOptions, filterTakesValue, Kind, Op } from '@/tables/values'
+import { controlValue, encodeValue, filterTakesValue, Kind, Op, tableFilterOptions } from '@/tables/values'
 
 const props = defineProps<{ column: InternalColumn; active?: InternalRowFilter; disabled?: boolean }>()
 const emit = defineEmits<{ apply: [filter: InternalRowFilter | undefined] }>()
@@ -18,7 +18,7 @@ const value = ref('')
 const upper = ref('')
 const error = ref('')
 const expanded = ref(false)
-const options = computed(() => filterOptions(kind.value))
+const options = computed(() => [{ value: String(Op.UNSPECIFIED), label: 'No filter' }, ...tableFilterOptions(kind.value)])
 
 watch(() => props.active, (active) => {
   operator.value = active?.operator ?? Op.UNSPECIFIED
@@ -29,6 +29,9 @@ watch(() => props.active, (active) => {
 function apply() {
   error.value = ''
   try {
+    if (kind.value === Kind.BOOLEAN && operator.value === Op.EQUAL && !value.value) {
+      throw new Error('Choose yes or no.')
+    }
     if (operator.value === Op.UNSPECIFIED) emit('apply', undefined)
     else emit('apply', create(InternalRowFilterSchema, {
       columnId: props.column.id,

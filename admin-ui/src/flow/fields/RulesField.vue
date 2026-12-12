@@ -23,6 +23,8 @@ function update(i: number, patch: Partial<Rule>) {
     <div
       v-for="(rule, i) in rules"
       :key="i"
+      role="group"
+      :aria-label="`Rule ${i + 1}${rule.name ? `: ${rule.name}` : ''}`"
       class="w-full rounded-md border p-2"
     >
       <div class="mb-1.5 grid grid-cols-[auto_1fr_auto] items-center gap-1.5">
@@ -30,13 +32,16 @@ function update(i: number, patch: Partial<Rule>) {
         <Input
           :model-value="rule.name ?? ''"
           :placeholder="`Rule ${i + 1}`"
+          :aria-label="`Rule ${i + 1} name`"
+          :readonly="readonly"
           class="h-8"
           @update:model-value="update(i, { name: String($event) })"
         />
         <Button
+          v-if="!readonly"
           variant="ghost"
           size="icon-sm"
-          aria-label="Remove rule"
+          :aria-label="`Remove rule ${i + 1}`"
           @click="model = rules.filter((_, j) => j !== i)"
         >
           <X />
@@ -52,6 +57,7 @@ function update(i: number, patch: Partial<Rule>) {
       />
     </div>
     <Button
+      v-if="!readonly"
       variant="ghost"
       size="sm"
       class="text-primary-text"

@@ -800,7 +800,7 @@ async fn saved_views_validate_filters_and_belong_to_one_table_and_tenant(pool: P
     };
     let save = |name: &str, filters: Vec<Filter>| ViewEdit::Create {
         name: name.into(),
-        filters,
+        filters: Filters::Flat(filters),
     };
     assert!(matches!(
         edit_view(
@@ -830,7 +830,48 @@ async fn saved_views_validate_filters_and_belong_to_one_table_and_tenant(pool: P
     .unwrap()
     .unwrap();
     assert_eq!(view.name, "By name");
-    assert_eq!(view.filters.0.as_slice(), std::slice::from_ref(&filter));
+    assert_eq!(view.filters.0, Filters::Flat(vec![filter.clone()]));
+    let grouped: Filters = serde_json::from_value(json!({
+        "combinator": "or",
+        "children": [
+            {"column": column_id, "operator": "starts_with", "value": "Pe"},
+            {"column": column_id, "operator": "ends_with", "value": "ter"}
+        ]
+    }))
+    .unwrap();
+    let grouped_view = edit_view(
+        &pool,
+        TENANT,
+        None,
+        table_id,
+        ViewEdit::Create {
+            name: "Grouped".into(),
+            filters: grouped.clone(),
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(grouped_view.filters.0, grouped);
+    let flat_group: Filters = serde_json::from_value(json!({
+        "combinator": "and",
+        "children": [filter.clone()]
+    }))
+    .unwrap();
+    let compatible = edit_view(
+        &pool,
+        TENANT,
+        None,
+        table_id,
+        ViewEdit::Create {
+            name: "Representable group".into(),
+            filters: flat_group,
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(compatible.filters.0, Filters::Flat(vec![filter.clone()]));
     assert!(matches!(
         edit_view(&pool, TENANT, None, table_id, save("by NAME", vec![filter])).await,
         Err(Error::Conflict(_)),
@@ -862,13 +903,16 @@ async fn saved_views_validate_filters_and_belong_to_one_table_and_tenant(pool: P
         .unwrap()
         .unwrap();
     let views = list_views(&pool, TENANT, table_id).await.unwrap();
-    assert_eq!(views[0].filters.0[0].column, column_id);
+    assert!(
+        matches!(&views[0].filters.0, Filters::Flat(filters) if filters[0].column == column_id)
+    );
+    assert_eq!(views[1].filters.0, grouped);
     assert!(matches!(
         page(
             &pool,
             table_id,
             &RowQuery {
-                filters: Filters::Flat(views.into_iter().next().unwrap().filters.0),
+                filters: views.into_iter().next().unwrap().filters.0,
                 ..Default::default()
             },
             PAGE_BYTES

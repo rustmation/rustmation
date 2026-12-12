@@ -167,7 +167,7 @@ pub(super) fn validate(node: &dyn Node, config: &Value) -> Result<(), String> {
     }
     // The configuration may have no static equivalent for a required field.
     // Validate the resolved configuration before executing the node.
-    Ok(())
+    node.check_config_with_bindings(config, bindings)
 }
 
 fn validate_type(name: &str, spec: &Value, value: &Value) -> Result<(), NodeError> {
@@ -209,6 +209,19 @@ fn protect_template_literals(value: &mut Value) {
     }
 }
 
+fn protect_condition_operands(group: &mut Value) {
+    if let Some(entries) = group.get_mut("conditions").and_then(Value::as_array_mut) {
+        for entry in entries {
+            protect_condition_operands(entry);
+            for key in ["left", "right"] {
+                if let Some(value) = entry.get_mut(key) {
+                    protect_template_literals(value);
+                }
+            }
+        }
+    }
+}
+
 // An existing node may apply per-item templates to parts of its config.
 // A whole-parameter result supplies literal data to those same fields.
 fn protect_bound_result(kind: &str, name: &str, spec: &Value, value: &mut Value) {
@@ -219,10 +232,10 @@ fn protect_bound_result(kind: &str, name: &str, spec: &Value, value: &mut Value)
         return;
     }
     let rows = match (kind, name) {
-        ("core.if" | "core.filter", "conditions") => value
-            .get_mut("conditions")
-            .and_then(Value::as_array_mut)
-            .map(|rows| (rows, &["left", "right"][..])),
+        ("core.if" | "core.filter", "conditions") => {
+            protect_condition_operands(value);
+            return;
+        }
         ("core.http", "headers" | "query" | "bodyFields") | ("core.respond", "headers") => value
             .as_array_mut()
             .map(|rows| (rows, &["name", "value"][..])),

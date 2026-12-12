@@ -8,7 +8,8 @@ import { AuthService } from '../src/gen/wormation/v1/auth_pb'
 import { TeamService } from '../src/gen/wormation/v1/team_pb'
 
 const admin = { email: 'smoke@example.test', password: 'browser-smoke-password' }
-const capture = process.env.GUIDE_SCREENSHOTS === '1'
+const captureOnly = process.env.GUIDE_SCREENSHOT
+const capture = process.env.GUIDE_SCREENSHOTS === '1' || !!captureOnly
 const guide = (page: Page) => page.getByRole('dialog', { name: 'User Guide' })
 const help = (page: Page) => page.getByRole('link', { name: 'Help', exact: true })
 
@@ -25,7 +26,7 @@ async function showHelp(page: Page, title: string) {
 }
 
 async function screenshot(page: Page, file: string, area: Locator, width: number, height: number) {
-  if (!capture) return
+  if (!capture || (captureOnly && file !== captureOnly)) return
   await page.evaluate(() => document.fonts.ready)
   const box = await area.boundingBox()
   if (!box) throw new Error(`Could not find screenshot area: ${file}`)
@@ -200,7 +201,7 @@ test('illustrated guide tasks preserve editor, library, and table context', asyn
   await page.getByRole('button', { name: 'Add a node after Limit' }).click()
   await page.getByRole('combobox', { name: 'Search nodes' }).fill('HTTP Request')
   await page.getByRole('option').filter({ has: page.getByText('HTTP Request', { exact: true }) }).click()
-  await page.getByLabel('URL', { exact: true }).fill('http://127.0.0.1:18382/error-with-body')
+  await page.getByLabel('URL', { exact: true }).fill(`http://127.0.0.1:${process.env.E2E_FIXTURE_PORT ?? 18382}/error-with-body`)
   await page.getByRole('button', { name: 'Save draft*', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Execute', exact: true }).click()

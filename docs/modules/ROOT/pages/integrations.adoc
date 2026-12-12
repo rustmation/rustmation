@@ -115,9 +115,13 @@ To read a table without writing SQL, choose *Select Rows*:
 . Browse or enter a PostgreSQL *Schema* (within the credential's database) or a MySQL
   or MariaDB *Database*, then choose a table or view. The catalog lists objects visible
   to the credential. You can enter names manually if discovery is unavailable.
-. Leave *Columns* empty for all columns, or add specific columns. Add filters and
-  choose whether to match all or any. You can map filter values from input; use a
-  JSON array or an expression returning an array for *In list*.
+. Leave *Columns* empty for all columns, or add them using *Select column*.
+  The column picker lists the columns visible to the credential. Use *Enter
+  column name manually* if discovery is unavailable. Under *Filters*, add
+  conditions and use *All (AND)*, *Any (OR)*, and *Add group* to choose which
+  rows match. You can map filter values from input; use a JSON array or an
+  expression returning an array for *In list*. The database filters the rows
+  before sorting and paging. In *Run SQL*, write the predicate in the SQL statement.
 . Add one or more sort columns in priority order, then set the row limit (100 by
   default, up to 1,000). Turn on *Paginate results* for one page per invocation.
   The primary key is added to the sort to break ties. If there is no primary key,
@@ -138,7 +142,12 @@ implicitly commit DDL. Each node execution has a 30-second timeout and returns a
 
 For MCP, use `begin_database_catalog` and `get_database_catalog` to discover names
 using a saved credential. Continue a catalog search with its `next_offset`. The
-node descriptors expose the same operations used in the editor.
+node descriptors expose the same operations used in the editor. Flat `filters`
+arrays retain `filterMatch` (`all` or `any`). A grouped `filters` object has
+`combinator` (`and` or `or`) and `children`; each child is another group or a
+condition with `column`, `operator`, and a `value` when required. Omit
+`filterMatch` for grouped filters. Upgrade servers and workers before deploying
+grouped queries; earlier workers only accept the flat array.
 
 == RSS Feed Read
 

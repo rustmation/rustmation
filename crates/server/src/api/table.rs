@@ -1,4 +1,4 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 use tonic::{Request, Response, Status};
 use wormation_app::internal_tables as application;
 use wormation_auth::Scope;
@@ -163,45 +163,130 @@ fn filter(input: pb::InternalRowFilter) -> Result<store::Filter, Status> {
     })
 }
 
+fn filter_pb(filter: store::Filter) -> pb::InternalRowFilter {
+    use store::FilterOperator::*;
+    let operator = match filter.operator {
+        Empty => pb::InternalFilterOperator::Empty,
+        NotEmpty => pb::InternalFilterOperator::NotEmpty,
+        IsTrue => pb::InternalFilterOperator::IsTrue,
+        IsFalse => pb::InternalFilterOperator::IsFalse,
+        Equal => pb::InternalFilterOperator::Equal,
+        Contains => pb::InternalFilterOperator::Contains,
+        Less => pb::InternalFilterOperator::Less,
+        Greater => pb::InternalFilterOperator::Greater,
+        Range => pb::InternalFilterOperator::Range,
+        StartsWith => pb::InternalFilterOperator::StartsWith,
+        EndsWith => pb::InternalFilterOperator::EndsWith,
+    };
+    pb::InternalRowFilter {
+        column_id: filter.column.to_string(),
+        operator: operator.into(),
+        value_json: if filter.operator.takes_value() {
+            filter.value.to_string()
+        } else {
+            String::new()
+        },
+        upper_json: if filter.operator == Range {
+            filter.upper.to_string()
+        } else {
+            String::new()
+        },
+    }
+}
+
+fn group_pb(group: &store::FilterGroup<store::Filter>) -> pb::InternalRowFilterGroup {
+    use pb::internal_row_filter_clause::Clause;
+    pb::InternalRowFilterGroup {
+        combinator: match group.combinator {
+            store::FilterCombinator::And => pb::InternalFilterCombinator::And,
+            store::FilterCombinator::Or => pb::InternalFilterCombinator::Or,
+        }
+        .into(),
+        children: group
+            .children()
+            .iter()
+            .map(|child| pb::InternalRowFilterClause {
+                clause: Some(match child {
+                    store::FilterClause::Condition(condition) => {
+                        Clause::Condition(filter_pb(condition.clone()))
+                    }
+                    store::FilterClause::Group(group) => Clause::Group(group_pb(group)),
+                }),
+            })
+            .collect(),
+    }
+}
+
+fn grouped(input: Option<pb::InternalRowFilterGroup>) -> Result<store::Filters, Status> {
+    fn decode(
+        input: pb::InternalRowFilterGroup,
+        path: &str,
+        depth: usize,
+        groups: &mut usize,
+        conditions: &mut usize,
+    ) -> Result<Value, Status> {
+        use pb::internal_row_filter_clause::Clause;
+        *groups += 1;
+        if depth > 4 || *groups > 16 {
+            return Err(Status::invalid_argument(format!(
+                "{path}: use at most 16 groups and four group levels"
+            )));
+        }
+        let combinator = match pb::InternalFilterCombinator::try_from(input.combinator) {
+            Ok(pb::InternalFilterCombinator::And) => "and",
+            Ok(pb::InternalFilterCombinator::Or) => "or",
+            _ => {
+                return Err(Status::invalid_argument(format!(
+                    "{path}: choose a combinator"
+                )));
+            }
+        };
+        let children = input
+            .children
+            .into_iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let path = format!("{path}.{}", index + 1);
+                match entry.clause {
+                    Some(Clause::Group(group)) => {
+                        decode(group, &path, depth + 1, groups, conditions)
+                    }
+                    Some(Clause::Condition(condition)) => {
+                        *conditions += 1;
+                        if *conditions > 64 {
+                            return Err(Status::invalid_argument(format!(
+                                "{path}: use at most 64 conditions"
+                            )));
+                        }
+                        filter(condition)
+                            .map(|filter| json!(filter))
+                            .map_err(|error| {
+                                Status::invalid_argument(format!("{path}: {}", error.message()))
+                            })
+                    }
+                    None => Err(Status::invalid_argument(format!(
+                        "{path}: choose a group or condition"
+                    ))),
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(json!({ "combinator": combinator, "children": children }))
+    }
+    let input = input.ok_or_else(|| Status::invalid_argument("provide a filter group"))?;
+    let value = decode(input, "filters", 1, &mut 0, &mut 0)?;
+    serde_json::from_value(value).map_err(|error| Status::invalid_argument(error.to_string()))
+}
+
 fn view_pb(view: store::View) -> pb::InternalTableView {
+    let (filters, filter_group) = match view.filters.0 {
+        store::Filters::Flat(filters) => (filters.into_iter().map(filter_pb).collect(), None),
+        store::Filters::Group(group) => (Vec::new(), Some(group_pb(&group))),
+    };
     pb::InternalTableView {
         id: view.id.to_string(),
         name: view.name,
-        filters: view
-            .filters
-            .0
-            .into_iter()
-            .map(|filter| {
-                use store::FilterOperator::*;
-                let operator = match filter.operator {
-                    Empty => pb::InternalFilterOperator::Empty,
-                    NotEmpty => pb::InternalFilterOperator::NotEmpty,
-                    IsTrue => pb::InternalFilterOperator::IsTrue,
-                    IsFalse => pb::InternalFilterOperator::IsFalse,
-                    Equal => pb::InternalFilterOperator::Equal,
-                    Contains => pb::InternalFilterOperator::Contains,
-                    Less => pb::InternalFilterOperator::Less,
-                    Greater => pb::InternalFilterOperator::Greater,
-                    Range => pb::InternalFilterOperator::Range,
-                    StartsWith => pb::InternalFilterOperator::StartsWith,
-                    EndsWith => pb::InternalFilterOperator::EndsWith,
-                };
-                pb::InternalRowFilter {
-                    column_id: filter.column.to_string(),
-                    operator: operator.into(),
-                    value_json: if filter.operator.takes_value() {
-                        filter.value.to_string()
-                    } else {
-                        String::new()
-                    },
-                    upper_json: if filter.operator == Range {
-                        filter.upper.to_string()
-                    } else {
-                        String::new()
-                    },
-                }
-            })
-            .collect(),
+        filters,
+        filter_group,
     }
 }
 
@@ -327,6 +412,35 @@ impl TableService for TableApi {
         }))
     }
 
+    async fn list_rows_with_filter_group(
+        &self,
+        req: Request<pb::ListRowsWithFilterGroupRequest>,
+    ) -> Result<Response<pb::ListRowsWithFilterGroupResponse>, Status> {
+        let tenant = auth::require_scope(&req, Scope::TablesRead)?.tenant_id;
+        let input = req.into_inner();
+        let page = application::list(
+            &self.0.pool,
+            tenant,
+            parse_id(&input.table_id)?,
+            &store::RowQuery {
+                limit: (input.limit > 0).then_some(input.limit as usize),
+                cursor: (!input.cursor.is_empty()).then_some(input.cursor),
+                filters: grouped(input.filter_group)?,
+                search: (!input.search.is_empty()).then_some(input.search),
+                label_column: optional_id(&input.label_column)?,
+            },
+            store::PAGE_BYTES,
+            true,
+        )
+        .await
+        .map_err(status)?;
+        Ok(Response::new(pb::ListRowsWithFilterGroupResponse {
+            rows: page.rows.into_iter().map(row_pb).collect(),
+            has_more: page.has_more,
+            next_cursor: page.next_cursor.unwrap_or_default(),
+        }))
+    }
+
     async fn get_row(
         &self,
         req: Request<pb::GetRowRequest>,
@@ -393,7 +507,47 @@ impl TableService for TableApi {
             .await
             .map_err(status)?;
         Ok(Response::new(pb::ListViewsResponse {
+            views: views
+                .into_iter()
+                .filter(|view| matches!(view.filters.0, store::Filters::Flat(_)))
+                .map(view_pb)
+                .collect(),
+        }))
+    }
+
+    async fn list_filter_views(
+        &self,
+        req: Request<pb::ListFilterViewsRequest>,
+    ) -> Result<Response<pb::ListFilterViewsResponse>, Status> {
+        let tenant = auth::require_scope(&req, Scope::TablesRead)?.tenant_id;
+        let views = store::list_views(&self.0.pool, tenant, parse_id(&req.get_ref().table_id)?)
+            .await
+            .map_err(status)?;
+        Ok(Response::new(pb::ListFilterViewsResponse {
             views: views.into_iter().map(view_pb).collect(),
+        }))
+    }
+
+    async fn create_filter_view(
+        &self,
+        req: Request<pb::CreateFilterViewRequest>,
+    ) -> Result<Response<pb::CreateFilterViewResponse>, Status> {
+        let principal = auth::require_scope(&req, Scope::TablesWrite)?.clone();
+        let input = req.into_inner();
+        let view = store::edit_view(
+            &self.0.pool,
+            principal.tenant_id,
+            principal.user_id,
+            parse_id(&input.table_id)?,
+            store::ViewEdit::Create {
+                name: input.name,
+                filters: grouped(input.filter_group)?,
+            },
+        )
+        .await
+        .map_err(status)?;
+        Ok(Response::new(pb::CreateFilterViewResponse {
+            view: view.map(view_pb),
         }))
     }
 
@@ -407,11 +561,12 @@ impl TableService for TableApi {
         let edit = match input.change {
             Some(Create(view)) => store::ViewEdit::Create {
                 name: view.name,
-                filters: view
-                    .filters
-                    .into_iter()
-                    .map(filter)
-                    .collect::<Result<_, _>>()?,
+                filters: store::Filters::Flat(
+                    view.filters
+                        .into_iter()
+                        .map(filter)
+                        .collect::<Result<_, _>>()?,
+                ),
             },
             Some(DeleteViewId(id)) => store::ViewEdit::Delete { id: parse_id(&id)? },
             None => return Err(Status::invalid_argument("select a saved view change")),

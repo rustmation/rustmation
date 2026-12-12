@@ -530,4 +530,8 @@ If, Filter and Switch use the same condition editor.
 Each condition compares a *left* value (usually `{{ $json.field }}`) with a *right* value using an operator:
 equality, contains, starts/ends with, regex, `>`, `≥`, `<`, `≤`, is empty, is true/false, exists.
 Numbers compare numerically, also when one side is a string holding a number (`"18"`).
-Several conditions are combined with *All (AND)* or *Any (OR)*.
+Combine conditions with *All (AND)* or *Any (OR)*, and select *Add group*
+to nest conditions that use a different combinator. A condition list without
+any entries matches every item. Editing the conditions within a Switch rule
+keeps that rule’s output port and connections. Upgrade servers and workers
+before publishing workflows that use nested conditions.

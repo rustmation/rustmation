@@ -636,7 +636,15 @@ impl Node for Database {
                     {"operation":"select","namespace":if matches!(self, Self::Postgres) {"public"} else {"shop"},
                      "relation":"orders","columns":["id","status"],
                      "filters":[{"column":"status","operator":"eq","value":"paid"}],"filterMatch":"all",
-                     "sort":[{"column":"id","direction":"asc"}],"limit":100,"pagination":true,"offset":0}
+                     "sort":[{"column":"id","direction":"asc"}],"limit":100,"pagination":true,"offset":0},
+                    {"operation":"select","namespace":if matches!(self, Self::Postgres) {"public"} else {"shop"},
+                     "relation":"orders","filters":{"combinator":"and","children":[
+                        {"combinator":"or","children":[
+                            {"column":"status","operator":"eq","value":"paid"},
+                            {"column":"status","operator":"eq","value":"queued"}
+                        ]},
+                        {"column":"archived_at","operator":"isNull"}
+                     ]}}
                 ],
                 "fields":[
                 {"name":"credential","label":"Database credential","type":"credential","required":true},
@@ -681,6 +689,17 @@ impl Node for Database {
             ) {
                 return Err("select Once or For each input item".into());
             }
+        }
+        Ok(())
+    }
+
+    fn check_config_with_bindings(
+        &self,
+        config: &Value,
+        bindings: &Map<String, Value>,
+    ) -> Result<(), String> {
+        if operation(config) == "select" {
+            select::Selection::check_bound_filters(*self, config, bindings)?;
         }
         Ok(())
     }

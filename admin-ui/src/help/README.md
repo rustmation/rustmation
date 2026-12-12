@@ -14,6 +14,8 @@ root with Docker and Playwright Chromium available:
 GUIDE_SCREENSHOTS=1 just test-e2e user-guide.spec.ts --grep 'illustrated guide tasks'
 ```
 
+Set `GUIDE_SCREENSHOT` to a single image filename to refresh just that crop.
+
 The test seeds a sample order flow, a failed HTTP Request to the local fixture,
 a Library draft, and a Requests table. It captures the relevant controls in
 the light theme. Review the crops and their captions after regeneration, and

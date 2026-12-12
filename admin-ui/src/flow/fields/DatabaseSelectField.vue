@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { type Config, parameterExpression } from '../schema'
 import DatabaseCatalogPicker from './DatabaseCatalogPicker.vue'
+import DatabaseFiltersField from './DatabaseFiltersField.vue'
 import ExpressionModeField from './ExpressionModeField.vue'
 
 const props = defineProps<{
@@ -20,28 +21,11 @@ const props = defineProps<{
   readonly?: boolean
 }>()
 const emit = defineEmits<{ change: [Partial<Config>]; binding: [name: string, value?: string] }>()
-const operators = [
-  { value: 'eq', label: 'Equals' },
-  { value: 'ne', label: 'Does not equal' },
-  { value: 'lt', label: 'Less than' },
-  { value: 'lte', label: 'Less than or equal' },
-  { value: 'gt', label: 'Greater than' },
-  { value: 'gte', label: 'Greater than or equal' },
-  { value: 'in', label: 'In list' },
-  { value: 'isNull', label: 'Is null' },
-  { value: 'isNotNull', label: 'Is not null' },
-]
-const matches = [{ value: 'all', label: 'Match all' }, { value: 'any', label: 'Match any' }]
 const directions = [{ value: 'asc', label: 'Ascending' }, { value: 'desc', label: 'Descending' }]
-type Filter = { column: string; operator: string; value?: unknown }
 type Sort = { column: string; direction: string }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function isFilter(value: unknown): value is Filter {
-  return isRecord(value) && typeof value.column === 'string' && typeof value.operator === 'string'
 }
 
 function isSort(value: unknown): value is Sort {
@@ -50,7 +34,6 @@ function isSort(value: unknown): value is Sort {
 
 const columns = computed(() => Array.isArray(props.config.columns)
   ? props.config.columns.filter((value): value is string => typeof value === 'string') : [])
-const filters = computed(() => Array.isArray(props.config.filters) ? props.config.filters.filter(isFilter) : [])
 const sort = computed(() => Array.isArray(props.config.sort) ? props.config.sort.filter(isSort) : [])
 const browse = computed(() => props.namespace && props.relation ? props.credential : undefined)
 const offset = computed(() => typeof props.config.offset === 'string' || typeof props.config.offset === 'number'
@@ -74,21 +57,6 @@ function moveSort(index: number, direction: number) {
   emit('change', { sort: rows })
 }
 
-function valueText(value: unknown): string {
-  if (value === undefined) return ''
-  if (typeof value === 'string' && value.includes('{{')) return value
-  return JSON.stringify(value) ?? ''
-}
-
-function plainFilterValue(text: string): unknown {
-  let value: unknown = text
-  try { value = JSON.parse(text) } catch { /* Plain text and expressions are valid filter values. */ }
-  return value
-}
-
-function commitFilterValue(event: Event, update: (value: unknown) => void) {
-  if (event.target instanceof HTMLInputElement) update(plainFilterValue(event.target.value))
-}
 </script>
 
 <template>
@@ -153,117 +121,17 @@ function commitFilterValue(event: Event, update: (value: unknown) => void) {
       </ExpressionModeField>
     </fieldset>
 
-    <fieldset class="grid gap-2">
-      <legend class="mb-1 text-sm font-medium">
-        Filters
-      </legend>
-      <ExpressionModeField
-        v-if="filters.length > 1 || parameterExpression(config, 'filters') !== undefined"
-        :node-id="nodeId"
-        :run-id="runId"
-        :input-id="`${nodeId}-database-filter-match`"
-        label="Match filters"
-        runtime-type="select"
-        :model-value="config.filterMatch === 'any' ? 'any' : 'all'"
-        :binding="parameterExpression(config, 'filterMatch')"
-        :readonly="readonly"
-        @update:binding="emit('binding', 'filterMatch', $event)"
-      >
-        <SimpleSelect
-          :id="`${nodeId}-database-filter-match`"
-          aria-label="Match filters"
-          :model-value="config.filterMatch === 'any' ? 'any' : 'all'"
-          :options="matches"
-          @update:model-value="emit('change', { filterMatch: $event })"
-        />
-      </ExpressionModeField>
-      <ExpressionModeField
-        :node-id="nodeId"
-        :run-id="runId"
-        :input-id="`${nodeId}-database-filters`"
-        label="Filters"
-        runtime-type="array"
-        :model-value="filters"
-        :binding="parameterExpression(config, 'filters')"
-        :readonly="readonly"
-        @update:binding="emit('binding', 'filters', $event)"
-      >
-        <div class="grid gap-2">
-          <div
-            v-for="(filter, i) in filters"
-            :key="i"
-            class="grid gap-1 rounded-md border p-2"
-          >
-            <div class="flex items-start gap-1">
-              <DatabaseCatalogPicker
-                class="flex-1"
-                label="Filter column"
-                :model-value="filter.column"
-                :credential="browse"
-                :namespace="namespace"
-                :relation="relation"
-                :readonly="readonly"
-                @update:model-value="changeRow('filters', filters, i, { ...filter, column: $event ?? '' })"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Remove filter"
-                @click="removeRow('filters', filters, i)"
-              >
-                <X />
-              </Button>
-            </div>
-            <SimpleSelect
-              aria-label="Filter operator"
-              :model-value="filter.operator"
-              :options="operators"
-              @update:model-value="changeRow('filters', filters, i, { ...filter, operator: $event ?? 'eq' })"
-            />
-            <template
-              v-if="filter.operator !== 'isNull' && filter.operator !== 'isNotNull'"
-            >
-              <ExpressionModeField
-                v-if="!readonly"
-                :node-id="nodeId"
-                :run-id="runId"
-                :input-id="`${nodeId}-database-filter-${i}`"
-                :model-value="filter.value"
-                label="Filter value"
-                @update:model-value="changeRow('filters', filters, i, { ...filter, value: $event })"
-              >
-                <template #default="{ value, update }">
-                  <Input
-                    :id="`${nodeId}-database-filter-${i}`"
-                    aria-label="Filter value"
-                    :model-value="valueText(value)"
-                    :placeholder="filter.operator === 'in' ? '[1, 2, 3]' : 'Value'"
-                    class="h-8"
-                    @change="commitFilterValue($event, update)"
-                  />
-                </template>
-              </ExpressionModeField>
-              <Input
-                v-else
-                :model-value="valueText(filter.value)"
-                class="h-8"
-                readonly
-              />
-            </template>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="justify-self-start"
-            @click="emit('change', { filters: [...filters, { column: '', operator: 'eq', value: '' }] })"
-          >
-            <Plus /> Add filter
-          </Button>
-        </div>
-      </ExpressionModeField>
-    </fieldset>
+    <DatabaseFiltersField
+      :config="config"
+      :node-id="nodeId"
+      :run-id="runId"
+      :readonly="readonly"
+      :credential="browse"
+      :namespace="namespace"
+      :relation="relation"
+      @change="emit('change', $event)"
+      @binding="(field, value) => emit('binding', field, value)"
+    />
 
     <fieldset class="grid gap-2">
       <legend class="mb-1 text-sm font-medium">

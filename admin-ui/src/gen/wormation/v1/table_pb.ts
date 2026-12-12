@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file wormation/v1/table.proto.
  */
 export const file_wormation_v1_table: GenFile = /*@__PURE__*/
-  fileDesc("Chh3b3JtYXRpb24vdjEvdGFibGUucHJvdG8SDHdvcm1hdGlvbi52MSKeAQoSSW50ZXJuYWxDb2x1bW5TcGVjEgwKBG5hbWUYASABKAkSLgoEa2luZBgCIAEoDjIgLndvcm1hdGlvbi52MS5JbnRlcm5hbENvbHVtbktpbmQSEwoGbGVuZ3RoGAMgASgFSACIAQESFAoMdGFyZ2V0X3RhYmxlGAQgASgJEhQKDGxhYmVsX2NvbHVtbhgFIAEoCUIJCgdfbGVuZ3RoIlkKDkludGVybmFsQ29sdW1uEgoKAmlkGAEgASgJEgsKA2tleRgCIAEoCRIuCgRzcGVjGAMgASgLMiAud29ybWF0aW9uLnYxLkludGVybmFsQ29sdW1uU3BlYyI7Cg1JbnRlcm5hbFRhYmxlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcmV2aXNpb24YAyABKAUicAoTSW50ZXJuYWxUYWJsZVNjaGVtYRIqCgV0YWJsZRgBIAEoCzIbLndvcm1hdGlvbi52MS5JbnRlcm5hbFRhYmxlEi0KB2NvbHVtbnMYAiADKAsyHC53b3JtYXRpb24udjEuSW50ZXJuYWxDb2x1bW4ikQIKC0ludGVybmFsUm93EgoKAmlkGAEgASgJEhAKCHJldmlzaW9uGAIgASgFEj4KC3ZhbHVlc19qc29uGAMgAygLMikud29ybWF0aW9uLnYxLkludGVybmFsUm93LlZhbHVlc0pzb25FbnRyeRI+CgtsaW5rX2xhYmVscxgEIAMoCzIpLndvcm1hdGlvbi52MS5JbnRlcm5hbFJvdy5MaW5rTGFiZWxzRW50cnkaMQoPVmFsdWVzSnNvbkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaMQoPTGlua0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiIwoRTGlzdFRhYmxlc1JlcXVlc3QSDgoGc2VhcmNoGAEgASgJIkEKEkxpc3RUYWJsZXNSZXNwb25zZRIrCgZ0YWJsZXMYASADKAsyGy53b3JtYXRpb24udjEuSW50ZXJuYWxUYWJsZSIjCg9HZXRUYWJsZVJlcXVlc3QSEAoIdGFibGVfaWQYASABKAkiRQoQR2V0VGFibGVSZXNwb25zZRIxCgZzY2hlbWEYASABKAsyIS53b3JtYXRpb24udjEuSW50ZXJuYWxUYWJsZVNjaGVtYSIwChRSZW5hbWVJbnRlcm5hbENvbHVtbhIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIqkCChBFZGl0VGFibGVSZXF1ZXN0EhAKCHRhYmxlX2lkGAEgASgJEhUKCHJldmlzaW9uGAIgASgFSAGIAQESFQoLY3JlYXRlX25hbWUYAyABKAlIABIVCgtyZW5hbWVfbmFtZRgEIAEoCUgAEhYKDGRlbGV0ZV90YWJsZRgFIAEoCEgAEjYKCmFkZF9jb2x1bW4YBiABKAsyIC53b3JtYXRpb24udjEuSW50ZXJuYWxDb2x1bW5TcGVjSAASOwoNcmVuYW1lX2NvbHVtbhgHIAEoCzIiLndvcm1hdGlvbi52MS5SZW5hbWVJbnRlcm5hbENvbHVtbkgAEhoKEGRlbGV0ZV9jb2x1bW5faWQYCCABKAlIAEIICgZjaGFuZ2VCCwoJX3JldmlzaW9uIkYKEUVkaXRUYWJsZVJlc3BvbnNlEjEKBnNjaGVtYRgBIAEoCzIhLndvcm1hdGlvbi52MS5JbnRlcm5hbFRhYmxlU2NoZW1hIoYBChFJbnRlcm5hbFJvd0ZpbHRlchIRCgljb2x1bW5faWQYASABKAkSNgoIb3BlcmF0b3IYAiABKA4yJC53b3JtYXRpb24udjEuSW50ZXJuYWxGaWx0ZXJPcGVyYXRvchISCgp2YWx1ZV9qc29uGAMgASgJEhIKCnVwcGVyX2pzb24YBCABKAkiXwoRSW50ZXJuYWxUYWJsZVZpZXcSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIwCgdmaWx0ZXJzGAMgAygLMh8ud29ybWF0aW9uLnYxLkludGVybmFsUm93RmlsdGVyIiQKEExpc3RWaWV3c1JlcXVlc3QSEAoIdGFibGVfaWQYASABKAkiQwoRTGlzdFZpZXdzUmVzcG9uc2USLgoFdmlld3MYASADKAsyHy53b3JtYXRpb24udjEuSW50ZXJuYWxUYWJsZVZpZXciWQoXQ3JlYXRlSW50ZXJuYWxUYWJsZVZpZXcSDAoEbmFtZRgBIAEoCRIwCgdmaWx0ZXJzGAIgAygLMh8ud29ybWF0aW9uLnYxLkludGVybmFsUm93RmlsdGVyIoABCg9FZGl0Vmlld1JlcXVlc3QSEAoIdGFibGVfaWQYASABKAkSNwoGY3JlYXRlGAIgASgLMiUud29ybWF0aW9uLnYxLkNyZWF0ZUludGVybmFsVGFibGVWaWV3SAASGAoOZGVsZXRlX3ZpZXdfaWQYAyABKAlIAEIICgZjaGFuZ2UiQQoQRWRpdFZpZXdSZXNwb25zZRItCgR2aWV3GAEgASgLMh8ud29ybWF0aW9uLnYxLkludGVybmFsVGFibGVWaWV3IpoBCg9MaXN0Um93c1JlcXVlc3QSEAoIdGFibGVfaWQYASABKAkSDQoFbGltaXQYAiABKA0SDgoGY3Vyc29yGAMgASgJEjAKB2ZpbHRlcnMYBCADKAsyHy53b3JtYXRpb24udjEuSW50ZXJuYWxSb3dGaWx0ZXISDgoGc2VhcmNoGAUgASgJEhQKDGxhYmVsX2NvbHVtbhgGIAEoCSJiChBMaXN0Um93c1Jlc3BvbnNlEicKBHJvd3MYASADKAsyGS53b3JtYXRpb24udjEuSW50ZXJuYWxSb3cSEAoIaGFzX21vcmUYAiABKAgSEwoLbmV4dF9jdXJzb3IYAyABKAkiMQoNR2V0Um93UmVxdWVzdBIQCgh0YWJsZV9pZBgBIAEoCRIOCgZyb3dfaWQYAiABKAkiOAoOR2V0Um93UmVzcG9uc2USJgoDcm93GAEgASgLMhkud29ybWF0aW9uLnYxLkludGVybmFsUm93IpsBChFJbnRlcm5hbENlbGxQYXRjaBJECgt2YWx1ZXNfanNvbhgBIAMoCzIvLndvcm1hdGlvbi52MS5JbnRlcm5hbENlbGxQYXRjaC5WYWx1ZXNKc29uRW50cnkSDQoFY2xlYXIYAiADKAkaMQoPVmFsdWVzSnNvbkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi2AEKDkVkaXRSb3dSZXF1ZXN0EhAKCHRhYmxlX2lkGAEgASgJEg4KBnJvd19pZBgCIAEoCRIVCghyZXZpc2lvbhgDIAEoBUgBiAEBEjEKBmNyZWF0ZRgEIAEoCzIfLndvcm1hdGlvbi52MS5JbnRlcm5hbENlbGxQYXRjaEgAEjEKBnVwZGF0ZRgFIAEoCzIfLndvcm1hdGlvbi52MS5JbnRlcm5hbENlbGxQYXRjaEgAEhAKBmRlbGV0ZRgGIAEoCEgAQggKBmNoYW5nZUILCglfcmV2aXNpb24iOQoPRWRpdFJvd1Jlc3BvbnNlEiYKA3JvdxgBIAEoCzIZLndvcm1hdGlvbi52MS5JbnRlcm5hbFJvdyrfAwoSSW50ZXJuYWxDb2x1bW5LaW5kEiQKIElOVEVSTkFMX0NPTFVNTl9LSU5EX1VOU1BFQ0lGSUVEEAASHAoYSU5URVJOQUxfQ09MVU1OX0tJTkRfSU5UEAESHwobSU5URVJOQUxfQ09MVU1OX0tJTkRfQklHSU5UEAISHgoaSU5URVJOQUxfQ09MVU1OX0tJTkRfRkxPQVQQAxIgChxJTlRFUk5BTF9DT0xVTU5fS0lORF9CT09MRUFOEAQSIAocSU5URVJOQUxfQ09MVU1OX0tJTkRfVkFSQ0hBUhAFEh0KGUlOVEVSTkFMX0NPTFVNTl9LSU5EX1RFWFQQBhIdChlJTlRFUk5BTF9DT0xVTU5fS0lORF9KU09OEAcSHQoZSU5URVJOQUxfQ09MVU1OX0tJTkRfREFURRAIEiEKHUlOVEVSTkFMX0NPTFVNTl9LSU5EX0RBVEVUSU1FEAkSIgoeSU5URVJOQUxfQ09MVU1OX0tJTkRfVElNRVNUQU1QEAoSHQoZSU5URVJOQUxfQ09MVU1OX0tJTkRfVElNRRALEh4KGklOVEVSTkFMX0NPTFVNTl9LSU5EX01PTkVZEAwSHQoZSU5URVJOQUxfQ09MVU1OX0tJTkRfTElOSxANKuUDChZJbnRlcm5hbEZpbHRlck9wZXJhdG9yEigKJElOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9VTlNQRUNJRklFRBAAEiIKHklOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9FTVBUWRABEiYKIklOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9OT1RfRU1QVFkQAhIkCiBJTlRFUk5BTF9GSUxURVJfT1BFUkFUT1JfSVNfVFJVRRADEiUKIUlOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9JU19GQUxTRRAEEiIKHklOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9FUVVBTBAFEiUKIUlOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9DT05UQUlOUxAGEiEKHUlOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9MRVNTEAcSJAogSU5URVJOQUxfRklMVEVSX09QRVJBVE9SX0dSRUFURVIQCBIiCh5JTlRFUk5BTF9GSUxURVJfT1BFUkFUT1JfUkFOR0UQCRIoCiRJTlRFUk5BTF9GSUxURVJfT1BFUkFUT1JfU1RBUlRTX1dJVEgQChImCiJJTlRFUk5BTF9GSUxURVJfT1BFUkFUT1JfRU5EU19XSVRIEAsy6QQKDFRhYmxlU2VydmljZRJPCgpMaXN0VGFibGVzEh8ud29ybWF0aW9uLnYxLkxpc3RUYWJsZXNSZXF1ZXN0GiAud29ybWF0aW9uLnYxLkxpc3RUYWJsZXNSZXNwb25zZRJJCghHZXRUYWJsZRIdLndvcm1hdGlvbi52MS5HZXRUYWJsZVJlcXVlc3QaHi53b3JtYXRpb24udjEuR2V0VGFibGVSZXNwb25zZRJMCglFZGl0VGFibGUSHi53b3JtYXRpb24udjEuRWRpdFRhYmxlUmVxdWVzdBofLndvcm1hdGlvbi52MS5FZGl0VGFibGVSZXNwb25zZRJJCghMaXN0Um93cxIdLndvcm1hdGlvbi52MS5MaXN0Um93c1JlcXVlc3QaHi53b3JtYXRpb24udjEuTGlzdFJvd3NSZXNwb25zZRJDCgZHZXRSb3cSGy53b3JtYXRpb24udjEuR2V0Um93UmVxdWVzdBocLndvcm1hdGlvbi52MS5HZXRSb3dSZXNwb25zZRJGCgdFZGl0Um93Ehwud29ybWF0aW9uLnYxLkVkaXRSb3dSZXF1ZXN0Gh0ud29ybWF0aW9uLnYxLkVkaXRSb3dSZXNwb25zZRJMCglMaXN0Vmlld3MSHi53b3JtYXRpb24udjEuTGlzdFZpZXdzUmVxdWVzdBofLndvcm1hdGlvbi52MS5MaXN0Vmlld3NSZXNwb25zZRJJCghFZGl0VmlldxIdLndvcm1hdGlvbi52MS5FZGl0Vmlld1JlcXVlc3QaHi53b3JtYXRpb24udjEuRWRpdFZpZXdSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("Chh3b3JtYXRpb24vdjEvdGFibGUucHJvdG8SDHdvcm1hdGlvbi52MSKeAQoSSW50ZXJuYWxDb2x1bW5TcGVjEgwKBG5hbWUYASABKAkSLgoEa2luZBgCIAEoDjIgLndvcm1hdGlvbi52MS5JbnRlcm5hbENvbHVtbktpbmQSEwoGbGVuZ3RoGAMgASgFSACIAQESFAoMdGFyZ2V0X3RhYmxlGAQgASgJEhQKDGxhYmVsX2NvbHVtbhgFIAEoCUIJCgdfbGVuZ3RoIlkKDkludGVybmFsQ29sdW1uEgoKAmlkGAEgASgJEgsKA2tleRgCIAEoCRIuCgRzcGVjGAMgASgLMiAud29ybWF0aW9uLnYxLkludGVybmFsQ29sdW1uU3BlYyI7Cg1JbnRlcm5hbFRhYmxlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcmV2aXNpb24YAyABKAUicAoTSW50ZXJuYWxUYWJsZVNjaGVtYRIqCgV0YWJsZRgBIAEoCzIbLndvcm1hdGlvbi52MS5JbnRlcm5hbFRhYmxlEi0KB2NvbHVtbnMYAiADKAsyHC53b3JtYXRpb24udjEuSW50ZXJuYWxDb2x1bW4ikQIKC0ludGVybmFsUm93EgoKAmlkGAEgASgJEhAKCHJldmlzaW9uGAIgASgFEj4KC3ZhbHVlc19qc29uGAMgAygLMikud29ybWF0aW9uLnYxLkludGVybmFsUm93LlZhbHVlc0pzb25FbnRyeRI+CgtsaW5rX2xhYmVscxgEIAMoCzIpLndvcm1hdGlvbi52MS5JbnRlcm5hbFJvdy5MaW5rTGFiZWxzRW50cnkaMQoPVmFsdWVzSnNvbkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaMQoPTGlua0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiIwoRTGlzdFRhYmxlc1JlcXVlc3QSDgoGc2VhcmNoGAEgASgJIkEKEkxpc3RUYWJsZXNSZXNwb25zZRIrCgZ0YWJsZXMYASADKAsyGy53b3JtYXRpb24udjEuSW50ZXJuYWxUYWJsZSIjCg9HZXRUYWJsZVJlcXVlc3QSEAoIdGFibGVfaWQYASABKAkiRQoQR2V0VGFibGVSZXNwb25zZRIxCgZzY2hlbWEYASABKAsyIS53b3JtYXRpb24udjEuSW50ZXJuYWxUYWJsZVNjaGVtYSIwChRSZW5hbWVJbnRlcm5hbENvbHVtbhIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIqkCChBFZGl0VGFibGVSZXF1ZXN0EhAKCHRhYmxlX2lkGAEgASgJEhUKCHJldmlzaW9uGAIgASgFSAGIAQESFQoLY3JlYXRlX25hbWUYAyABKAlIABIVCgtyZW5hbWVfbmFtZRgEIAEoCUgAEhYKDGRlbGV0ZV90YWJsZRgFIAEoCEgAEjYKCmFkZF9jb2x1bW4YBiABKAsyIC53b3JtYXRpb24udjEuSW50ZXJuYWxDb2x1bW5TcGVjSAASOwoNcmVuYW1lX2NvbHVtbhgHIAEoCzIiLndvcm1hdGlvbi52MS5SZW5hbWVJbnRlcm5hbENvbHVtbkgAEhoKEGRlbGV0ZV9jb2x1bW5faWQYCCABKAlIAEIICgZjaGFuZ2VCCwoJX3JldmlzaW9uIkYKEUVkaXRUYWJsZVJlc3BvbnNlEjEKBnNjaGVtYRgBIAEoCzIhLndvcm1hdGlvbi52MS5JbnRlcm5hbFRhYmxlU2NoZW1hIoYBChFJbnRlcm5hbFJvd0ZpbHRlchIRCgljb2x1bW5faWQYASABKAkSNgoIb3BlcmF0b3IYAiABKA4yJC53b3JtYXRpb24udjEuSW50ZXJuYWxGaWx0ZXJPcGVyYXRvchISCgp2YWx1ZV9qc29uGAMgASgJEhIKCnVwcGVyX2pzb24YBCABKAkikAEKF0ludGVybmFsUm93RmlsdGVyQ2xhdXNlEjQKCWNvbmRpdGlvbhgBIAEoCzIfLndvcm1hdGlvbi52MS5JbnRlcm5hbFJvd0ZpbHRlckgAEjUKBWdyb3VwGAIgASgLMiQud29ybWF0aW9uLnYxLkludGVybmFsUm93RmlsdGVyR3JvdXBIAEIICgZjbGF1c2UijQEKFkludGVybmFsUm93RmlsdGVyR3JvdXASOgoKY29tYmluYXRvchgBIAEoDjImLndvcm1hdGlvbi52MS5JbnRlcm5hbEZpbHRlckNvbWJpbmF0b3ISNwoIY2hpbGRyZW4YAiADKAsyJS53b3JtYXRpb24udjEuSW50ZXJuYWxSb3dGaWx0ZXJDbGF1c2UimwEKEUludGVybmFsVGFibGVWaWV3EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSMAoHZmlsdGVycxgDIAMoCzIfLndvcm1hdGlvbi52MS5JbnRlcm5hbFJvd0ZpbHRlchI6CgxmaWx0ZXJfZ3JvdXAYBCABKAsyJC53b3JtYXRpb24udjEuSW50ZXJuYWxSb3dGaWx0ZXJHcm91cCIkChBMaXN0Vmlld3NSZXF1ZXN0EhAKCHRhYmxlX2lkGAEgASgJIkMKEUxpc3RWaWV3c1Jlc3BvbnNlEi4KBXZpZXdzGAEgAygLMh8ud29ybWF0aW9uLnYxLkludGVybmFsVGFibGVWaWV3IlkKF0NyZWF0ZUludGVybmFsVGFibGVWaWV3EgwKBG5hbWUYASABKAkSMAoHZmlsdGVycxgCIAMoCzIfLndvcm1hdGlvbi52MS5JbnRlcm5hbFJvd0ZpbHRlciKAAQoPRWRpdFZpZXdSZXF1ZXN0EhAKCHRhYmxlX2lkGAEgASgJEjcKBmNyZWF0ZRgCIAEoCzIlLndvcm1hdGlvbi52MS5DcmVhdGVJbnRlcm5hbFRhYmxlVmlld0gAEhgKDmRlbGV0ZV92aWV3X2lkGAMgASgJSABCCAoGY2hhbmdlIkEKEEVkaXRWaWV3UmVzcG9uc2USLQoEdmlldxgBIAEoCzIfLndvcm1hdGlvbi52MS5JbnRlcm5hbFRhYmxlVmlldyJ1ChdDcmVhdGVGaWx0ZXJWaWV3UmVxdWVzdBIQCgh0YWJsZV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEjoKDGZpbHRlcl9ncm91cBgDIAEoCzIkLndvcm1hdGlvbi52MS5JbnRlcm5hbFJvd0ZpbHRlckdyb3VwIkkKGENyZWF0ZUZpbHRlclZpZXdSZXNwb25zZRItCgR2aWV3GAEgASgLMh8ud29ybWF0aW9uLnYxLkludGVybmFsVGFibGVWaWV3IioKFkxpc3RGaWx0ZXJWaWV3c1JlcXVlc3QSEAoIdGFibGVfaWQYASABKAkiSQoXTGlzdEZpbHRlclZpZXdzUmVzcG9uc2USLgoFdmlld3MYASADKAsyHy53b3JtYXRpb24udjEuSW50ZXJuYWxUYWJsZVZpZXcimgEKD0xpc3RSb3dzUmVxdWVzdBIQCgh0YWJsZV9pZBgBIAEoCRINCgVsaW1pdBgCIAEoDRIOCgZjdXJzb3IYAyABKAkSMAoHZmlsdGVycxgEIAMoCzIfLndvcm1hdGlvbi52MS5JbnRlcm5hbFJvd0ZpbHRlchIOCgZzZWFyY2gYBSABKAkSFAoMbGFiZWxfY29sdW1uGAYgASgJImIKEExpc3RSb3dzUmVzcG9uc2USJwoEcm93cxgBIAMoCzIZLndvcm1hdGlvbi52MS5JbnRlcm5hbFJvdxIQCghoYXNfbW9yZRgCIAEoCBITCgtuZXh0X2N1cnNvchgDIAEoCSKzAQoeTGlzdFJvd3NXaXRoRmlsdGVyR3JvdXBSZXF1ZXN0EhAKCHRhYmxlX2lkGAEgASgJEg0KBWxpbWl0GAIgASgNEg4KBmN1cnNvchgDIAEoCRI6CgxmaWx0ZXJfZ3JvdXAYBCABKAsyJC53b3JtYXRpb24udjEuSW50ZXJuYWxSb3dGaWx0ZXJHcm91cBIOCgZzZWFyY2gYBSABKAkSFAoMbGFiZWxfY29sdW1uGAYgASgJInEKH0xpc3RSb3dzV2l0aEZpbHRlckdyb3VwUmVzcG9uc2USJwoEcm93cxgBIAMoCzIZLndvcm1hdGlvbi52MS5JbnRlcm5hbFJvdxIQCghoYXNfbW9yZRgCIAEoCBITCgtuZXh0X2N1cnNvchgDIAEoCSIxCg1HZXRSb3dSZXF1ZXN0EhAKCHRhYmxlX2lkGAEgASgJEg4KBnJvd19pZBgCIAEoCSI4Cg5HZXRSb3dSZXNwb25zZRImCgNyb3cYASABKAsyGS53b3JtYXRpb24udjEuSW50ZXJuYWxSb3cimwEKEUludGVybmFsQ2VsbFBhdGNoEkQKC3ZhbHVlc19qc29uGAEgAygLMi8ud29ybWF0aW9uLnYxLkludGVybmFsQ2VsbFBhdGNoLlZhbHVlc0pzb25FbnRyeRINCgVjbGVhchgCIAMoCRoxCg9WYWx1ZXNKc29uRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASLYAQoORWRpdFJvd1JlcXVlc3QSEAoIdGFibGVfaWQYASABKAkSDgoGcm93X2lkGAIgASgJEhUKCHJldmlzaW9uGAMgASgFSAGIAQESMQoGY3JlYXRlGAQgASgLMh8ud29ybWF0aW9uLnYxLkludGVybmFsQ2VsbFBhdGNoSAASMQoGdXBkYXRlGAUgASgLMh8ud29ybWF0aW9uLnYxLkludGVybmFsQ2VsbFBhdGNoSAASEAoGZGVsZXRlGAYgASgISABCCAoGY2hhbmdlQgsKCV9yZXZpc2lvbiI5Cg9FZGl0Um93UmVzcG9uc2USJgoDcm93GAEgASgLMhkud29ybWF0aW9uLnYxLkludGVybmFsUm93Kt8DChJJbnRlcm5hbENvbHVtbktpbmQSJAogSU5URVJOQUxfQ09MVU1OX0tJTkRfVU5TUEVDSUZJRUQQABIcChhJTlRFUk5BTF9DT0xVTU5fS0lORF9JTlQQARIfChtJTlRFUk5BTF9DT0xVTU5fS0lORF9CSUdJTlQQAhIeChpJTlRFUk5BTF9DT0xVTU5fS0lORF9GTE9BVBADEiAKHElOVEVSTkFMX0NPTFVNTl9LSU5EX0JPT0xFQU4QBBIgChxJTlRFUk5BTF9DT0xVTU5fS0lORF9WQVJDSEFSEAUSHQoZSU5URVJOQUxfQ09MVU1OX0tJTkRfVEVYVBAGEh0KGUlOVEVSTkFMX0NPTFVNTl9LSU5EX0pTT04QBxIdChlJTlRFUk5BTF9DT0xVTU5fS0lORF9EQVRFEAgSIQodSU5URVJOQUxfQ09MVU1OX0tJTkRfREFURVRJTUUQCRIiCh5JTlRFUk5BTF9DT0xVTU5fS0lORF9USU1FU1RBTVAQChIdChlJTlRFUk5BTF9DT0xVTU5fS0lORF9USU1FEAsSHgoaSU5URVJOQUxfQ09MVU1OX0tJTkRfTU9ORVkQDBIdChlJTlRFUk5BTF9DT0xVTU5fS0lORF9MSU5LEA0q5QMKFkludGVybmFsRmlsdGVyT3BlcmF0b3ISKAokSU5URVJOQUxfRklMVEVSX09QRVJBVE9SX1VOU1BFQ0lGSUVEEAASIgoeSU5URVJOQUxfRklMVEVSX09QRVJBVE9SX0VNUFRZEAESJgoiSU5URVJOQUxfRklMVEVSX09QRVJBVE9SX05PVF9FTVBUWRACEiQKIElOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9JU19UUlVFEAMSJQohSU5URVJOQUxfRklMVEVSX09QRVJBVE9SX0lTX0ZBTFNFEAQSIgoeSU5URVJOQUxfRklMVEVSX09QRVJBVE9SX0VRVUFMEAUSJQohSU5URVJOQUxfRklMVEVSX09QRVJBVE9SX0NPTlRBSU5TEAYSIQodSU5URVJOQUxfRklMVEVSX09QRVJBVE9SX0xFU1MQBxIkCiBJTlRFUk5BTF9GSUxURVJfT1BFUkFUT1JfR1JFQVRFUhAIEiIKHklOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9SQU5HRRAJEigKJElOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9TVEFSVFNfV0lUSBAKEiYKIklOVEVSTkFMX0ZJTFRFUl9PUEVSQVRPUl9FTkRTX1dJVEgQCyqNAQoYSW50ZXJuYWxGaWx0ZXJDb21iaW5hdG9yEioKJklOVEVSTkFMX0ZJTFRFUl9DT01CSU5BVE9SX1VOU1BFQ0lGSUVEEAASIgoeSU5URVJOQUxfRklMVEVSX0NPTUJJTkFUT1JfQU5EEAESIQodSU5URVJOQUxfRklMVEVSX0NPTUJJTkFUT1JfT1IQAjKkBwoMVGFibGVTZXJ2aWNlEk8KCkxpc3RUYWJsZXMSHy53b3JtYXRpb24udjEuTGlzdFRhYmxlc1JlcXVlc3QaIC53b3JtYXRpb24udjEuTGlzdFRhYmxlc1Jlc3BvbnNlEkkKCEdldFRhYmxlEh0ud29ybWF0aW9uLnYxLkdldFRhYmxlUmVxdWVzdBoeLndvcm1hdGlvbi52MS5HZXRUYWJsZVJlc3BvbnNlEkwKCUVkaXRUYWJsZRIeLndvcm1hdGlvbi52MS5FZGl0VGFibGVSZXF1ZXN0Gh8ud29ybWF0aW9uLnYxLkVkaXRUYWJsZVJlc3BvbnNlEkkKCExpc3RSb3dzEh0ud29ybWF0aW9uLnYxLkxpc3RSb3dzUmVxdWVzdBoeLndvcm1hdGlvbi52MS5MaXN0Um93c1Jlc3BvbnNlEnYKF0xpc3RSb3dzV2l0aEZpbHRlckdyb3VwEiwud29ybWF0aW9uLnYxLkxpc3RSb3dzV2l0aEZpbHRlckdyb3VwUmVxdWVzdBotLndvcm1hdGlvbi52MS5MaXN0Um93c1dpdGhGaWx0ZXJHcm91cFJlc3BvbnNlEkMKBkdldFJvdxIbLndvcm1hdGlvbi52MS5HZXRSb3dSZXF1ZXN0Ghwud29ybWF0aW9uLnYxLkdldFJvd1Jlc3BvbnNlEkYKB0VkaXRSb3cSHC53b3JtYXRpb24udjEuRWRpdFJvd1JlcXVlc3QaHS53b3JtYXRpb24udjEuRWRpdFJvd1Jlc3BvbnNlEkwKCUxpc3RWaWV3cxIeLndvcm1hdGlvbi52MS5MaXN0Vmlld3NSZXF1ZXN0Gh8ud29ybWF0aW9uLnYxLkxpc3RWaWV3c1Jlc3BvbnNlEkkKCEVkaXRWaWV3Eh0ud29ybWF0aW9uLnYxLkVkaXRWaWV3UmVxdWVzdBoeLndvcm1hdGlvbi52MS5FZGl0Vmlld1Jlc3BvbnNlEl4KD0xpc3RGaWx0ZXJWaWV3cxIkLndvcm1hdGlvbi52MS5MaXN0RmlsdGVyVmlld3NSZXF1ZXN0GiUud29ybWF0aW9uLnYxLkxpc3RGaWx0ZXJWaWV3c1Jlc3BvbnNlEmEKEENyZWF0ZUZpbHRlclZpZXcSJS53b3JtYXRpb24udjEuQ3JlYXRlRmlsdGVyVmlld1JlcXVlc3QaJi53b3JtYXRpb24udjEuQ3JlYXRlRmlsdGVyVmlld1Jlc3BvbnNlYgZwcm90bzM");
 
 /**
  * @generated from message wormation.v1.InternalColumnSpec
@@ -364,6 +364,57 @@ export const InternalRowFilterSchema: GenMessage<InternalRowFilter> = /*@__PURE_
   messageDesc(file_wormation_v1_table, 12);
 
 /**
+ * @generated from message wormation.v1.InternalRowFilterClause
+ */
+export type InternalRowFilterClause = Message<"wormation.v1.InternalRowFilterClause"> & {
+  /**
+   * @generated from oneof wormation.v1.InternalRowFilterClause.clause
+   */
+  clause: {
+    /**
+     * @generated from field: wormation.v1.InternalRowFilter condition = 1;
+     */
+    value: InternalRowFilter;
+    case: "condition";
+  } | {
+    /**
+     * @generated from field: wormation.v1.InternalRowFilterGroup group = 2;
+     */
+    value: InternalRowFilterGroup;
+    case: "group";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message wormation.v1.InternalRowFilterClause.
+ * Use `create(InternalRowFilterClauseSchema)` to create a new message.
+ */
+export const InternalRowFilterClauseSchema: GenMessage<InternalRowFilterClause> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_table, 13);
+
+/**
+ * @generated from message wormation.v1.InternalRowFilterGroup
+ */
+export type InternalRowFilterGroup = Message<"wormation.v1.InternalRowFilterGroup"> & {
+  /**
+   * @generated from field: wormation.v1.InternalFilterCombinator combinator = 1;
+   */
+  combinator: InternalFilterCombinator;
+
+  /**
+   * @generated from field: repeated wormation.v1.InternalRowFilterClause children = 2;
+   */
+  children: InternalRowFilterClause[];
+};
+
+/**
+ * Describes the message wormation.v1.InternalRowFilterGroup.
+ * Use `create(InternalRowFilterGroupSchema)` to create a new message.
+ */
+export const InternalRowFilterGroupSchema: GenMessage<InternalRowFilterGroup> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_table, 14);
+
+/**
  * @generated from message wormation.v1.InternalTableView
  */
 export type InternalTableView = Message<"wormation.v1.InternalTableView"> & {
@@ -381,6 +432,13 @@ export type InternalTableView = Message<"wormation.v1.InternalTableView"> & {
    * @generated from field: repeated wormation.v1.InternalRowFilter filters = 3;
    */
   filters: InternalRowFilter[];
+
+  /**
+   * Only returned by the group-capable RPCs; mutually exclusive with filters.
+   *
+   * @generated from field: wormation.v1.InternalRowFilterGroup filter_group = 4;
+   */
+  filterGroup?: InternalRowFilterGroup | undefined;
 };
 
 /**
@@ -388,7 +446,7 @@ export type InternalTableView = Message<"wormation.v1.InternalTableView"> & {
  * Use `create(InternalTableViewSchema)` to create a new message.
  */
 export const InternalTableViewSchema: GenMessage<InternalTableView> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 13);
+  messageDesc(file_wormation_v1_table, 15);
 
 /**
  * @generated from message wormation.v1.ListViewsRequest
@@ -405,7 +463,7 @@ export type ListViewsRequest = Message<"wormation.v1.ListViewsRequest"> & {
  * Use `create(ListViewsRequestSchema)` to create a new message.
  */
 export const ListViewsRequestSchema: GenMessage<ListViewsRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 14);
+  messageDesc(file_wormation_v1_table, 16);
 
 /**
  * @generated from message wormation.v1.ListViewsResponse
@@ -422,7 +480,7 @@ export type ListViewsResponse = Message<"wormation.v1.ListViewsResponse"> & {
  * Use `create(ListViewsResponseSchema)` to create a new message.
  */
 export const ListViewsResponseSchema: GenMessage<ListViewsResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 15);
+  messageDesc(file_wormation_v1_table, 17);
 
 /**
  * @generated from message wormation.v1.CreateInternalTableView
@@ -444,7 +502,7 @@ export type CreateInternalTableView = Message<"wormation.v1.CreateInternalTableV
  * Use `create(CreateInternalTableViewSchema)` to create a new message.
  */
 export const CreateInternalTableViewSchema: GenMessage<CreateInternalTableView> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 16);
+  messageDesc(file_wormation_v1_table, 18);
 
 /**
  * @generated from message wormation.v1.EditViewRequest
@@ -478,7 +536,7 @@ export type EditViewRequest = Message<"wormation.v1.EditViewRequest"> & {
  * Use `create(EditViewRequestSchema)` to create a new message.
  */
 export const EditViewRequestSchema: GenMessage<EditViewRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 17);
+  messageDesc(file_wormation_v1_table, 19);
 
 /**
  * @generated from message wormation.v1.EditViewResponse
@@ -495,7 +553,85 @@ export type EditViewResponse = Message<"wormation.v1.EditViewResponse"> & {
  * Use `create(EditViewResponseSchema)` to create a new message.
  */
 export const EditViewResponseSchema: GenMessage<EditViewResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 18);
+  messageDesc(file_wormation_v1_table, 20);
+
+/**
+ * @generated from message wormation.v1.CreateFilterViewRequest
+ */
+export type CreateFilterViewRequest = Message<"wormation.v1.CreateFilterViewRequest"> & {
+  /**
+   * @generated from field: string table_id = 1;
+   */
+  tableId: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: wormation.v1.InternalRowFilterGroup filter_group = 3;
+   */
+  filterGroup?: InternalRowFilterGroup | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.CreateFilterViewRequest.
+ * Use `create(CreateFilterViewRequestSchema)` to create a new message.
+ */
+export const CreateFilterViewRequestSchema: GenMessage<CreateFilterViewRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_table, 21);
+
+/**
+ * @generated from message wormation.v1.CreateFilterViewResponse
+ */
+export type CreateFilterViewResponse = Message<"wormation.v1.CreateFilterViewResponse"> & {
+  /**
+   * @generated from field: wormation.v1.InternalTableView view = 1;
+   */
+  view?: InternalTableView | undefined;
+};
+
+/**
+ * Describes the message wormation.v1.CreateFilterViewResponse.
+ * Use `create(CreateFilterViewResponseSchema)` to create a new message.
+ */
+export const CreateFilterViewResponseSchema: GenMessage<CreateFilterViewResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_table, 22);
+
+/**
+ * @generated from message wormation.v1.ListFilterViewsRequest
+ */
+export type ListFilterViewsRequest = Message<"wormation.v1.ListFilterViewsRequest"> & {
+  /**
+   * @generated from field: string table_id = 1;
+   */
+  tableId: string;
+};
+
+/**
+ * Describes the message wormation.v1.ListFilterViewsRequest.
+ * Use `create(ListFilterViewsRequestSchema)` to create a new message.
+ */
+export const ListFilterViewsRequestSchema: GenMessage<ListFilterViewsRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_table, 23);
+
+/**
+ * @generated from message wormation.v1.ListFilterViewsResponse
+ */
+export type ListFilterViewsResponse = Message<"wormation.v1.ListFilterViewsResponse"> & {
+  /**
+   * @generated from field: repeated wormation.v1.InternalTableView views = 1;
+   */
+  views: InternalTableView[];
+};
+
+/**
+ * Describes the message wormation.v1.ListFilterViewsResponse.
+ * Use `create(ListFilterViewsResponseSchema)` to create a new message.
+ */
+export const ListFilterViewsResponseSchema: GenMessage<ListFilterViewsResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_table, 24);
 
 /**
  * @generated from message wormation.v1.ListRowsRequest
@@ -539,7 +675,7 @@ export type ListRowsRequest = Message<"wormation.v1.ListRowsRequest"> & {
  * Use `create(ListRowsRequestSchema)` to create a new message.
  */
 export const ListRowsRequestSchema: GenMessage<ListRowsRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 19);
+  messageDesc(file_wormation_v1_table, 25);
 
 /**
  * @generated from message wormation.v1.ListRowsResponse
@@ -566,7 +702,76 @@ export type ListRowsResponse = Message<"wormation.v1.ListRowsResponse"> & {
  * Use `create(ListRowsResponseSchema)` to create a new message.
  */
 export const ListRowsResponseSchema: GenMessage<ListRowsResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 20);
+  messageDesc(file_wormation_v1_table, 26);
+
+/**
+ * @generated from message wormation.v1.ListRowsWithFilterGroupRequest
+ */
+export type ListRowsWithFilterGroupRequest = Message<"wormation.v1.ListRowsWithFilterGroupRequest"> & {
+  /**
+   * @generated from field: string table_id = 1;
+   */
+  tableId: string;
+
+  /**
+   * @generated from field: uint32 limit = 2;
+   */
+  limit: number;
+
+  /**
+   * @generated from field: string cursor = 3;
+   */
+  cursor: string;
+
+  /**
+   * @generated from field: wormation.v1.InternalRowFilterGroup filter_group = 4;
+   */
+  filterGroup?: InternalRowFilterGroup | undefined;
+
+  /**
+   * @generated from field: string search = 5;
+   */
+  search: string;
+
+  /**
+   * @generated from field: string label_column = 6;
+   */
+  labelColumn: string;
+};
+
+/**
+ * Describes the message wormation.v1.ListRowsWithFilterGroupRequest.
+ * Use `create(ListRowsWithFilterGroupRequestSchema)` to create a new message.
+ */
+export const ListRowsWithFilterGroupRequestSchema: GenMessage<ListRowsWithFilterGroupRequest> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_table, 27);
+
+/**
+ * @generated from message wormation.v1.ListRowsWithFilterGroupResponse
+ */
+export type ListRowsWithFilterGroupResponse = Message<"wormation.v1.ListRowsWithFilterGroupResponse"> & {
+  /**
+   * @generated from field: repeated wormation.v1.InternalRow rows = 1;
+   */
+  rows: InternalRow[];
+
+  /**
+   * @generated from field: bool has_more = 2;
+   */
+  hasMore: boolean;
+
+  /**
+   * @generated from field: string next_cursor = 3;
+   */
+  nextCursor: string;
+};
+
+/**
+ * Describes the message wormation.v1.ListRowsWithFilterGroupResponse.
+ * Use `create(ListRowsWithFilterGroupResponseSchema)` to create a new message.
+ */
+export const ListRowsWithFilterGroupResponseSchema: GenMessage<ListRowsWithFilterGroupResponse> = /*@__PURE__*/
+  messageDesc(file_wormation_v1_table, 28);
 
 /**
  * @generated from message wormation.v1.GetRowRequest
@@ -588,7 +793,7 @@ export type GetRowRequest = Message<"wormation.v1.GetRowRequest"> & {
  * Use `create(GetRowRequestSchema)` to create a new message.
  */
 export const GetRowRequestSchema: GenMessage<GetRowRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 21);
+  messageDesc(file_wormation_v1_table, 29);
 
 /**
  * @generated from message wormation.v1.GetRowResponse
@@ -605,7 +810,7 @@ export type GetRowResponse = Message<"wormation.v1.GetRowResponse"> & {
  * Use `create(GetRowResponseSchema)` to create a new message.
  */
 export const GetRowResponseSchema: GenMessage<GetRowResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 22);
+  messageDesc(file_wormation_v1_table, 30);
 
 /**
  * @generated from message wormation.v1.InternalCellPatch
@@ -627,7 +832,7 @@ export type InternalCellPatch = Message<"wormation.v1.InternalCellPatch"> & {
  * Use `create(InternalCellPatchSchema)` to create a new message.
  */
 export const InternalCellPatchSchema: GenMessage<InternalCellPatch> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 23);
+  messageDesc(file_wormation_v1_table, 31);
 
 /**
  * @generated from message wormation.v1.EditRowRequest
@@ -677,7 +882,7 @@ export type EditRowRequest = Message<"wormation.v1.EditRowRequest"> & {
  * Use `create(EditRowRequestSchema)` to create a new message.
  */
 export const EditRowRequestSchema: GenMessage<EditRowRequest> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 24);
+  messageDesc(file_wormation_v1_table, 32);
 
 /**
  * @generated from message wormation.v1.EditRowResponse
@@ -694,7 +899,7 @@ export type EditRowResponse = Message<"wormation.v1.EditRowResponse"> & {
  * Use `create(EditRowResponseSchema)` to create a new message.
  */
 export const EditRowResponseSchema: GenMessage<EditRowResponse> = /*@__PURE__*/
-  messageDesc(file_wormation_v1_table, 25);
+  messageDesc(file_wormation_v1_table, 33);
 
 /**
  * @generated from enum wormation.v1.InternalColumnKind
@@ -849,6 +1054,32 @@ export const InternalFilterOperatorSchema: GenEnum<InternalFilterOperator> = /*@
   enumDesc(file_wormation_v1_table, 1);
 
 /**
+ * @generated from enum wormation.v1.InternalFilterCombinator
+ */
+export enum InternalFilterCombinator {
+  /**
+   * @generated from enum value: INTERNAL_FILTER_COMBINATOR_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: INTERNAL_FILTER_COMBINATOR_AND = 1;
+   */
+  AND = 1,
+
+  /**
+   * @generated from enum value: INTERNAL_FILTER_COMBINATOR_OR = 2;
+   */
+  OR = 2,
+}
+
+/**
+ * Describes the enum wormation.v1.InternalFilterCombinator.
+ */
+export const InternalFilterCombinatorSchema: GenEnum<InternalFilterCombinator> = /*@__PURE__*/
+  enumDesc(file_wormation_v1_table, 2);
+
+/**
  * @generated from service wormation.v1.TableService
  */
 export const TableService: GenService<{
@@ -885,6 +1116,14 @@ export const TableService: GenService<{
     output: typeof ListRowsResponseSchema;
   },
   /**
+   * @generated from rpc wormation.v1.TableService.ListRowsWithFilterGroup
+   */
+  listRowsWithFilterGroup: {
+    methodKind: "unary";
+    input: typeof ListRowsWithFilterGroupRequestSchema;
+    output: typeof ListRowsWithFilterGroupResponseSchema;
+  },
+  /**
    * @generated from rpc wormation.v1.TableService.GetRow
    */
   getRow: {
@@ -915,6 +1154,22 @@ export const TableService: GenService<{
     methodKind: "unary";
     input: typeof EditViewRequestSchema;
     output: typeof EditViewResponseSchema;
+  },
+  /**
+   * @generated from rpc wormation.v1.TableService.ListFilterViews
+   */
+  listFilterViews: {
+    methodKind: "unary";
+    input: typeof ListFilterViewsRequestSchema;
+    output: typeof ListFilterViewsResponseSchema;
+  },
+  /**
+   * @generated from rpc wormation.v1.TableService.CreateFilterView
+   */
+  createFilterView: {
+    methodKind: "unary";
+    input: typeof CreateFilterViewRequestSchema;
+    output: typeof CreateFilterViewResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_wormation_v1_table, 0);

@@ -13,8 +13,8 @@ pub use rows::{Row, RowPage, edit_rows, get_row, link_labels, list_rows, validat
 pub use values::Kind;
 pub use views::{View, ViewEdit, edit_view, list_views};
 pub use wormation_engine::internal_table::{
-    Cells as CellPatch, Edit as RowEdit, Filter, Filters, Operator as FilterOperator,
-    Query as RowQuery,
+    Cells as CellPatch, Combinator as FilterCombinator, Edit as RowEdit, Filter, FilterClause,
+    FilterGroup, Filters, Operator as FilterOperator, Query as RowQuery,
 };
 
 pub use wormation_engine::internal_table::BATCH_LIMIT as ROW_LIMIT;

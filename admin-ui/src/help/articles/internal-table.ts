@@ -22,7 +22,8 @@ export default {
       title: 'Save a filtered view',
       id: 'views',
       steps: [
-        'Open Filter on a column header, choose an operator, and enter a value if needed. Select Apply filter and check which rows remain.',
+        'Choose Filters above the grid. Add conditions, then choose All (AND) or Any (OR). Use Add group to combine the two, such as Priority greater than 2 AND (Status starts with open OR Status ends with review).',
+        'Choose Apply filters to update the grid from the first page, or Cancel to keep your current results. For a simple filter on one column, use Filter in the column header.',
         'Select Save as view, name the view, and select Save view. Reopen it from the table’s view selector, or choose All rows to return to the unfiltered view.',
       ],
       figures: [{

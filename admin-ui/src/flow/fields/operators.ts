@@ -24,7 +24,7 @@ export function isUnary(op: string): boolean {
 }
 
 export type Condition = { left: string; operator: string; right: string }
-export type ConditionGroup = { combinator?: 'and' | 'or'; conditions?: Condition[] }
+export type ConditionGroup = { combinator?: 'and' | 'or'; conditions?: (Condition | ConditionGroup)[] }
 
 export function newCondition(): Condition {
   return { left: '{{ $json. }}', operator: 'equals', right: '' }

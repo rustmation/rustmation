@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, time::Instant};
 
 use wormation_credentials::{CredentialResolver, ResolveError, SecretFields};
 use wormation_db::{Uuid, credential_jobs::DatabaseCatalogRequest};
-use wormation_nodes::{NodeContext, PortItems, RunInfo};
+use wormation_nodes::{NodeContext, PortItems, RunInfo, execute_with_parameters};
 
 use super::*;
 
@@ -38,9 +38,9 @@ impl TestCredential {
 
     async fn execute(&self, mut config: Value, input: Vec<Value>) -> Result<PortItems, NodeError> {
         config["credential"] = json!(Uuid::nil());
-        match self
-            .db
-            .execute(NodeContext {
+        match execute_with_parameters(
+            &self.db,
+            NodeContext {
                 node_id: "database",
                 config: &config,
                 inputs: BTreeMap::from([("main".into(), input)]),
@@ -58,8 +58,9 @@ impl TestCredential {
                 node_outputs: None,
                 lineage: None,
                 ai: None,
-            })
-            .await?
+            },
+        )
+        .await?
         {
             NodeResult::Output(ports) => Ok(ports),
             _ => panic!("expected database output"),
@@ -384,6 +385,98 @@ async fn live(db: Database, port_var: &str) {
         empty["page"],
         [json!({"rowsReturned":0,"hasMore":false,"nextOffset":null})]
     );
+    let mut grouped = config.clone();
+    grouped["filters"] = json!({
+        "combinator": "and",
+        "children": [
+            {"combinator": "or", "children": [
+                {"column": "name", "operator": "eq", "value": "{{ $json.name }}"},
+                {"column": "id", "operator": "in", "value": [1, 3]}
+            ]},
+            {"column": "sort group", "operator": "isNotNull"}
+        ]
+    });
+    for (offset, rows, has_more, next_offset) in [
+        (0, 2, true, json!(2)),
+        (2, 1, false, Value::Null),
+        (4, 0, false, Value::Null),
+    ] {
+        let output = fixture
+            .execute(
+                grouped.clone(),
+                vec![json!({"name":"O'Reilly", "offset":offset})],
+            )
+            .await
+            .unwrap();
+        let bind = db.marker(1);
+        let expected = fixture.execute(json!({
+            "operation":"query", "sqlVersion":1, "sql":format!(
+                "SELECT id, name FROM {table} WHERE (name = {bind} OR id IN (1, 3)) AND {sort_column} IS NOT NULL ORDER BY {sort_column}, id LIMIT 2 OFFSET {offset}"
+            ),
+            "parameters": ["O'Reilly"]
+        }), vec![json!({})]).await.unwrap();
+        assert_eq!(output["main"], expected["main"]);
+        assert_eq!(
+            output["page"],
+            [json!({
+                "rowsReturned":rows, "hasMore":has_more, "nextOffset":next_offset
+            })]
+        );
+    }
+    let mut precedence = grouped.clone();
+    precedence["filters"]["children"][0]["children"][1]["value"] = json!([1, 3, 4]);
+    precedence["pagination"] = json!(false);
+    precedence["limit"] = json!(10);
+    let output = fixture
+        .execute(precedence, vec![json!({"name":"O'Reilly"})])
+        .await
+        .unwrap();
+    assert_eq!(
+        output["main"].len(),
+        3,
+        "the null condition applies to both OR branches"
+    );
+    let mut invalid = grouped.clone();
+    invalid["filters"]["children"][0]["children"] = json!([]);
+    assert!(db.check_config(&invalid).unwrap_err().contains("filters.1"));
+    invalid["filters"]["children"] =
+        json!(vec![json!({"column":"id","operator":"eq","value":1}); 65]);
+    assert!(
+        db.check_config(&invalid)
+            .unwrap_err()
+            .contains("filters.65")
+    );
+    assert!(serde_json::from_value::<Vec<Value>>(grouped["filters"].clone()).is_err());
+    let mut bound = grouped.clone();
+    bound["pagination"] = json!(false);
+    bound["$expressions"] = json!({
+        "filters": "{{ $json.conditions }}",
+        "filterMatch": "{{ $json.match }}"
+    });
+    let result = fixture
+        .execute(
+            bound,
+            vec![json!({
+                "conditions": [
+                    {"column":"id","operator":"eq","value":2},
+                    {"column":"id","operator":"eq","value":3}
+                ],
+                "match": "any"
+            })],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        result["main"],
+        [
+            json!({"id":2,"name":"O'Reilly"}),
+            json!({"id":3,"name":"updated"})
+        ]
+    );
+    let mut grouped_with_match = grouped;
+    grouped_with_match["filterMatch"] = json!("all");
+    assert!(db.check_config(&grouped_with_match).is_err());
+
     config["pagination"] = json!(false);
     config["filters"] = json!([{"column":"name","operator":"eq","value":"O'Reilly"}]);
     let filtered = fixture.execute(config, vec![json!({})]).await.unwrap();

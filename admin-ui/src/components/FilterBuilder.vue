@@ -16,15 +16,21 @@ const props = withDefaults(defineProps<{
   readonly?: boolean
   path?: number[]
   counts?: ReturnType<typeof countFilters>
+  defaults?: Partial<Pick<FilterCondition, 'field' | 'operator' | 'operands'>>
+  keepOperandsOnOperatorChange?: boolean
+  boundCombinator?: string
 }>(), {
   title: 'Filters',
   emptyText: 'Without conditions, everything matches.',
   path: () => [],
   counts: undefined,
+  defaults: undefined,
+  boundCombinator: undefined,
 })
 
-defineSlots<{
+const slots = defineSlots<{
   default?(): unknown
+  field?(props: { condition: FilterCondition; label: string; update: (field: string) => void }): unknown
   operands(props: FilterOperandsSlot): unknown
 }>()
 const group = defineModel<FilterGroup>({ required: true })
@@ -53,7 +59,7 @@ function add(kind: 'condition' | 'group') {
   const childId = `${id}-added-${++added}`
   update(group.value.children.length, kind === 'group'
     ? { id: childId, kind, combinator: 'and', children: [] }
-    : { id: childId, kind })
+    : { id: childId, kind, ...props.defaults })
 }
 
 function conditionLabel(index: number) {
@@ -84,12 +90,19 @@ function available(options: Option[], value: string | undefined, unavailableLabe
         <slot />
       </div>
       <SegmentedControl
+        v-if="!boundCombinator"
         :aria-label="`Match ${label.toLowerCase()}`"
         :model-value="group.combinator"
         :options="options"
         :disabled="readonly"
         @update:model-value="setCombinator"
       />
+      <p
+        v-else
+        class="break-words text-xs text-muted-foreground"
+      >
+        Match filters: {{ boundCombinator }}
+      </p>
     </div>
 
     <p
@@ -113,6 +126,8 @@ function available(options: Option[], value: string | undefined, unavailableLabe
         :counts="counts"
         :path="[...path, index + 1]"
         :readonly="readonly"
+        :defaults="defaults"
+        :keep-operands-on-operator-change="keepOperandsOnOperatorChange"
         @update:model-value="update(index, $event)"
       >
         <Button
@@ -125,6 +140,15 @@ function available(options: Option[], value: string | undefined, unavailableLabe
         >
           <X />
         </Button>
+        <template
+          v-if="slots.field"
+          #field="slotProps"
+        >
+          <slot
+            name="field"
+            v-bind="slotProps"
+          />
+        </template>
         <template #operands="slotProps">
           <slot
             name="operands"
@@ -134,6 +158,7 @@ function available(options: Option[], value: string | undefined, unavailableLabe
       </FilterBuilder>
       <div
         v-else
+        :data-filter-field="entry.field"
         class="space-y-1.5 rounded-md bg-muted/45 px-2 py-1.5"
       >
         <div class="flex min-h-7 items-center justify-between gap-1">
@@ -150,21 +175,28 @@ function available(options: Option[], value: string | undefined, unavailableLabe
           </Button>
         </div>
         <div class="grid grid-cols-[repeat(auto-fit,minmax(min(8rem,100%),1fr))] gap-1.5">
-          <SimpleSelect
-            :model-value="entry.field"
-            :options="available(fields, entry.field, 'Unavailable field')"
-            :aria-label="`${conditionLabel(index)} field`"
-            placeholder="Choose field"
-            :disabled="readonly"
-            @update:model-value="update(index, { id: entry.id, kind: 'condition', field: $event })"
-          />
+          <slot
+            name="field"
+            :condition="entry"
+            :label="conditionLabel(index)"
+            :update="(field: string) => update(index, { ...entry, field })"
+          >
+            <SimpleSelect
+              :model-value="entry.field"
+              :options="available(fields, entry.field, 'Unavailable field')"
+              :aria-label="`${conditionLabel(index)} field`"
+              placeholder="Choose field"
+              :disabled="readonly"
+              @update:model-value="update(index, { id: entry.id, kind: 'condition', field: $event })"
+            />
+          </slot>
           <SimpleSelect
             :model-value="entry.operator"
-            :options="available(entry.field ? operators(entry.field) : [], entry.operator, 'Unavailable operator')"
+            :options="available(entry.field || slots.field ? operators(entry.field ?? '') : [], entry.operator, 'Unavailable operator')"
             :aria-label="`${conditionLabel(index)} operator`"
             placeholder="Choose operator"
-            :disabled="readonly || !entry.field || !fields.some((field) => field.value === entry.field)"
-            @update:model-value="update(index, { id: entry.id, kind: 'condition', field: entry.field, operator: $event })"
+            :disabled="readonly || (!slots.field && !fields.some((field) => field.value === entry.field))"
+            @update:model-value="update(index, { ...entry, operator: $event, operands: keepOperandsOnOperatorChange ? entry.operands : undefined })"
           />
         </div>
         <slot
@@ -184,7 +216,7 @@ function available(options: Option[], value: string | undefined, unavailableLabe
         type="button"
         variant="outline"
         size="sm"
-        :disabled="!canAddCondition || !fields.length"
+        :disabled="!canAddCondition || (!fields.length && !slots.field)"
         @click="add('condition')"
       >
         <Plus /> Add condition
@@ -193,7 +225,7 @@ function available(options: Option[], value: string | undefined, unavailableLabe
         type="button"
         variant="ghost"
         size="sm"
-        :disabled="!canAddGroup || !fields.length"
+        :disabled="!canAddGroup || (!fields.length && !slots.field)"
         @click="add('group')"
       >
         <ListFilterPlus /> Add group

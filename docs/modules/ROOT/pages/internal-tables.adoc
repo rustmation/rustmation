@@ -20,8 +20,10 @@ credential. Tables belong to a tenant and are shared across its environments.
   single-line input, and Escape discards the current edit. Use *Clear cell* or
   press Delete on a selected cell to empty it. An empty string, false, zero, and
   JSON `null` are stored values.
-. To filter, use the filter button in a column header. Filters are combined
-  with AND. Page through matches with *Previous* and *Next*. Refresh to see
+. Choose *Filters* to add conditions and nested *All (AND)* or *Any (OR)*
+  groups. Choose *Apply filters* to start at the first page, or *Cancel* to
+  keep the current results. For a simple condition, use the filter button in
+  the column header. Page through matches with *Previous* and *Next*. Refresh to see
   changes from other users or flows. If someone changed the row while you were
   editing it, use *Reload row* to review the current value and edit again.
 . Choose *Save as view* to name the current filters. Use the view picker or
@@ -128,6 +130,13 @@ was introduced, and list newly added rows after them. Cursors issued before the
 change must restart from the first page.
 `TableService` and the `list_internal_tables`, `get_internal_table`,
 `edit_internal_table`, `list_internal_rows`, `get_internal_row`, and
-`edit_internal_row` MCP tools use the same column types and matching rules. MCP
-uses a smaller response budget. `TableService` takes flat filters and manages
-saved views; the node and `list_internal_rows` also support groups.
+`edit_internal_row` MCP tools use the same column types and matching rules. Use
+`list_internal_table_views`, `create_internal_table_view`, and
+`delete_internal_table_view` to manage saved views through MCP. MCP uses a smaller
+response budget.
+
+Existing clients continue to read flat filters with `ListRows` and list flat
+views with `ListViews`. For grouped filters, use `ListRowsWithFilterGroup`,
+`ListFilterViews`, and `CreateFilterView`; use `EditView` to delete a view of
+either kind. Upgrade all servers before saving grouped views. Downgrading the
+server while grouped views are stored is unsupported.

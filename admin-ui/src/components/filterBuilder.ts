@@ -27,6 +27,10 @@ export interface FilterOperandsSlot {
   update: (operands: unknown) => void
 }
 
+export function isFilterRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 export function countFilters(group: FilterGroup): Omit<FilterLimits, 'depth'> {
   let groups = 1
   let conditions = 0

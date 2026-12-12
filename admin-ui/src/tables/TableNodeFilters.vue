@@ -5,7 +5,7 @@ import FilterBuilder from '@/components/FilterBuilder.vue'
 import type { FilterCondition, FilterGroup } from '@/components/filterBuilder'
 import type { InternalColumn } from '@/gen/wormation/v1/table_pb'
 import TableFilterOperands from '@/tables/TableFilterOperands.vue'
-import { filterOptions, isText, Kind, Op } from '@/tables/values'
+import { Op, tableFilterOptions } from '@/tables/values'
 
 const props = defineProps<{ columns: InternalColumn[]; readonly?: boolean }>()
 const model = defineModel<unknown>()
@@ -30,12 +30,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function listOperators(field: string) {
   const kind = specs.value.get(field)?.kind
   if (kind === undefined) return []
-  const options = filterOptions(kind)
-  if (kind === Kind.BOOLEAN) options.push({ value: String(Op.EQUAL), label: 'Equals' })
-  if (isText(kind)) {
-    options.push({ value: String(Op.STARTS_WITH), label: 'Starts with' }, { value: String(Op.ENDS_WITH), label: 'Ends with' })
-  }
-  return options.flatMap(({ value, label }) => {
+  return tableFilterOptions(kind).flatMap(({ value, label }) => {
     const operator = operators.get(Number(value))
     return operator ? [{ value: operator, label }] : []
   })

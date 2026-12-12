@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { equals } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
 import { ArrowDownRight, ArrowLeft, Bookmark, ChevronLeft, ChevronRight, Ellipsis, Filter, Plus, RotateCw, Table2, Trash2, X } from '@lucide/vue'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
@@ -12,9 +11,11 @@ import SimpleSelect from '@/components/SimpleSelect.vue'
 import { Button } from '@/components/ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirm } from '@/composables/useConfirm'
-import { InternalRowFilterSchema, type EditTableRequest, type InternalColumn, type InternalRow, type InternalRowFilter, type InternalTableSchema, type InternalTableView } from '@/gen/wormation/v1/table_pb'
+import type { EditTableRequest, InternalColumn, InternalRow, InternalRowFilter, InternalTableSchema, InternalTableView } from '@/gen/wormation/v1/table_pb'
 import { useAuthStore } from '@/stores/auth'
+import { type GridFilters, gridFilterLeaves, noGridFilters, sameGridFilters, viewFilters } from '@/tables/gridFilters'
 import SaveTableViewDialog from '@/tables/SaveTableViewDialog.vue'
+import TableFiltersDialog from '@/tables/TableFiltersDialog.vue'
 import TableGridCellEditor from '@/tables/TableGridCellEditor.vue'
 import TableQuickFilter from '@/tables/TableQuickFilter.vue'
 import TableRowDialog from '@/tables/TableRowDialog.vue'
@@ -41,16 +42,24 @@ const sheet = useTemplateRef<HTMLElement>('sheet')
 const sheetStart = useTemplateRef<HTMLElement>('sheetStart')
 const sheetEnd = useTemplateRef<HTMLElement>('sheetEnd')
 let refreshAfterEdit = false
-onBeforeUnmount(() => rowCreation.value?.abort())
+onBeforeUnmount(() => {
+  rowCreation.value?.abort()
+  closeFilterDraft()
+})
 const schema = ref<InternalTableSchema>()
 const editableColumns = computed(() => schema.value?.columns.filter((column) => column.spec) ?? [])
-const filters = ref<Record<string, InternalRowFilter>>({})
-const activeFilters = computed(() => Object.values(filters.value))
+const filters = shallowRef<GridFilters>(noGridFilters)
+const activeFilters = computed(() => gridFilterLeaves(filters.value))
+const quickFilters = computed(() => filters.value.kind === 'flat'
+  ? new Map(filters.value.filters.map((filter) => [filter.columnId, filter])) : undefined)
+const filterDraft = ref<{ column?: string }>()
+const applyingFilters = shallowRef<AbortController>()
+let appliedPage: { filters: GridFilters; response: Awaited<ReturnType<typeof fetchRows>> } | undefined
 const views = ref<InternalTableView[]>([])
 const viewsLoading = ref(true)
 const viewsError = ref('')
 const viewsRequest = ref(0)
-const saveViewFilters = ref<InternalRowFilter[]>()
+const saveViewFilters = shallowRef<GridFilters>()
 const tableId = computed(() => schema.value?.table?.id)
 const viewId = computed(() => typeof route.query.view === 'string' && route.query.view !== 'all' ? route.query.view : '')
 const selectedView = computed(() => views.value.find((view) => view.id === viewId.value))
@@ -58,8 +67,7 @@ const viewError = computed(() => {
   if (!viewId.value) return ''
   if (viewsError.value) return viewsError.value
   if (!selectedView.value) return viewsLoading.value ? '' : 'This saved view is unavailable.'
-  const columns = new Set(schema.value?.columns.map((column) => column.id))
-  return selectedView.value.filters.some((filter) => !columns.has(filter.columnId))
+  return missingFilterColumn(gridFilterLeaves(viewFilters(selectedView.value)))
     ? 'A column used by this view was deleted. Choose another view to see rows.'
     : ''
 })
@@ -69,8 +77,7 @@ const viewOptions = computed(() => [
 ])
 const viewModified = computed(() => {
   const view = selectedView.value
-  return view && (view.filters.length !== activeFilters.value.length
-    || view.filters.some((filter) => !equals(InternalRowFilterSchema, filter, filters.value[filter.columnId])))
+  return view && !sameGridFilters(viewFilters(view), filters.value)
 })
 const pages = ref([{ cursor: '', offset: 0 }])
 const size = ref('50')
@@ -79,7 +86,7 @@ const currentPage = computed(() => pages.value.at(-1))
 const cursor = computed(() => currentPage.value?.cursor ?? '')
 const rowOffset = computed(() => currentPage.value?.offset ?? 0)
 const rows = ref<InternalRow[]>([])
-const gridLocked = computed(() => !!activeCell.value || !!rowCreation.value)
+const gridLocked = computed(() => !!activeCell.value || !!rowCreation.value || !!applyingFilters.value)
 const markedCell = computed(() => activeCell.value ?? selectedCell.value)
 const tabStop = computed(() => rows.value.some((row) => row.id === selectedCell.value?.row)
   && editableColumns.value.some((column) => column.id === selectedCell.value?.column)
@@ -95,26 +102,29 @@ const deleting = ref(false)
 const changed = ref(0)
 const reloadSchema = ref(0)
 
-watch([() => props.id, () => auth.user?.tenantId, reloadSchema], async (_, __, onCleanup) => {
+watch([() => props.id, () => auth.user?.tenantId, reloadSchema], async ([id, tenant], previous, onCleanup) => {
   const abort = new AbortController()
   onCleanup(() => abort.abort())
   schema.value = undefined
   schemaAction.value = undefined
   rowDetail.value = undefined
   resetEditing()
+  closeFilterDraft()
   saveViewFilters.value = undefined
-  views.value = []
-  viewsLoading.value = true
-  viewsError.value = ''
+  if (previous?.[0] !== id || previous?.[1] !== tenant) {
+    views.value = []
+    viewsLoading.value = true
+    viewsError.value = ''
+    filters.value = noGridFilters
+  }
   rows.value = []
   next.value = ''
   loadingRows.value = false
-  filters.value = {}
   pages.value = [{ cursor: '', offset: 0 }]
   loadingSchema.value = true
   schemaError.value = ''
   try {
-    const response = await tableClient.getTable({ tableId: props.id }, { signal: abort.signal })
+    const response = await tableClient.getTable({ tableId: id }, { signal: abort.signal })
     if (!abort.signal.aborted) schema.value = response.schema
   } catch (failure) {
     if (!abort.signal.aborted) schemaError.value = errorMessage(failure)
@@ -130,7 +140,12 @@ watch([tableId, () => auth.user?.tenantId, viewsRequest], async ([id], _, onClea
   viewsLoading.value = true
   viewsError.value = ''
   try {
-    const response = await tableClient.listViews({ tableId: id }, { signal: abort.signal })
+    const options = { signal: abort.signal }
+    const request = { tableId: id }
+    const response = await tableClient.listFilterViews(request, options).catch((failure: unknown) => {
+      if (ConnectError.from(failure).code !== Code.Unimplemented) throw failure
+      return tableClient.listViews(request, options)
+    })
     if (!abort.signal.aborted) views.value = response.views
   } catch (failure) {
     if (!abort.signal.aborted) viewsError.value = errorMessage(failure)
@@ -140,10 +155,11 @@ watch([tableId, () => auth.user?.tenantId, viewsRequest], async ([id], _, onClea
 })
 
 function resetViewFilters() {
-  filters.value = Object.fromEntries((selectedView.value?.filters ?? []).map((filter) => [filter.columnId, filter]))
+  filters.value = selectedView.value ? viewFilters(selectedView.value) : noGridFilters
 }
 
 watch([viewId, () => selectedView.value?.id], () => {
+  closeFilterDraft()
   rows.value = []
   next.value = ''
   resetEditing()
@@ -151,6 +167,23 @@ watch([viewId, () => selectedView.value?.id], () => {
 })
 
 watch([filters, size], () => { pages.value = [{ cursor: '', offset: 0 }] }, { flush: 'sync' })
+
+function missingFilterColumn(leaves: InternalRowFilter[]) {
+  const columns = new Set(schema.value?.columns.map((column) => column.id))
+  return leaves.some((filter) => !columns.has(filter.columnId))
+}
+
+function closeFilterDraft() {
+  filterDraft.value = undefined
+  applyingFilters.value?.abort()
+}
+
+function fetchRows(tableId: string, limit: number, cursor: string, filters: GridFilters, signal: AbortSignal) {
+  const request = { tableId, limit, cursor }
+  return filters.kind === 'group'
+    ? tableClient.listRowsWithFilterGroup({ ...request, filterGroup: filters.group }, { signal })
+    : tableClient.listRows({ ...request, filters: filters.filters }, { signal })
+}
 
 function resetEditing() {
   activeCell.value = undefined
@@ -178,13 +211,20 @@ watch([schema, cursor, filters, size, changed, viewError, viewId], async (_, __,
     loadingRows.value = false
     return
   }
+  if (missingFilterColumn(activeFilters.value)) {
+    loadingRows.value = false
+    rowsError.value = 'A column used by these filters was deleted. Edit or clear the filters to see rows.'
+    return
+  }
   loadingRows.value = true
   rowsError.value = ''
   staleCursor.value = false
   try {
-    const response = await tableClient.listRows({
-      tableId: table.id, limit: Number(size.value), cursor: cursor.value, filters: activeFilters.value,
-    }, { signal: abort.signal })
+    const staged = appliedPage
+    appliedPage = undefined
+    const response = staged?.filters === filters.value
+      ? staged.response
+      : await fetchRows(table.id, Number(size.value), cursor.value, filters.value, abort.signal)
     if (abort.signal.aborted) return
     if (response.rows.length === 0 && pages.value.length > 1) {
       previousPage()
@@ -222,11 +262,43 @@ watch([() => route.query.row, schema], async ([row, current], _, onCleanup) => {
   }
 })
 
-function applyFilter(id: string, filter: InternalRowFilter | undefined) {
-  const update = { ...filters.value }
-  if (filter) update[id] = filter
-  else delete update[id]
-  filters.value = update
+async function applyGridFilters(candidate: GridFilters, draftSignal?: AbortSignal): Promise<boolean> {
+  const currentSchema = schema.value
+  const table = currentSchema?.table
+  if (!table || gridLocked.value || viewError.value) return false
+  const currentView = viewId.value
+  const currentTenant = auth.user?.tenantId
+  const currentSize = size.value
+  const currentFilters = filters.value
+  const abort = new AbortController()
+  applyingFilters.value = abort
+  const signal = draftSignal ? AbortSignal.any([draftSignal, abort.signal]) : abort.signal
+  try {
+    const response = await fetchRows(table.id, Number(currentSize), '', candidate, signal)
+    if (signal.aborted || currentSchema !== schema.value || currentView !== viewId.value
+      || currentTenant !== auth.user?.tenantId
+      || currentSize !== size.value || currentFilters !== filters.value || viewError.value) return false
+    const applied = { ...candidate }
+    appliedPage = { filters: applied, response }
+    filters.value = applied
+    return true
+  } catch (failure) {
+    if (signal.aborted) return false
+    throw failure
+  } finally {
+    if (applyingFilters.value === abort) applyingFilters.value = undefined
+  }
+}
+
+async function applyFilter(id: string, filter: InternalRowFilter | undefined) {
+  if (filters.value.kind !== 'flat') return
+  const next = filters.value.filters.filter(({ columnId }) => columnId !== id)
+  if (filter) next.push(filter)
+  try {
+    await applyGridFilters({ kind: 'flat', filters: next })
+  } catch (error) {
+    notifyError('Could not apply the filter', { error })
+  }
 }
 
 function refresh() {
@@ -266,7 +338,7 @@ async function removeView(view: InternalTableView) {
   }
 }
 
-const canEditCell = computed(() => !loadingRows.value && !deleting.value && !rowCreation.value)
+const canEditCell = computed(() => !loadingRows.value && !deleting.value && !rowCreation.value && !applyingFilters.value)
 
 function cellValue(row: InternalRow, column: InternalColumn) {
   const encoded = row.valuesJson[column.id]
@@ -420,7 +492,7 @@ function updateSchema(saved: InternalTableSchema) {
   schemaAction.value = undefined
   const ids = new Set(saved.columns.map((column) => column.id))
   if (activeCell.value && !ids.has(activeCell.value.column)) activeCell.value = undefined
-  filters.value = Object.fromEntries(Object.entries(filters.value).filter(([id]) => ids.has(id)))
+  closeFilterDraft()
   schema.value = saved
 }
 
@@ -578,6 +650,14 @@ async function removeRow(row: InternalRow) {
             aria-label="Table view"
             @update:model-value="chooseView"
           />
+          <Button
+            variant="outline"
+            size="sm"
+            :disabled="gridLocked || !!viewError || !!(viewId && !selectedView)"
+            @click="filterDraft = {}"
+          >
+            <Filter /> Filters
+          </Button>
           <span
             v-if="activeFilters.length && !viewError"
             class="inline-flex items-center gap-1 rounded-sm bg-primary/10 px-2 py-1 text-xs font-medium text-primary-text"
@@ -593,7 +673,7 @@ async function removeRow(row: InternalRow) {
             variant="ghost"
             size="sm"
             :disabled="gridLocked"
-            @click="filters = {}"
+            @click="filters = noGridFilters"
           >
             <X /> Clear filters
           </Button>
@@ -607,11 +687,11 @@ async function removeRow(row: InternalRow) {
             Reset to saved filters
           </Button>
           <Button
-            v-if="auth.editor && activeFilters.length && !viewError && (!selectedView || viewModified)"
+            v-if="auth.editor && activeFilters.length && !viewError && !rowsError && (!selectedView || viewModified)"
             variant="outline"
             size="sm"
             :disabled="gridLocked"
-            @click="saveViewFilters = activeFilters"
+            @click="saveViewFilters = filters"
           >
             <Bookmark /> Save as view
           </Button>
@@ -699,12 +779,25 @@ async function removeRow(row: InternalRow) {
                     </div>
                     <div class="flex shrink-0 items-center gap-px">
                       <TableQuickFilter
-                        v-if="!viewError && (!viewId || selectedView)"
+                        v-if="quickFilters && !viewError && (!viewId || selectedView)"
                         :column="column"
-                        :active="filters[column.id]"
+                        :active="quickFilters.get(column.id)"
                         :disabled="gridLocked"
                         @apply="applyFilter(column.id, $event)"
                       />
+                      <Button
+                        v-else-if="!viewError && (!viewId || selectedView)"
+                        variant="ghost"
+                        size="icon"
+                        class="size-7"
+                        :class="activeFilters.some(({ columnId }) => columnId === column.id)
+                          ? 'bg-primary/15 text-primary-text' : 'text-muted-foreground'"
+                        :disabled="gridLocked"
+                        :aria-label="`Filter ${column.spec?.name ?? column.key}`"
+                        @click="filterDraft = { column: column.id }"
+                      >
+                        <Filter aria-hidden="true" />
+                      </Button>
                       <DropdownMenuRoot v-if="auth.administrator && column.spec">
                         <DropdownMenuTrigger as-child>
                           <Button
@@ -980,6 +1073,14 @@ async function removeRow(row: InternalRow) {
           </div>
         </footer>
       </div>
+      <TableFiltersDialog
+        v-if="filterDraft"
+        :columns="editableColumns"
+        :active="filters"
+        :column="filterDraft.column"
+        :apply="applyGridFilters"
+        @close="closeFilterDraft"
+      />
       <SaveTableViewDialog
         v-if="saveViewFilters"
         :table-id="id"

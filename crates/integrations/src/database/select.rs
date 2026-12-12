@@ -7,6 +7,7 @@ use super::{Database, DbTransaction, Output, Statement};
 const MAX_LIMIT: u64 = 1_000;
 const MAX_OFFSET: u64 = 1_000_000;
 const MAX_FILTER_PARAMS: usize = 1_024;
+const MAX_FILTERS: usize = 64;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +68,150 @@ enum Match {
     Any,
 }
 
+enum Filters {
+    Flat(Vec<Filter>),
+    Group(Group),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Combinator {
+    And,
+    Or,
+}
+
+struct Group {
+    combinator: Combinator,
+    children: Vec<Clause>,
+}
+
+enum Clause {
+    Group(Group),
+    Condition(Filter),
+}
+
+impl Filters {
+    fn parse(value: Option<&Value>, db: Database) -> Result<Self, String> {
+        let Some(value) = value else {
+            return Ok(Self::Flat(Vec::new()));
+        };
+        if let Some(entries) = value.as_array() {
+            if entries.len() > MAX_FILTERS {
+                return Err("select up to 64 filters".into());
+            }
+            return entries
+                .iter()
+                .enumerate()
+                .map(|(index, entry)| {
+                    parse_leaf(entry, db, &format!("filters.{}", index + 1), false)
+                })
+                .collect::<Result<_, _>>()
+                .map(Self::Flat);
+        }
+        if serde_json::to_vec(value).expect("JSON serializes").len() > 64 * 1024 {
+            return Err("grouped filters allow at most 64 KiB".into());
+        }
+        Group::parse(value, db, "filters", 1, &mut 0, &mut 0).map(Self::Group)
+    }
+}
+
+fn parse_leaf(value: &Value, db: Database, path: &str, grouped: bool) -> Result<Filter, String> {
+    let filter: Filter =
+        serde_json::from_value(value.clone()).map_err(|error| format!("{path}: {error}"))?;
+    db.quote(&filter.column)
+        .map_err(|error| format!("{path}: {error}"))?;
+    if grouped
+        && !matches!(filter.operator, Operator::IsNull | Operator::IsNotNull)
+        && value.get("value").is_none()
+    {
+        return Err(format!("{path}: enter a filter value"));
+    }
+    Ok(filter)
+}
+
+impl Group {
+    fn parse(
+        value: &Value,
+        db: Database,
+        path: &str,
+        depth: usize,
+        groups: &mut usize,
+        filters: &mut usize,
+    ) -> Result<Self, String> {
+        *groups += 1;
+        if depth > 4 || *groups > 16 {
+            return Err(format!(
+                "{path}: use at most 16 groups and four group levels"
+            ));
+        }
+        let combinator = value
+            .get("combinator")
+            .ok_or_else(|| format!("{path}: choose a combinator"))?;
+        let combinator = serde_json::from_value(combinator.clone())
+            .map_err(|error| format!("{path}: {error}"))?;
+        let entries = value
+            .get("children")
+            .and_then(Value::as_array)
+            .filter(|entries| !entries.is_empty())
+            .ok_or_else(|| format!("{path}: add a condition or remove the empty group"))?;
+        if value.as_object().is_some_and(|group| group.len() != 2) {
+            return Err(format!(
+                "{path}: a group accepts only combinator and children"
+            ));
+        }
+        let mut children = Vec::new();
+        for (index, entry) in entries.iter().enumerate() {
+            let path = format!("{path}.{}", index + 1);
+            if entry.get("combinator").is_some() || entry.get("children").is_some() {
+                children.push(Clause::Group(Self::parse(
+                    entry,
+                    db,
+                    &path,
+                    depth + 1,
+                    groups,
+                    filters,
+                )?));
+            } else {
+                *filters += 1;
+                if *filters > MAX_FILTERS {
+                    return Err(format!("{path}: select up to 64 filters"));
+                }
+                children.push(Clause::Condition(parse_leaf(entry, db, &path, true)?));
+            }
+        }
+        Ok(Self {
+            combinator,
+            children,
+        })
+    }
+
+    fn compile(
+        &self,
+        leaf: &mut impl FnMut(&Filter) -> Result<String, String>,
+        path: &str,
+    ) -> Result<String, String> {
+        let conditions = self
+            .children
+            .iter()
+            .enumerate()
+            .map(|(index, clause)| {
+                let path = format!("{path}.{}", index + 1);
+                match clause {
+                    Clause::Condition(filter) => {
+                        leaf(filter).map_err(|error| format!("{path}: {error}"))
+                    }
+                    Clause::Group(group) => group.compile(leaf, &path),
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let join = match self.combinator {
+            Combinator::And => " AND ",
+            Combinator::Or => " OR ",
+        };
+        Ok(format!("({})", conditions.join(join)))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Config {
@@ -74,8 +219,6 @@ struct Config {
     relation: String,
     #[serde(default)]
     columns: Vec<String>,
-    #[serde(default)]
-    filters: Vec<Filter>,
     filter_match: Option<Match>,
     #[serde(default)]
     sort: Vec<Sort>,
@@ -92,22 +235,44 @@ pub(super) struct Selection {
     db: Database,
     config: Config,
     table: String,
+    filters: Filters,
 }
 
 impl Selection {
+    pub(super) fn check_bound_filters(
+        db: Database,
+        config: &Value,
+        bindings: &serde_json::Map<String, Value>,
+    ) -> Result<(), String> {
+        let filters = Filters::parse(config.get("filters"), db)?;
+        if matches!(filters, Filters::Group(_))
+            && !bindings.contains_key("filters")
+            && (bindings.contains_key("filterMatch")
+                || config
+                    .get("filterMatch")
+                    .is_some_and(|value| !value.is_null()))
+        {
+            return Err("filters: grouped filters already specify how conditions match".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn new(db: Database, config: &Value) -> Result<Self, String> {
+        let filters = Filters::parse(config.get("filters"), db)?;
         let config: Config = serde_json::from_value(config.clone())
             .map_err(|error| format!("invalid Select Rows configuration: {error}"))?;
         let schema = db.quote(&config.namespace)?;
         let relation = db.quote(&config.relation)?;
-        if config.columns.len() > 256 || config.filters.len() > 64 || config.sort.len() > 32 {
-            return Err("select up to 256 columns, 64 filters and 32 sort columns".into());
+        if matches!(filters, Filters::Group(_)) && config.filter_match.is_some() {
+            return Err("filters: grouped filters already specify how conditions match".into());
+        }
+        if config.columns.len() > 256 || config.sort.len() > 32 {
+            return Err("select up to 256 columns and 32 sort columns".into());
         }
         for column in config
             .columns
             .iter()
             .map(String::as_str)
-            .chain(config.filters.iter().map(|filter| filter.column.as_str()))
             .chain(config.sort.iter().map(|sort| sort.column.as_str()))
         {
             db.quote(column)?;
@@ -122,6 +287,7 @@ impl Selection {
             db,
             config,
             table: format!("{schema}.{relation}"),
+            filters,
         })
     }
 
@@ -161,43 +327,47 @@ impl Selection {
         };
         let mut sql = format!("SELECT {projection} FROM {}", self.table);
         let mut params = Vec::new();
-        let conditions = config
-            .filters
-            .iter()
-            .map(|filter| {
-                let column = self.db.quote(&filter.column)?;
-                let operator = filter.operator.sql();
-                match filter.operator {
-                    Operator::IsNull | Operator::IsNotNull => Ok(format!("{column} {operator}")),
-                    Operator::In => {
-                        let values =
-                            render_value(&filter.value, scope).map_err(|e| e.to_string())?;
-                        let values = values
-                            .as_array()
-                            .filter(|values| !values.is_empty())
-                            .ok_or("In needs a nonempty array")?;
-                        let markers = values
-                            .iter()
-                            .map(|value| self.bind(&mut params, &filter.column, value.clone()))
-                            .collect::<Result<Vec<_>, _>>()?;
-                        Ok(format!("{column} {operator} ({})", markers.join(", ")))
-                    }
-                    _ => {
-                        let value =
-                            render_value(&filter.value, scope).map_err(|e| e.to_string())?;
-                        let marker = self.bind(&mut params, &filter.column, value)?;
-                        Ok(format!("{column} {operator} {marker}"))
-                    }
+        let mut leaf = |filter: &Filter| {
+            let column = self.db.quote(&filter.column)?;
+            let operator = filter.operator.sql();
+            match filter.operator {
+                Operator::IsNull | Operator::IsNotNull => Ok(format!("{column} {operator}")),
+                Operator::In => {
+                    let values = render_value(&filter.value, scope).map_err(|e| e.to_string())?;
+                    let values = values
+                        .as_array()
+                        .filter(|values| !values.is_empty())
+                        .ok_or("In needs a nonempty array")?;
+                    let markers = values
+                        .iter()
+                        .map(|value| self.bind(&mut params, &filter.column, value.clone()))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Ok(format!("{column} {operator} ({})", markers.join(", ")))
                 }
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        if !conditions.is_empty() {
-            let join = match config.filter_match {
-                Some(Match::Any) => " OR ",
-                _ => " AND ",
-            };
+                _ => {
+                    let value = render_value(&filter.value, scope).map_err(|e| e.to_string())?;
+                    let marker = self.bind(&mut params, &filter.column, value)?;
+                    Ok(format!("{column} {operator} {marker}"))
+                }
+            }
+        };
+        let predicate = match &self.filters {
+            Filters::Group(group) => group.compile(&mut leaf, "filters")?,
+            Filters::Flat(filters) => {
+                let join = match config.filter_match {
+                    Some(Match::Any) => " OR ",
+                    _ => " AND ",
+                };
+                filters
+                    .iter()
+                    .map(leaf)
+                    .collect::<Result<Vec<_>, String>>()?
+                    .join(join)
+            }
+        };
+        if !predicate.is_empty() {
             sql.push_str(" WHERE ");
-            sql.push_str(&conditions.join(join));
+            sql.push_str(&predicate);
         }
 
         if config.pagination && keys.is_empty() && (!config.unique_sort || config.sort.is_empty()) {

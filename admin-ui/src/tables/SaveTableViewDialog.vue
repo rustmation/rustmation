@@ -5,9 +5,10 @@ import { errorMessage, tableClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import type { InternalRowFilter, InternalTableView } from '@/gen/wormation/v1/table_pb'
+import type { InternalTableView } from '@/gen/wormation/v1/table_pb'
+import type { GridFilters } from '@/tables/gridFilters'
 
-const props = defineProps<{ tableId: string; filters: InternalRowFilter[] }>()
+const props = defineProps<{ tableId: string; filters: GridFilters }>()
 const emit = defineEmits<{ close: []; saved: [view: InternalTableView] }>()
 const name = ref('')
 const error = ref('')
@@ -20,10 +21,14 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    const { view } = await tableClient.editView({
-      tableId: props.tableId,
-      change: { case: 'create', value: { name: name.value, filters: props.filters } },
-    }, { signal: abort.signal })
+    const tableId = props.tableId
+    const options = { signal: abort.signal }
+    const { view } = props.filters.kind === 'group'
+      ? await tableClient.createFilterView({ tableId, name: name.value, filterGroup: props.filters.group }, options)
+      : await tableClient.editView({
+        tableId,
+        change: { case: 'create', value: { name: name.value, filters: props.filters.filters } },
+      }, options)
     if (view && !abort.signal.aborted) emit('saved', view)
   } catch (failure) {
     if (!abort.signal.aborted) error.value = errorMessage(failure)

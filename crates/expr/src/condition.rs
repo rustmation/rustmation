@@ -11,7 +11,26 @@ pub struct ConditionGroup {
     #[serde(default)]
     pub combinator: Combinator,
     #[serde(default)]
-    pub conditions: Vec<Condition>,
+    pub conditions: Vec<Clause>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Clause {
+    Condition(Condition),
+    Group(ConditionGroup),
+}
+
+impl<'de> Deserialize<'de> for Clause {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        if value.get("conditions").is_some() && value.get("combinator").is_some() {
+            serde_json::from_value(value).map(Self::Group)
+        } else {
+            serde_json::from_value(value).map(Self::Condition)
+        }
+        .map_err(serde::de::Error::custom)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +76,66 @@ pub enum Operator {
 }
 
 impl ConditionGroup {
+    pub fn validate(value: &Value, path: &str) -> Result<(), String> {
+        fn walk(
+            group: &Value,
+            path: &str,
+            depth: usize,
+            groups: &mut usize,
+            conditions: &mut usize,
+        ) -> Result<(), String> {
+            *groups += 1;
+            if depth > 4 || *groups > 16 {
+                return Err(format!(
+                    "{path}: use at most 16 groups and four group levels"
+                ));
+            }
+            if let Some(value) = group.get("combinator") {
+                serde_json::from_value::<Combinator>(value.clone())
+                    .map_err(|error| format!("{path}: {error}"))?;
+            }
+            let entries = group.get("conditions").and_then(Value::as_array);
+            if depth > 1 {
+                if entries.is_none_or(Vec::is_empty) || group.get("combinator").is_none() {
+                    return Err(format!("{path}: select a combinator and add a condition"));
+                }
+                if group.get("operator").is_some() {
+                    return Err(format!("{path}: a group cannot have a condition operator"));
+                }
+            }
+            for (index, entry) in entries.into_iter().flatten().enumerate() {
+                let path = format!("{path}.{}", index + 1);
+                if entry.get("conditions").is_some() || entry.get("combinator").is_some() {
+                    walk(entry, &path, depth + 1, groups, conditions)?;
+                } else {
+                    *conditions += 1;
+                    if *conditions > 64 {
+                        return Err(format!("{path}: use at most 64 conditions"));
+                    }
+                    serde_json::from_value::<Condition>(entry.clone())
+                        .map_err(|error| format!("{path}: {error}"))?;
+                }
+            }
+            Ok(())
+        }
+
+        let nested = value["conditions"].as_array().is_some_and(|entries| {
+            entries
+                .iter()
+                .any(|entry| entry.get("conditions").is_some() || entry.get("combinator").is_some())
+        });
+        if nested {
+            if serde_json::to_vec(value).expect("JSON serializes").len() > 64 * 1024 {
+                return Err(format!("{path}: grouped conditions allow at most 64 KiB"));
+            }
+            walk(value, path, 1, &mut 0, &mut 0)
+        } else {
+            serde_json::from_value::<Self>(value.clone())
+                .map(|_| ())
+                .map_err(|error| format!("{path}: {error}"))
+        }
+    }
+
     /// An empty group matches everything.
     pub fn evaluate(&self, scope: &Scope) -> Result<bool, ExprError> {
         match self.combinator {
@@ -76,6 +155,15 @@ impl ConditionGroup {
                 }
                 Ok(self.conditions.is_empty())
             }
+        }
+    }
+}
+
+impl Clause {
+    fn evaluate(&self, scope: &Scope) -> Result<bool, ExprError> {
+        match self {
+            Self::Condition(condition) => condition.evaluate(scope),
+            Self::Group(group) => group.evaluate(scope),
         }
     }
 }

@@ -318,6 +318,26 @@ struct TableRowsQuery {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct TableViewsQuery {
+    table_id: String,
+    #[serde(flatten)]
+    page: Page,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct CreateTableView {
+    table_id: String,
+    name: String,
+    filters: table_store::Filters,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct DeleteTableView {
+    table_id: String,
+    view_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
 struct TableRowId {
     table_id: String,
     row_id: String,
@@ -1383,6 +1403,78 @@ impl Mcp {
         .await
         .map_err(table_error)?;
         output(json!(page))
+    }
+
+    #[tool(
+        description = "List saved flat and grouped filters for an internal table. Use next_offset to continue.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_internal_table_views(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<TableViewsQuery>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesRead)?;
+        let (offset, limit) = input.page.limits(3);
+        let limit = (limit as usize).min(3);
+        let mut views = table_store::list_views(&self.pool, tenant, id(&input.table_id)?)
+            .await
+            .map_err(table_error)?
+            .into_iter()
+            .skip(offset as usize)
+            .take(limit + 1)
+            .collect::<Vec<_>>();
+        let next_offset = (views.len() > limit).then_some(offset + limit as i64);
+        views.truncate(limit);
+        output(json!({ "views": views, "next_offset": next_offset }))
+    }
+
+    #[tool(
+        description = "Save a named internal table view with a flat AND list or a nested filter group. Operands are literal."
+    )]
+    async fn create_internal_table_view(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<CreateTableView>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesWrite)?;
+        let view = table_store::edit_view(
+            &self.pool,
+            tenant,
+            actor(&parts),
+            id(&input.table_id)?,
+            table_store::ViewEdit::Create {
+                name: input.name,
+                filters: input.filters,
+            },
+        )
+        .await
+        .map_err(table_error)?;
+        output(json!({ "view": view }))
+    }
+
+    #[tool(
+        description = "Delete a saved internal table view by ID without changing table rows.",
+        annotations(destructive_hint = true, open_world_hint = false)
+    )]
+    async fn delete_internal_table_view(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<DeleteTableView>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesWrite)?;
+        table_store::edit_view(
+            &self.pool,
+            tenant,
+            actor(&parts),
+            id(&input.table_id)?,
+            table_store::ViewEdit::Delete {
+                id: id(&input.view_id)?,
+            },
+        )
+        .await
+        .map_err(table_error)?;
+        output(json!({ "deleted": true }))
     }
 
     #[tool(

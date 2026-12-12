@@ -29,19 +29,28 @@ export function isNumeric(kind: Kind | undefined) {
   return kind === Kind.INT || kind === Kind.BIGINT || kind === Kind.FLOAT || kind === Kind.MONEY
 }
 
-export function filterOptions(kind: Kind) {
+export function tableFilterOptions(kind: Kind) {
   const temporal = [Kind.DATE, Kind.DATETIME, Kind.TIMESTAMP, Kind.TIME].includes(kind)
   const options = [
-    { value: String(Op.UNSPECIFIED), label: 'No filter' },
     { value: String(Op.EMPTY), label: 'Is empty' },
     { value: String(Op.NOT_EMPTY), label: 'Is not empty' },
   ]
   if (kind === Kind.BOOLEAN) {
-    options.push({ value: String(Op.IS_TRUE), label: 'Is true' }, { value: String(Op.IS_FALSE), label: 'Is false' })
+    options.push(
+      { value: String(Op.IS_TRUE), label: 'Is true' },
+      { value: String(Op.IS_FALSE), label: 'Is false' },
+      { value: String(Op.EQUAL), label: 'Equals' },
+    )
   } else {
     options.push({ value: String(Op.EQUAL), label: kind === Kind.DATE ? 'On' : 'Equals' })
   }
-  if (isText(kind)) options.push({ value: String(Op.CONTAINS), label: 'Contains' })
+  if (isText(kind)) {
+    options.push(
+      { value: String(Op.CONTAINS), label: 'Contains' },
+      { value: String(Op.STARTS_WITH), label: 'Starts with' },
+      { value: String(Op.ENDS_WITH), label: 'Ends with' },
+    )
+  }
   if (ordered.has(kind)) {
     options.push(
       { value: String(Op.LESS), label: temporal ? 'Before' : 'Less than' },

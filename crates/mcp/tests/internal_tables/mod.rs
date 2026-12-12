@@ -120,6 +120,57 @@ async fn scoped_internal_table_tools_use_the_same_catalog_as_the_service(pool: P
         .structured_content
         .unwrap();
     assert_eq!(page["rows"], json!([created]));
+    let view = json!({"table_id":table, "name":"Grouped", "filters":grouped["query"]["filters"]});
+    assert!(
+        reader
+            .call_tool(tool("create_internal_table_view", view.clone()))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("tables:write")
+    );
+    let saved = manager
+        .call_tool(tool("create_internal_table_view", view))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    let list = json!({"table_id":table});
+    assert_eq!(
+        reader
+            .call_tool(tool("list_internal_table_views", list.clone()))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap()["views"],
+        json!([saved["view"]])
+    );
+    assert!(
+        outsider
+            .call_tool(tool("list_internal_table_views", list))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("unavailable")
+    );
+    let delete = json!({"table_id":table,"view_id":saved["view"]["id"]});
+    assert!(
+        reader
+            .call_tool(tool("delete_internal_table_view", delete.clone()))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("tables:write")
+    );
+    assert_eq!(
+        manager
+            .call_tool(tool("delete_internal_table_view", delete))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap(),
+        json!({"deleted":true})
+    );
     let unavailable = outsider
         .call_tool(tool("list_internal_rows", grouped))
         .await
