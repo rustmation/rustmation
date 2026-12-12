@@ -50,3 +50,26 @@ sequenceDiagram
 
 Built-in nodes are Rust implementations of the `Node` trait in `crates/nodes`.
 Custom nodes are WASM components implementing the `rustmation:node` WIT world from `crates/plugin-sdk/wit`.
+
+== The gRPC API
+
+The Admin UI talks to the server over gRPC-Web at `/wormation.v1.*`; the protobuf files in
+`proto/wormation/v1/` are the API contract, with one service per file (`AuthService`,
+`FlowService`, `RunService`, `VersionService`, `CredentialService`, `TableService`,
+`TeamService`, `SystemService`, `PluginService`, `AssistantService`,
+`FlowPackageService`, `WorkflowEndpointService`). Every call except `AuthService.Login`
+requires a bearer session or API token; see xref:security.adoc[Security] and
+xref:ai-agents.adoc[Use Wormation from AI agents].
+
+To call the API by hand, use `buf curl` with the proto schema against a running server:
+
+[source,shell]
+----
+admin-ui/node_modules/.bin/buf curl --protocol grpcweb --schema proto \
+  -H "Authorization: Bearer <token>" \
+  http://localhost:8080/wormation.v1.FlowService/ListNodeTypes '{}'
+----
+
+Generate a client for your language from the same proto files instead of hand-editing
+generated code; xref:deployment.adoc[deployment] describes the rename to the `wormation.v1`
+package when upgrading from Rustmation.

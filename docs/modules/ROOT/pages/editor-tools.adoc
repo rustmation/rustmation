@@ -156,6 +156,7 @@ entries. Skipped nodes, pinned output, and reused upstream output do not add ent
 == Find slow parts of an execution
 
 Open *Debug → Trace* below the canvas during an editor run, or open a past execution and click *Trace*.
+API clients can page the same recorded trace with the MCP tool `list_run_trace`, which requires `runs:read`.
 The queue and node rows share one time axis, starting when the run was enqueued.
 Use *Zoom in* to separate short intervals and *Fit run* to see the full run again.
 Select a row to see its attempts and phases and center its node on the canvas if

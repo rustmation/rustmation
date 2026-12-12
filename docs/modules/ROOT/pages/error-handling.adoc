@@ -39,6 +39,11 @@ If the run has less time left than the node timeout, the worker uses the remaini
 On terminal failure, the Error Trigger receives the source execution as `{run, flow, failedNode, error, url}`. `failedNode` can be `null` when the failure occurred outside a node.
 The error flow runs in the same tenant. Failures of error-triggered executions do not start another error flow.
 
+A run whose worker disappears is also a terminal failure: after the recovery attempt cap
+is exhausted it fails with `worker lost (too many attempts)` and starts the error flow.
+See xref:deployment.adoc#stale-run-recovery[Stale-run recovery] for the timing and the
+`WORMATION_MAX_RUN_ATTEMPTS` setting.
+
 == Retry a failed execution
 
 In *Executions*, choose *Retry execution* on a failed run.

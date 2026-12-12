@@ -10,6 +10,40 @@ to look up supported environment variables and see their values on the serving A
 Secrets are masked. Separately deployed workers and other processes can have different values.
 The page shows environment variables only; defaults and command-line overrides aren't included.
 
+== Process environment variables
+
+The variables below control the server and worker processes themselves. Each is also a
+command-line flag (`--help` lists them); the environment variable is the deployment form.
+
+[cols="2,1,3",options="header"]
+|===
+|Variable |Default |Read by / effect
+
+|`WORMATION_LISTEN`
+|`0.0.0.0:8080`
+|Server. Socket address the API, webhooks and `/mcp` listen on.
+
+|`WORMATION_DB_MAX_CONNECTIONS`
+|`10`
+|Server. Maximum connections in the API's PostgreSQL pool. Workers size their pool as
+`WORMATION_WORKER_CONCURRENCY + 2` and do not read this variable.
+
+|`WORMATION_WORKER_ID`
+|(instance ID)
+|Worker. Identity shown in *Admin settings → Installation → Workers*. Defaults to the
+host's instance ID; set it explicitly when several workers share one host.
+
+|`WORMATION_WORKER_POLL_SECS`
+|`5`
+|Worker. Fallback polling interval in seconds when no `LISTEN/NOTIFY` wake-up arrives.
+Heartbeats are sent every 10 seconds independently of this setting.
+
+|`WORMATION_MAX_RUN_ATTEMPTS`
+|`5`
+|Worker. How often a run abandoned by a dead worker is reclaimed before it fails;
+see <<stale-run-recovery>>.
+|===
+
 [#upgrade-from-rustmation]
 == Upgrade from Rustmation
 
@@ -106,7 +140,8 @@ helm upgrade --install wormation deploy/helm/wormation -f my-values.yaml
 
 The API and worker have `/healthz` and `/readyz` routes. SIGTERM stops the worker from
 claiming new runs and lets in-flight work finish or park. If a worker is killed before
-that happens, another worker can reclaim its jobs after the heartbeat expires. External
+that happens, another worker can reclaim its jobs after the heartbeat expires (see
+<<stale-run-recovery>>). External
 side effects still need idempotency when a process dies before recording the result.
 
 For KEDA, enable `keda.enabled` and configure the Prometheus URL. The example uses
@@ -126,6 +161,20 @@ Run status streams and synchronous webhook responses work across replicas throug
 Postgres. Cron, retention and stale-run recovery use advisory locks. The password-login
 rate limiter is per API replica; use a shared limit at the ingress for a cluster-wide
 login rate.
+
+[#stale-run-recovery]
+=== Stale-run recovery
+
+Workers send a heartbeat on their claimed runs every 10 seconds. A running run with no
+heartbeat for 60 seconds counts as abandoned: each worker periodically requeues such runs
+under a shared advisory lock, so exactly one worker picks each one up. Completed nodes are
+reused, and the run continues from where the lost worker stopped.
+
+A reclaimed run counts one attempt. After `WORMATION_MAX_RUN_ATTEMPTS` reclaims (default 5),
+the run ends as *failed* with the error `worker lost (too many attempts)` and, like any
+terminal failure, starts the configured xref:error-handling.adoc[error flow]. Set
+`WORMATION_MAX_RUN_ATTEMPTS` (or `--max-run-attempts`) on every worker to change the cap.
+A run cancelled while abandoned ends as *cancelled* instead.
 
 == Capacity
 

@@ -16,11 +16,15 @@ display the value again. Revocation applies to new requests.
 |Scope |Allows
 |`flows:read` |List and read flows, node types, expression docs, and validation.
 |`flows:write` |Create or edit drafts, publish when tenant policy permits it, and activate or deactivate production triggers.
+|`flows:purge` |Preview and permanently purge archived flows, including versions and execution history. See xref:versioning.adoc[Flow archive].
 |`runs:execute` |Queue runs, including `POST /hooks/\{flow_id}` for an enabled flow.
 This also allows retries and cancellation. Draft runs require `flows:write` as well.
-|`runs:read` |List execution history and statistics, read statuses and retained input/output, or wait for completion.
+|`runs:read` |List execution history and statistics, read statuses and retained input/output, read run traces, or wait for completion.
 |`credentials:read` |List credential names, IDs, and types over MCP; gRPC also returns public metadata.
-|`admin` |Delete retained executions over gRPC. Other scopes must be selected independently.
+|`tables:read` |List and read internal tables, rows, and saved views over MCP.
+|`tables:write` |Additionally create, update, and delete internal table rows over MCP.
+|`tables:manage` |Additionally change internal table schemas over MCP.
+|`admin` |Required to issue a service token. Also allows deleting retained executions over gRPC and administering MCP workflow endpoints (list, inspect, publish, unpublish) on `/mcp`. Other scopes must be selected independently.
 |===
 
 == Connect a client
@@ -44,6 +48,10 @@ server's stateless JSON responses.
 
 == Work with flows and runs
 
+The tools below are the common starting points; they are not the full catalog. Call
+`tools/list` to discover every tool the server exposes, and the
+`wormation://node-types/\{type}` resource for one node type's full schema.
+
 * `list_node_types` and `describe_node_type` give the available kinds, ports, and field schema.
   Their AI node descriptors include the supported credential types, such as `opperApi` and
   `openRouterApi`. Use `list_credentials` to find an existing tenant credential ID, then set the
@@ -66,6 +74,8 @@ to inspect the result.
   filters to continue. See xref:execution-data.adoc[Execution data] for metric definitions.
 * `get_node_data` fetches one input or output page. An item above 2 KiB becomes a truncation
   marker. If retention discarded the outputs, the tool indicates that.
+* `list_run_trace` pages the recorded timing trace of one run (nodes, attempts, phases, waits).
+  It requires `runs:read`. See xref:editor-tools.adoc[Find slow parts of an execution].
 * `get_event_trigger_health` reports whether a flow is active and the last poll outcome and
   schedule for each registered polling trigger. It requires `flows:read`.
 * The `build-flow` and `debug-run` prompts provide a starting point. Clients with resource
