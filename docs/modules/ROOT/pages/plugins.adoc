@@ -1,5 +1,8 @@
 = WASM plugins
 
+For a complete worked example, start with xref:plugin-tutorial.adoc[Build your first WASM plugin].
+This reference covers the component interface, language templates, and installation options.
+
 A plugin is a WebAssembly component implementing the `plugin` world in
 `crates/plugin-sdk/wit/node.wit` (`rustmation:node@0.2.0`, retained for compatibility
 with existing components). A component can export
@@ -7,11 +10,58 @@ several node types. A node declares its editor fields, input and output ports, a
 whether output ports depend on config. Execution receives JSON items by port and
 can return output items or suspend the run until an RFC 3339 timestamp.
 
+== Kinds of plugins
+
+Install a reusable custom node as a directory plugin or a tenant package.
+Both use the same component interface. Use the built-in *Code* node for JavaScript
+written inside an individual flow.
+
+[cols="1,2,2",options="header"]
+|===
+|Kind |How it is provided |Who can use it
+
+|Directory plugin
+|Drop a `.wasm` component into `WORMATION_PLUGIN_DIR` on the server and every worker
+(see <<build-and-run-the-example>>). No manifest is needed; the node kind is exactly what
+the component declares, for example `example.hello`. HTTP hosts are granted per kind with
+`WORMATION_PLUGIN_HTTP_ALLOW` (see <<limits-and-capabilities>>).
+|Every tenant of the installation. Installed by the operator.
+
+|Tenant plugin package
+|Build a `.wormation-plugin` bundle (manifest plus component) and upload it under *Admin settings* → *Plugins*
+(see <<install-a-plugin-for-one-tenant>>). The manifest declares the node kinds, requested
+HTTP hosts and credential access; a tenant administrator approves them under *Manage capabilities*.
+Node kinds are qualified as `tenantpkg.<package>.<kind>@<version>:<sha256-of-component>`.
+|Only the tenant that uploaded it. Installed and enabled by a tenant administrator.
+
+|Code node
+|Set `WORMATION_CODE_COMPONENT` to a component that runs JavaScript with the Boa engine
+(see <<code-node>>). Docker images ship the component; build your own from
+`examples/plugins/code` with `just plugin-code`.
+|Every tenant, as the built-in *Code* node (`core.code`). Not a custom node type — the
+JavaScript source is written per flow in the node config.
+|===
+
+A component is written in Rust, JavaScript, or Python; see <<choose-a-language>>.
+
+.How the editor and worker use an enabled plugin
+[mermaid]
+----
+flowchart TD
+  Component["WASM component<br/>Exports descriptors, output-ports, and execute"]
+  Component --> Server["Server reads descriptors and resolves port names"]
+  Server --> Editor["Flow editor displays fields and ports"]
+  Component --> Worker["Worker calls execute in a fresh instance"]
+  Input["Input items by port and node config"] --> Worker
+  Worker --> Output["Output items by port, a wait deadline, or a node error"]
+----
+
+[#build-and-run-the-example]
 == Build and run the example
 
 Install the `wasm32-unknown-unknown` Rust target and `wasm-tools`, then run:
 
-[source,shell]
+[source,bash]
 ----
 just plugin-example
 ----
@@ -26,14 +76,91 @@ Open the node palette, add *Hello Plugin*, and connect it after Start. It adds a
 `greeting` field to each input object. Its *Output port* setting demonstrates
 config-dependent ports.
 
-== Write a component
+[#use-the-agent-skill]
+== Use the agent skill
 
-Use the `guest` feature of `wormation-plugin-sdk` to generate Rust bindings.
+The `wormation-plugins` skill guides coding agents through creating, building,
+testing, packaging, signing, installing, and troubleshooting WASM plugins. Use a
+Wormation checkout that matches the target runtime and contains
+`.agents/skills/wormation-plugins/SKILL.md`.
+
+* https://opencode.ai/docs/skills[OpenCode] discovers the skill automatically when
+  you open the checkout. Mention `@wormation-plugins` in your prompt to load it explicitly.
+* https://code.claude.com/docs/en/skills[Claude Code] reads project skills from
+  `.claude/skills/`. From the checkout root, copy the skill directory there:
++
+[source,bash]
+----
+mkdir -p .claude/skills
+cp -R .agents/skills/wormation-plugins .claude/skills/
+----
++
+For a personal installation, use `~/.claude/skills/` in place of `.claude/skills/`.
+Open Claude Code in the Wormation checkout and invoke `/wormation-plugins`.
+
+[#choose-a-language]
+== Choose a language
+
+Every plugin component exports the same three functions from the `node` interface,
+whatever the guest language:
+
+* `descriptors()` — one record per node type the component provides: `kind`,
+  `displayName`, `category`, `description`, `icon`, `inputs`, `outputs`,
+  `dynamicOutputs`, and `configSchema` (a JSON string with a `fields` array that
+  drives the editor form).
+* `output_ports(kind, config)` — the output port names for a config, when
+  `dynamicOutputs` is set. Use the same names in `execute()`; the host rejects
+  results sent to an undeclared port.
+* `execute(kind, context)` — receives the run ID, run input, config, and the items per
+  input port; returns `output` (items per port) or `suspend` (an RFC 3339 deadline
+  that parks the run), or a `config`/`execution` error.
+
+The only host imports are `log(level, message)` and `http-fetch(request)`; see
+<<limits-and-capabilities>> for what they can do.
+
+[cols="1,2,2",options="header"]
+|===
+|Language |Start from |Build
+
+|Rust
+|`examples/plugins/hello` (`just plugin-example` builds it). Implement the `Guest`
+trait from the `guest` feature of `wormation-plugin-sdk`; see <<write-a-component-in-rust>>.
+|`cargo build --target wasm32-unknown-unknown --release`, then
+`wasm-tools component new <cdylib>.wasm -o plugin.wasm`.
+
+|JavaScript
+|`just plugin-new javascript my-plugin` copies `examples/plugins/javascript`
+(`guest.js` + `manifest.toml`). Implement `descriptors()`, `outputPorts()` and
+`execute()` as plain functions and export them as `node`.
+|`jco componentize my-plugin/guest.js --wit crates/plugin-sdk/wit --world-name plugin --disable all -o plugin.wasm`.
+Requires Node.js and `@bytecodealliance/jco`.
+
+|Python
+|`just plugin-new python my-plugin` copies `examples/plugins/python`
+(`guest.py` + `manifest.toml`). Implement a class decorated with `@node.guest`.
+|`componentize-py -d crates/plugin-sdk/wit -w plugin componentize -p my-plugin --stub-wasi guest -o plugin.wasm`.
+Requires `componentize-py`. The WASI stub also removes fresh system randomness, so use it
+for deterministic transforms, not for generating secrets.
+|===
+
+The host links no WASI services. The Rust target avoids WASI imports; the JavaScript
+and Python build commands use `--disable all` and `--stub-wasi` respectively.
+Test the component before packaging with `wormation-server plugin test plugin.wasm --items items.json`.
+Pass `--config config.json` for node settings and `--kind <kind>` if the component exports multiple nodes.
+The local test feeds items into `main` and runs without HTTP grants or credentials.
+
+[#write-a-component-in-rust]
+== Write a component in Rust
+
+This section details the Rust guest API; <<choose-a-language>> compares the three guest
+languages and their build commands. Use the `guest` feature of `wormation-plugin-sdk`
+to generate Rust bindings.
 Build a `cdylib` using `wasm32-unknown-unknown`, then run `wasm-tools component new`
-on the output. See `examples/plugins/hello` for the working source. Choose a unique,
-namespaced kind such as `acme.format`. Duplicate kinds and the `core`, `trigger`,
-`ai`, and `vector` namespaces are reserved. A component that cannot load is logged
-and skipped; other components remain available.
+on the output. See xref:plugin-tutorial.adoc[the tutorial] for a complete crate, or
+`examples/plugins/hello` for an example with config-dependent ports. Choose a unique,
+namespaced kind such as `acme.format`. The `core`, `trigger`, `ai`, `vector`, `tenantpkg`,
+and `integration` namespaces are reserved. The directory loader logs and skips
+components it cannot register, including ones with duplicate kinds.
 
 The descriptor's `icon` is shown in the palette and on the canvas. It can be a
 https://lucide.dev[Lucide] icon name in kebab-case that the Admin UI registers, such as
@@ -42,6 +169,7 @@ The registered names are listed in `admin-ui/src/lib/icons.ts`, and the brand gl
 `admin-ui/src/lib/brand-icons/svg/`. Any other name is shown as a box. Plugins cannot
 ship their own image files.
 
+[#limits-and-capabilities]
 == Limits and capabilities
 
 The host provides logging and an optional HTTP function. It links no WASI services,
@@ -57,19 +185,80 @@ HTTP requests. Every execution gets a fresh instance; a trap fails the node.
 | `WORMATION_PLUGIN_MAX_OUTPUT_MB` | 32 MiB
 |===
 
-The worker's ordinary node output limit also applies. Wasmtime caches compiled code
-on disk; `WORMATION_PLUGIN_CACHE_CONFIG` can point at a Wasmtime cache configuration.
+These are the default host limits. The environment settings in the table override
+them for directory plugins and the *Code* node; tenant packages use the defaults.
+The worker's ordinary node output limit also applies.
+For directory plugins and the *Code* node, `WORMATION_PLUGIN_CACHE_CONFIG` can point
+at a Wasmtime disk cache configuration.
 
-To grant HTTP access to a node type, set `WORMATION_PLUGIN_HTTP_ALLOW` to comma-separated
-`kind=host` entries. For example, `acme.lookup=api.example.com`. An unlisted host is denied.
-The fetcher does not follow redirects or use environment proxies and respects
-`WORMATION_HTTP_DENY_PRIVATE_NETWORKS`. Each call can transfer up to 2 MiB of request and
-response body.
+For directory plugins and the *Code* node, grant HTTP access with
+`WORMATION_PLUGIN_HTTP_ALLOW`, a comma-separated list of `kind=host` entries
+such as `acme.lookup=api.example.com`. The worker respects
+`WORMATION_HTTP_DENY_PRIVATE_NETWORKS`.
 
+For a tenant package, request exact hostnames in the <<plugin-manifest,manifest>>
+and have a tenant administrator approve them before running the node.
+Private networks are always blocked for tenant packages. If the manifest requests
+`http_credential` and the administrator approves it, the node can select a saved
+xref:credentials.adoc[HTTP credential]. The host applies it only on its exact allowed
+origin and redacts reflected secret values from text responses before returning them
+to the component.
+
+An unlisted host is denied. The fetcher does not follow redirects or use environment
+proxies. Each call limits the request body and response body to 2 MiB each.
+
+[#plugin-manifest]
+== The plugin manifest
+
+A tenant plugin package is a `.wormation-plugin` file: a JSON bundle containing a
+manifest and the Base64-encoded component. The Admin UI and `plugin test` still
+accept existing `.rmplugin` bundles. `plugin pack` accepts the source manifest as
+TOML or JSON. The manifest declares what the component is and what it wants to reach:
+
+[cols="1,1,3",options="header"]
+|===
+|Field |Required |Meaning
+
+|`id`
+|yes
+|Package identifier, up to 64 characters of letters, digits, `-` and `_`.
+
+|`version`
+|yes
+|Semantic version such as `1.0.0` (required by the format, max 64 characters).
+
+|`kinds`
+|yes
+|1 to 64 node kinds the component exports, each up to 100 characters. Use a unique
+namespace such as `acme.format`; see <<write-a-component-in-rust>> for reserved namespaces.
+
+|`hosts`
+|no
+|Up to 32 exact HTTPS host names (no wildcards, paths or ports) the plugin's
+`http-fetch` calls may reach, for example `["api.example.com"]`. Empty means no network
+access. A tenant administrator approves hosts under *Manage capabilities*.
+
+|`http_credential`
+|no
+|Set to `true` to request use of a saved HTTP credential. Requires at least one requested
+host. Defaults to `false`.
+
+|`signature`
+|no
+|Hex Ed25519 signature over the manifest and component digest, added by
+`plugin pack --signing-key <seed-file>`. Required when the server sets
+`WORMATION_PLUGIN_SIGNING_KEY`.
+|===
+
+Limits: the manifest is at most 16 KiB, the component 1 byte to 24 MiB, and a tenant can
+store up to 16 plugin versions. Uploading the same package ID and version again is
+rejected.
+
+[#install-a-plugin-for-one-tenant]
 == Install a plugin for one tenant
 
-Produce a `.rmplugin` bundle from the binary and a manifest. This example starts with
-no network or credential access:
+Produce a `.wormation-plugin` bundle from the component and a manifest. This example starts with
+no network or credential access (see <<plugin-manifest>> for every field):
 
 [source,toml]
 ----
@@ -80,17 +269,18 @@ hosts = []
 http_credential = false
 ----
 
-[source,shell]
+[source,bash]
 ----
-wormation-server plugin pack --manifest manifest.toml --component hello.wasm --output hello.rmplugin
-wormation-server plugin test hello.rmplugin --items items.json
+wormation-server plugin pack --manifest manifest.toml --component hello.wasm --output hello.wormation-plugin
+wormation-server plugin test hello.wormation-plugin --items items.json
 ----
 
-Open *Plugins* from the account menu, upload the bundle, and choose *Manage capabilities*.
-Approve any requested hosts or credential access, then enable the package. Credentials are
-selected on the node. The host attaches the credential on its exact HTTP origin and
-redacts reflected secret values from text responses before returning them to the
-component. Uploaded plugins cannot reach private networks.
+As a tenant administrator, open *Admin settings* → *Plugins* from the account menu
+and select *Upload package*. Choose the `hello.wormation-plugin` bundle; uploading the raw
+`hello.wasm` component causes a JSON parsing error. Open *Manage capabilities* on
+the installed version, approve the requested hosts or credential access the node
+needs, then select *Enable*. For a walkthrough with sample inputs and expected
+outputs, see xref:plugin-tutorial.adoc[].
 
 A saved flow refers to the package version and the component digest. To upgrade,
 install and enable the new version, then replace the node in the draft and reconnect
@@ -102,6 +292,7 @@ to a hex public key on the server. Authors can add `--signing-key <seed-file>` t
 `plugin pack`. The signature covers the manifest and component digest. The server
 rejects unsigned bundles when a trusted key is configured.
 
+[#code-node]
 == Code node
 
 *Code* runs JavaScript inside a dedicated WebAssembly component using Boa. It inherits
@@ -123,21 +314,13 @@ and returns `{ status, body }`. Grant hosts with entries such as
 `WORMATION_PLUGIN_HTTP_ALLOW=core.code=api.example.com`.
 Use `expr(name, ...args)` to call a function from the xref:expressions.adoc[expression library].
 
-== JavaScript and Python plugin templates
+[#javascript-and-python-templates]
+== Start from a JavaScript or Python template
 
 `just plugin-new javascript <directory>` and `just plugin-new python <directory>`
-copy the corresponding guest and manifest. Edit the package ID, version, and node
-kind before building. The methods still implement the same WIT world; the build
-commands suppress direct WASI access.
-
-[source,shell]
-----
-jco componentize examples/plugins/javascript/guest.js --wit crates/plugin-sdk/wit \
-  --world-name plugin --disable all -o javascript.wasm
-componentize-py -d crates/plugin-sdk/wit -w plugin componentize \
-  -p examples/plugins/python --stub-wasi guest -o python.wasm
-----
-
-Use the local `plugin test` command before packaging. The Python tool's WASI stubs
-also remove access to fresh system randomness; use the template for deterministic
-transforms, not for generating secrets.
+copy the corresponding guest and manifest from `examples/plugins/` into a new directory.
+Edit the package ID, version, and node kind in the manifest before building.
+Update the guest descriptor and the manifest together so they list the same kind.
+<<choose-a-language>> has the build and local test commands.
+Follow xref:plugin-tutorial.adoc[the tutorial] from the packaging step onward once your
+component passes the local test.

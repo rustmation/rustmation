@@ -20,7 +20,7 @@ use crate::{Limits, Runtime, read_component, tenant::Manifest};
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Bundle a manifest and a component into a .rmplugin file.
+    /// Bundle a manifest and a component into a .wormation-plugin file.
     Pack {
         #[arg(long)]
         manifest: PathBuf,
@@ -32,7 +32,7 @@ pub enum Command {
         #[arg(long)]
         signing_key: Option<PathBuf>,
     },
-    /// Run one plugin component locally against a JSON item array.
+    /// Run a .wasm component or .wormation-plugin bundle locally against a JSON item array.
     Test {
         file: PathBuf,
         #[arg(long)]
@@ -99,11 +99,12 @@ fn pack(manifest: &Path, component: &Path, output: &Path, key: Option<&Path>) ->
 }
 
 async fn test(file: &Path, items: &Path, config: Option<&Path>, kind: Option<&str>) -> Result<()> {
-    let bytes = if file.extension().is_some_and(|ext| ext == "rmplugin") {
-        let bundle: Bundle = serde_json::from_slice(&std::fs::read(file)?)?;
-        STANDARD.decode(bundle.component)?
-    } else {
-        read_component(file)?
+    let bytes = match file.extension().and_then(|ext| ext.to_str()) {
+        Some("wormation-plugin" | "rmplugin") => {
+            let bundle: Bundle = serde_json::from_slice(&std::fs::read(file)?)?;
+            STANDARD.decode(bundle.component)?
+        }
+        _ => read_component(file)?,
     };
     let runtime = Runtime::new(Limits::default(), Default::default(), None)?;
     let mut registry = Registry::default();

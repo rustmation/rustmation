@@ -1,0 +1,212 @@
+= Build your first WASM plugin
+
+Build a Rust node called *Greet a person*, test it from the command line, and run it in a Wormation flow.
+The node reads each item's `name`, adds a `greeting`, and preserves the other fields.
+It uses no network access or credentials.
+
+If you work with a coding agent, see xref:plugins.adoc#use-the-agent-skill[how to use the `wormation-plugins` skill].
+
+.From source to a node in your flow
+[mermaid]
+----
+flowchart TD
+  Source["Rust source<br/>Declare the node and transform items"] --> Component["greeting.wasm<br/>Build a WebAssembly component"]
+  Component --> Test["Local test<br/>Check the output against sample items"]
+  Test --> Package["greeting-1.0.0.wormation-plugin<br/>Bundle the component with a manifest"]
+  Package --> Editor["Plugins page<br/>Upload and enable for your tenant"]
+  Editor --> Run["Flow editor<br/>Connect Start to Greet a person and execute"]
+----
+
+== 1. Set up the guest crate
+
+Start from the root of a Wormation checkout with Rust and `just` installed.
+You need a running xref:quick-start.adoc[local stack] and a tenant administrator account for step 5.
+Building, testing, and packaging the component can all be done without a database.
+
+[source,bash]
+----
+rustup target add wasm32-unknown-unknown
+cargo install --locked wasm-tools
+mkdir -p target/greeting-plugin/src
+----
+
+Save this as `target/greeting-plugin/Cargo.toml`.
+The empty `[workspace]` makes this a standalone crate, and the relative dependency uses the SDK from this checkout.
+
+[source,toml]
+----
+[package]
+name = "greeting-plugin"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+serde_json = "1"
+wormation-plugin-sdk = { path = "../../crates/plugin-sdk", features = ["guest"] }
+
+[workspace]
+----
+
+== 2. Declare the node and transform its items
+
+Save this as `target/greeting-plugin/src/lib.rs`.
+
+[source,rust]
+----
+use serde_json::{Value, json};
+use wormation_plugin_sdk::guest::{self, Context, Descriptor, NodeError, NodeResult};
+
+struct Greeting;
+
+impl guest::exports::rustmation::node::node::Guest for Greeting {
+    fn descriptors() -> Vec<Descriptor> {
+        vec![Descriptor {
+            kind: "tutorial.greeting".into(),
+            display_name: "Greet a person".into(),
+            category: "Examples".into(),
+            description: "Adds a greeting to each incoming item.".into(),
+            icon: "message-square".into(),
+            inputs: vec!["main".into()],
+            outputs: vec!["main".into()],
+            dynamic_outputs: false,
+            config_schema: json!({
+                "fields": [
+                    {"name": "salutation", "label": "Salutation", "type": "string", "default": "Hello"}
+                ]
+            })
+            .to_string(),
+        }]
+    }
+
+    fn output_ports(_kind: String, _config: String) -> Vec<String> {
+        vec!["main".into()]
+    }
+
+    fn execute(_kind: String, ctx: Context) -> Result<NodeResult, NodeError> {
+        let config = guest::parse_config(&ctx)?;
+        let salutation = config["salutation"].as_str().unwrap_or("Hello");
+        let input = ctx.inputs.iter().find(|entry| entry.port == "main");
+        let mut items: Vec<Value> = serde_json::from_str(input.map_or("[]", |entry| &entry.items))
+            .map_err(|error| NodeError::Execution(error.to_string()))?;
+
+        for item in &mut items {
+            let object = item
+                .as_object_mut()
+                .ok_or_else(|| NodeError::Execution("expected an object item".into()))?;
+            let name = object.get("name").and_then(Value::as_str).unwrap_or("there");
+            let greeting = format!("{salutation}, {name}!");
+            object.insert("greeting".into(), json!(greeting));
+        }
+
+        guest::main(items)
+    }
+}
+
+guest::export!(Greeting with_types_in guest);
+----
+
+* `descriptors()` defines the palette entry, canvas ports, and *Salutation* editor field.
+  `tutorial.greeting` is the kind the guest exports; the package manifest must use the same value.
+* The WIT interface requires an `output_ports()` export even for this fixed-port node.
+  With `dynamic_outputs: false`, the host uses the descriptor's `outputs`.
+* `execute()` receives config and each port's array of items as JSON strings.
+  The code reads `main`, decorates each object in place, and uses `guest::main()` to return the results on `main`.
+  The fallback `"Hello"` also works when a caller omits `salutation` from the config.
+
+== 3. Build the component and run a local test
+
+Cargo builds a core WebAssembly module. Wrap it as a component before passing it to Wormation:
+
+[source,bash]
+----
+cargo build --manifest-path target/greeting-plugin/Cargo.toml \
+  --target wasm32-unknown-unknown --release --target-dir target/greeting-plugin/target
+wasm-tools component new \
+  target/greeting-plugin/target/wasm32-unknown-unknown/release/greeting_plugin.wasm \
+  -o target/greeting-plugin/greeting.wasm
+----
+
+Create two input files and run the component with the same host used by Wormation:
+
+[source,bash]
+----
+printf '%s\n' '[{"name":"Ada","id":1},{"id":2}]' > target/greeting-plugin/items.json
+printf '%s\n' '{"salutation":"Hi"}' > target/greeting-plugin/config.json
+just server plugin test target/greeting-plugin/greeting.wasm \
+  --items target/greeting-plugin/items.json \
+  --config target/greeting-plugin/config.json
+----
+
+Expected JSON output:
+
+[source,json]
+----
+{
+  "main": [
+    {"name": "Ada", "id": 1, "greeting": "Hi, Ada!"},
+    {"id": 2, "greeting": "Hi, there!"}
+  ]
+}
+----
+
+Try omitting `--config`: both greetings should start with `Hello`.
+The local test feeds `--items` into `main` and runs without HTTP grants or credentials.
+It checks the guest's behavior; use the flow editor to check the editor fields and installation.
+
+== 4. Package the component for a tenant
+
+Save this as `target/greeting-plugin/manifest.toml`:
+
+[source,toml]
+----
+id = "greeting-tutorial"
+version = "1.0.0"
+kinds = ["tutorial.greeting"]
+hosts = []
+http_credential = false
+----
+
+The package ID names the installable bundle. `kinds` lists the node types inside it and must match the component's descriptors exactly.
+Build the `.wormation-plugin` file:
+
+[source,bash]
+----
+just server plugin pack \
+  --manifest target/greeting-plugin/manifest.toml \
+  --component target/greeting-plugin/greeting.wasm \
+  --output target/greeting-plugin/greeting-1.0.0.wormation-plugin
+----
+
+`plugin pack` requires a new output file. If you rebuild before uploading, choose a fresh filename.
+For servers that require signed packages, see xref:plugins.adoc#plugin-manifest[the manifest reference].
+
+== 5. Enable the package and run a flow
+
+. As a tenant administrator, open the account menu and go to *Admin settings* → *Plugins*.
+  Select *Upload package*.
+  Choose `target/greeting-plugin/greeting-1.0.0.wormation-plugin`, the bundle produced in step 4.
+  If you see `Unexpected token` or `not valid JSON` with `asm` in the message,
+  you selected the raw `greeting.wasm` component. Select the `.wormation-plugin` bundle instead.
+. The installed version starts disabled. Select *Manage capabilities* and then *Enable*.
+  This tutorial requests no capabilities.
+. Create a new flow. Use the add-node button after *Start*, search for *Greet a person*, and select it to connect the nodes.
+. Set *Salutation* to `Hi`. Open *Run input* next to *Execute*, paste the contents of `items.json`, and select *Execute* in the dialog.
+. Select *Greet a person* and open *Output*. The `main` port should show the same two items as the local test.
+
+== 6. Iterate on the plugin
+
+Change the greeting format in `execute()`, rebuild the component, and rerun `plugin test`.
+To try the change in your tenant, bump the manifest version (for example to `1.0.1`), pack to a new file, then upload and enable that version.
+An installed package version is immutable. A saved node stays pinned to its original version and component digest.
+To update the flow, replace the node with the new version, reconnect it, and execute the draft before publishing.
+
+If you get stuck:
+
+* *The host cannot load the WASM file:* use the output of `wasm-tools component new`, rather than the module produced directly by Cargo.
+* *Upload reports mismatched kinds:* compare `manifest.toml` with `descriptors()`. Use `tutorial.greeting`, without Wormation's tenant package prefix or version suffix.
+* *The node is missing from the palette:* check that the package is *Enabled* in the same tenant as the flow. Reopen the editor if it was open before enabling the package.
+
+Continue with the xref:plugins.adoc[WASM plugin reference] for JavaScript and Python templates, dynamic output ports, and HTTP capabilities.

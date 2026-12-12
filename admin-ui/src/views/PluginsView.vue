@@ -56,7 +56,7 @@ async function upload() {
     const data: unknown = JSON.parse(await file.text())
     if (!data || typeof data !== 'object' || !('component' in data) || typeof data.component !== 'string'
       || !('manifest' in data) || !data.manifest || typeof data.manifest !== 'object') {
-      throw new Error('Expected a .rmplugin package with a manifest and a base64 component')
+      throw new Error('Expected a .wormation-plugin package with a manifest and a base64 component')
     }
     const component = Uint8Array.from(atob(data.component), (byte) => byte.charCodeAt(0))
     await pluginClient.uploadPlugin({ manifestJson: JSON.stringify(data.manifest), component })
@@ -108,7 +108,7 @@ async function remove(plugin: PluginVersion) {
       <input
         ref="fileInput"
         type="file"
-        accept=".rmplugin,application/json"
+        accept=".wormation-plugin,.rmplugin,application/json"
         hidden
         @change="upload"
       >

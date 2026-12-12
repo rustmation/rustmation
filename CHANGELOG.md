@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Choose column types in groups with icons and example values in the **Add column** dialog.
 - Work in a spreadsheet-style table with a fixed header, arrow-key selection, Tab-to-save editing, and a column **+** in the header. Add rows in place and keep them at the end of the table after saving.
 - **Internal Table** emits flat row items with `id`, `revision`, and column keys at the top level. Update downstream expressions from `$json.values.<key>` to `$json.<key>`.
+- Use `.wormation-plugin` for new WASM plugin bundles. The Admin UI and `plugin test` still accept existing `.rmplugin` bundles.
 
 ### Fixed
 
