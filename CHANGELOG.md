@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Read and write run-scoped JSON files and round-trip arbitrary file bytes as Base64.
 - Combine items across up to four Merge inputs by position or matching fields, with linked-item ancestry for every contributing row.
 - Manage typed, linked tenant data in **Tables** and read or change it in workflows with **Internal Table**. The gRPC and MCP APIs support the same catalog, revision checks, filtering and paging.
+- Save a table’s filters as a named, bookmarkable view shared with the tenant.
+- Build nested **All (AND)** and **Any (OR)** filters in **Internal Table → List rows**, including **Starts with** and **Ends with** for text. The MCP row-list tool also accepts grouped filters.
 - Archive and restore standalone workflows without losing version or execution history. Admins can preview dependencies and permanently purge selected archived flows.
 - Browse **Credentials** in folders by type or as a flat list, open the flows that reference each credential, filter for credentials with no flow references, and see whether secret values are stored in Wormation, externally, or both.
 
@@ -19,6 +21,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - Admin UI error popups stay open until dismissed. **Copy error** includes the full message and available details, such as a gRPC status or the failed execution’s run and node.
 - `DeleteFlow` now archives the flow. Permanent deletion requires `flows:purge` and a selection from the archive preview.
+- Edit existing table rows directly in the grid. New columns default to **Short text** (`varchar`, 255 characters), and the column picker uses plain-language type names.
+- Choose column types in groups with icons and example values in the **Add column** dialog.
+- Work in a spreadsheet-style table with a fixed header, arrow-key selection, Tab-to-save editing, and a column **+** in the header. Add rows in place and keep them at the end of the table after saving.
 - **Internal Table** emits flat row items with `id`, `revision`, and column keys at the top level. Update downstream expressions from `$json.values.<key>` to `$json.<key>`.
 
 ## [0.6.0] - 2026-12-12

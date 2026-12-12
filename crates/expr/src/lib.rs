@@ -145,6 +145,13 @@ pub fn is_template(s: &str) -> bool {
 /// surrounding whitespace) returns the referenced value with its JSON type;
 /// otherwise the result is a string.
 pub fn render(template: &str, scope: &Scope) -> Result<Value, ExprError> {
+    render_with(template, |expression| evaluate(expression, scope))
+}
+
+fn render_with(
+    template: &str,
+    mut evaluate: impl FnMut(&str) -> Result<Value, ExprError>,
+) -> Result<Value, ExprError> {
     let trimmed = template.trim();
     if !is_template(template) {
         return Ok(Value::String(template.to_owned()));
@@ -152,7 +159,7 @@ pub fn render(template: &str, scope: &Scope) -> Result<Value, ExprError> {
     if let Some(inner) = trimmed.strip_prefix("{{") {
         let end = placeholder_end(inner).ok_or(ExprError::Unclosed)?;
         if end + 2 == inner.len() {
-            return evaluate(&inner[..end], scope);
+            return evaluate(&inner[..end]);
         }
     }
     let mut out = String::with_capacity(template.len());
@@ -166,7 +173,7 @@ pub fn render(template: &str, scope: &Scope) -> Result<Value, ExprError> {
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
         let end = placeholder_end(after).ok_or(ExprError::Unclosed)?;
-        let value = evaluate(&after[..end], scope)?;
+        let value = evaluate(&after[..end])?;
         functions::value_size(&value)?;
         push_display(&mut out, &value);
         if out.len() > functions::MAX_BYTES {
@@ -377,17 +384,52 @@ pub fn render_string(template: &str, scope: &Scope) -> Result<String, ExprError>
 
 /// Renders every string inside a JSON value.
 pub fn render_value(value: &Value, scope: &Scope) -> Result<Value, ExprError> {
+    render_value_with(value, &mut |template| render(template, scope))
+}
+
+/// Render filter operands without treating missing expression results as empty
+/// text or JSON null. Literal JSON null is still valid.
+pub fn render_required_value(
+    value: &Value,
+    scope: &Scope,
+    mut remaining_bytes: usize,
+) -> Result<Value, ExprError> {
+    render_value_with(value, &mut |template| {
+        render_with(template, |expression| {
+            let result = evaluate(expression, scope)?;
+            if result.is_null() {
+                return Err(ExprError::Evaluation(
+                    "filter expression returned no value".into(),
+                ));
+            }
+            // Charge each expansion before assembling a collection of rendered values.
+            remaining_bytes = remaining_bytes
+                .checked_sub(
+                    serde_json::to_vec(&result)
+                        .expect("JSON values serialize")
+                        .len(),
+                )
+                .ok_or(ExprError::Limit("64 KiB of rendered filter data"))?;
+            Ok(result)
+        })
+    })
+}
+
+fn render_value_with(
+    value: &Value,
+    render: &mut impl FnMut(&str) -> Result<Value, ExprError>,
+) -> Result<Value, ExprError> {
     Ok(match value {
-        Value::String(s) if is_template(s) => render(s, scope)?,
+        Value::String(s) if is_template(s) => render(s)?,
         Value::Array(items) => Value::Array(
             items
                 .iter()
-                .map(|v| render_value(v, scope))
+                .map(|v| render_value_with(v, render))
                 .collect::<Result<_, _>>()?,
         ),
         Value::Object(map) => Value::Object(
             map.iter()
-                .map(|(k, v)| Ok((k.clone(), render_value(v, scope)?)))
+                .map(|(k, v)| Ok((k.clone(), render_value_with(v, render)?)))
                 .collect::<Result<_, ExprError>>()?,
         ),
         other => other.clone(),

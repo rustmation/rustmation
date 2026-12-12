@@ -9,7 +9,7 @@ import type { InternalColumn, InternalRow } from '@/gen/wormation/v1/table_pb'
 import TableValueInput from '@/tables/TableValueInput.vue'
 import { controlValue, encodeValue, Kind } from '@/tables/values'
 
-const props = defineProps<{ table: string; columns: InternalColumn[]; row?: InternalRow; readOnly?: boolean }>()
+const props = defineProps<{ table: string; columns: InternalColumn[]; row: InternalRow; readOnly?: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const current = ref(props.row)
 const values = ref<Record<string, string>>({})
@@ -20,13 +20,13 @@ const loading = ref(false)
 const conflict = ref(false)
 const unavailable = ref(false)
 
-function reset(row?: InternalRow) {
+function reset(row: InternalRow) {
   current.value = row
   values.value = Object.fromEntries(props.columns.map((column) => [
-    column.id, controlValue(row?.valuesJson[column.id], column.spec?.kind ?? Kind.UNSPECIFIED),
+    column.id, controlValue(row.valuesJson[column.id], column.spec?.kind ?? Kind.UNSPECIFIED),
   ]))
   empty.value = Object.fromEntries(props.columns.map((column) => [
-    column.id, row?.valuesJson[column.id] === undefined,
+    column.id, row.valuesJson[column.id] === undefined,
   ]))
 }
 reset(props.row)
@@ -38,7 +38,7 @@ async function save() {
   const fields: Record<string, string> = {}
   const clear: string[] = []
   for (const column of props.columns) {
-    const original = current.value?.valuesJson[column.id]
+    const original = current.value.valuesJson[column.id]
     if (empty.value[column.id]) {
       if (original !== undefined) clear.push(column.id)
       continue
@@ -54,13 +54,12 @@ async function save() {
   }
   if (Object.keys(errors.value).length) return
   loading.value = true
-  const patch = { valuesJson: fields, clear }
   try {
     await tableClient.editRow({
       tableId: props.table,
-      rowId: current.value?.id ?? '',
-      revision: current.value?.revision,
-      change: current.value ? { case: 'update', value: patch } : { case: 'create', value: patch },
+      rowId: current.value.id,
+      revision: current.value.revision,
+      change: { case: 'update', value: { valuesJson: fields, clear } },
     })
     emit('saved')
   } catch (failure) {
@@ -68,7 +67,7 @@ async function save() {
     const field = props.columns.find((column) => errorMessage(failure).startsWith(`${column.spec?.name}:`))
     if (field) errors.value[field.id] = errorMessage(failure)
     else requestError.value = errorMessage(failure)
-    conflict.value = code === Code.FailedPrecondition && !!current.value
+    conflict.value = code === Code.FailedPrecondition
     unavailable.value = code === Code.NotFound
   } finally {
     loading.value = false
@@ -76,7 +75,6 @@ async function save() {
 }
 
 async function reload() {
-  if (!current.value) return
   loading.value = true
   try {
     const { row } = await tableClient.getRow({ tableId: props.table, rowId: current.value.id })
@@ -101,8 +99,8 @@ async function reload() {
   >
     <DialogContent class="max-h-[90vh] overflow-y-auto">
       <DialogHeader>
-        <DialogTitle>{{ readOnly ? 'View row' : current ? 'Edit row' : 'Add row' }}</DialogTitle>
-        <DialogDescription>{{ current?.id ?? 'Empty fields are separate from stored values such as JSON null.' }}</DialogDescription>
+        <DialogTitle>{{ readOnly ? 'View row' : 'Edit row' }}</DialogTitle>
+        <DialogDescription>{{ current.id }}</DialogDescription>
       </DialogHeader>
       <form
         class="space-y-4"

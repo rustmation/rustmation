@@ -7,26 +7,42 @@ credential. Tables belong to a tenant and are shared across its environments.
 
 == Manage tables and rows
 
-. Choose *New table*. Add columns with *Add column*. A new column leaves all
-  existing rows empty. Renaming a table or column keeps bookmarks and mappings.
-. Choose *Add row* or *Edit*. Uncheck *Empty* to enter a value. An empty string,
-  false, zero, and JSON `null` are stored values. Select *Empty* to clear a cell.
+. Choose *New table*. Use the *+* at the end of the headers to add a column.
+  The type picker groups related types and shows an example of each. New columns default to
+  *Short text* with a 255-character limit and leave existing rows empty.
+  Renaming a table or column keeps bookmarks and mappings.
+. Choose *Add row* or *New row* inside the sheet to add an empty row and start
+  editing its first cell. New rows stay at the end of the table after you save
+  and refresh. Click any cell to edit it directly. With a cell selected,
+  use the arrow keys to select a neighbor and Enter or F2 to start editing.
+. While editing, Tab saves and opens the next cell; Shift+Tab does the same for
+  the previous cell. Clicking another cell saves and moves there. Enter saves
+  single-line input, and Escape discards the current edit. Use *Clear cell* or
+  press Delete on a selected cell to empty it. An empty string, false, zero, and
+  JSON `null` are stored values.
 . To filter, use the filter button in a column header. Filters are combined
   with AND. Page through matches with *Previous* and *Next*. Refresh to see
-  changes from other users or flows. If a revision changed, reload before saving.
+  changes from other users or flows. If someone changed the row while you were
+  editing it, use *Reload row* to review the current value and edit again.
+. Choose *Save as view* to name the current filters. Use the view picker or
+  bookmark its URL to return to the same filters. Changing filters in a saved
+  view keeps the saved settings; choose *Reset to saved filters* to restore them
+  or *Save as view* to give the new combination its own name. If a filtered
+  column is deleted, the view shows an error until you choose another view.
 . To link a row, choose a target table and optionally a text label column when
   creating the Link column. Use the row picker to search by ID or label.
   The grid opens the linked row from its label; if the label is empty or removed,
   it displays the ID. Clear links before deleting a referenced row, and remove
   inbound Link columns before deleting a referenced table.
 
-Types include Integer, Big integer, Float, Boolean, Varchar, Text, JSON,
-Date, Date/time (local without an offset), Timestamp (offset required, shown in
-UTC), Time, Money and Link to table. Big integer and Money are decimal strings.
+Types include Short text, Long text, Whole number, Large whole number,
+Decimal number, Yes / No, JSON, Date, Date and time (local without an offset),
+Date and time with time zone (offset required, shown in UTC), Time, Money,
+and Link to table. Large whole numbers and money are returned as decimal strings.
 All columns offer empty and non-empty filters. Numeric and temporal filters
 also support equality, ordering and inclusive ranges; text matching ignores
 case and treats wildcard characters literally. JSON equality compares the whole
-value. Varchar length is 1–4096 characters (default 255).
+value. Short text uses `varchar` with a configurable limit of 1–4096 characters.
 
 == Use tables from a workflow
 
@@ -37,7 +53,7 @@ and mapped column IDs are fixed in the definition. Assignments use those IDs;
 outputs use the immutable keys shown beside the column names.
 
 * *List rows* evaluates mappings on the first input item and returns one page on
-  `main`. The `page` port always returns `{rowsReturned, hasMore, nextCursor}`,
+  `main`, with one item per row. The `page` port always returns `{rowsReturned, hasMore, nextCursor}`,
   even on an empty page. Pass `nextCursor` into a later call to continue.
 * *Get row*, *Create row*, *Update row* and *Delete row* run once per input item,
   with up to 100 inputs. List, Get, Create and Update return `id`, `revision`, and
@@ -54,19 +70,64 @@ A deleted or unmatched table or column must be explicitly rebound in the draft
 before publishing or executing. Recreating it with the same name does not restore
 its ID or mappings. Flow bundles do not include table rows or schemas.
 
+=== Combine row filters
+
+In *List rows*, select *All (AND)* to require every condition or *Any (OR)* to
+require at least one. Use *Add group* to combine those rules. For example, put
+`Priority > 2` in an *All (AND)* group alongside an *Any (OR)* group containing
+`Status starts with "open"` and `Status ends with "review"`. A column can appear
+in more than one condition. Without filters, *List rows* returns all rows in
+pages.
+
+*Starts with* and *Ends with* work with Short text and Long text. Matching ignores
+case, treats characters such as `%`, `_`, and `\` literally, and requires a
+nonempty value. Use *Is empty* to match a SQL NULL. A missing expression value
+fails a grouped filter; to compare a JSON column with JSON `null`, enter `null`
+as a literal value.
+
+Node configurations and the `list_internal_rows` MCP tool accept either the
+legacy `filters` array (all conditions must match) or a group object. MCP uses
+literal values, while the node also accepts expressions in `value` and `upper`.
+
+[source,json]
+----
+{
+  "filters": {
+    "combinator": "or",
+    "children": [
+      {"column": "aaf1eb7d-13a3-4f4e-9f2d-01b3272470dd", "operator": "starts_with", "value": "open"},
+      {"column": "aaf1eb7d-13a3-4f4e-9f2d-01b3272470dd", "operator": "ends_with", "value": "review"}
+    ]
+  }
+}
+----
+
+A child can be another group. Use up to 64 conditions, 16 groups, four group
+levels including the root, and 64 KiB of filter data before and after expression
+evaluation. Upgrade the server and all workers before authoring or importing
+flows with grouped filters; earlier workers only accept the flat array.
+Existing flat-only node configurations continue to run as before. Start from
+the first page if you change the group logic or the values used by the filter.
+
 == Access and limits
 
-Viewers can read tables (`tables:read`), editors can also write rows (`tables:write`),
-and tenant admins and owners can change table schemas (`tables:manage`). Editing,
+Viewers can read tables and open saved views (`tables:read`), editors can also
+write rows and save or delete views (`tables:write`), and tenant admins and owners
+can change table schemas (`tables:manage`). Editing,
 publishing, activating or testing a flow with internal tables requires read access,
 plus write access for a mutating node. A published version delegates only the
-fixed table operations in that definition. Schema edits and row writes are audited
-without cell values.
+fixed table operations in that definition. Schema, row and view changes are
+audited without cell or filter values.
 
 A tenant can have 50 tables. A table can have up to 64 active columns and 100,000
 rows, with 64 KiB of encoded data per row. Pages are capped at 100 rows and 1 MiB.
+Each table can have up to 50 saved views, with up to 16 KiB of filters per view.
 Paging sees live data. Schema or filter changes invalidate previous cursors.
+Row listings keep the relative order of records that existed before append order
+was introduced, and list newly added rows after them. Cursors issued before the
+change must restart from the first page.
 `TableService` and the `list_internal_tables`, `get_internal_table`,
 `edit_internal_table`, `list_internal_rows`, `get_internal_row`, and
-`edit_internal_row` MCP tools use the same schema and filtering rules. MCP
-uses a smaller response budget.
+`edit_internal_row` MCP tools use the same column types and matching rules. MCP
+uses a smaller response budget. `TableService` takes flat filters and manages
+saved views; the node and `list_internal_rows` also support groups.

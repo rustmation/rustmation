@@ -2,9 +2,10 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use wormation_engine::internal_table::{
-    Action, BATCH_LIMIT, Batch, Cells, Config, Edit, Filter, KIND, Operation, Operator, PAGE, Query,
+    Action, BATCH_LIMIT, Batch, Cells, Config, Edit, FILTER_BYTES, Filter, Filters, KIND,
+    Operation, Operator, PAGE, Query,
 };
-use wormation_expr::{Scope, render_value};
+use wormation_expr::{Scope, render_required_value, render_value};
 
 use super::descriptor;
 use crate::{MAIN, Node, NodeContext, NodeDescriptor, NodeError, NodeResult, util::schema};
@@ -30,7 +31,7 @@ impl Node for InternalTable {
                 schema::field("revision", "Expected revision", "number"),
                 schema::field("limit", "Page size", "number"),
                 schema::field("cursor", "Page cursor or expression", "string"),
-                schema::field("filters", "Filters with literal column IDs", "json"),
+                schema::field("filters", "Filter group or flat AND list with literal column IDs", "json"),
                 schema::field("values", "Values keyed by literal column ID", "json"),
                 schema::field("clear", "Column IDs to clear", "json"),
             ]}),
@@ -110,31 +111,63 @@ fn query(config: &Config, scope: &Scope<'_>) -> Result<Query, NodeError> {
         })
         .transpose()?
         .flatten();
-    let filters = config
-        .filters
-        .iter()
-        .map(|filter| {
-            Ok(Filter {
-                column: filter.column,
-                operator: filter.operator,
-                value: if filter.operator.takes_value() {
-                    render_value(&filter.value, scope)?
-                } else {
-                    Value::Null
-                },
-                upper: if filter.operator == Operator::Range {
-                    render_value(&filter.upper, scope)?
-                } else {
-                    Value::Null
-                },
-            })
-        })
-        .collect::<Result<_, NodeError>>()?;
+    let filters = match &config.filters {
+        Filters::Flat(filters) => Filters::Flat(
+            filters
+                .iter()
+                .map(|filter| render_filter(filter, |value| render_value(value, scope)))
+                .collect::<Result<_, _>>()?,
+        ),
+        Filters::Group(group) => {
+            let mut used = 0;
+            let group = group.try_map(&mut |filter, path| {
+                let filter = render_filter(filter, |value| {
+                    render_required_value(value, scope, FILTER_BYTES - used)
+                })
+                .map_err(|error| NodeError::Config(format!("{path}: {error}")))?;
+                used += serde_json::to_vec(&filter)
+                    .expect("filters serialize")
+                    .len();
+                if used > FILTER_BYTES {
+                    return Err(NodeError::Config(format!(
+                        "{path}: grouped filters allow at most 64 KiB after rendering"
+                    )));
+                }
+                Ok(filter)
+            })?;
+            if serde_json::to_vec(&group).expect("filters serialize").len() > FILTER_BYTES {
+                return Err(NodeError::Config(
+                    "grouped filters allow at most 64 KiB after rendering".into(),
+                ));
+            }
+            Filters::Group(group)
+        }
+    };
     Ok(Query {
         filters,
         cursor,
         limit,
         ..Default::default()
+    })
+}
+
+fn render_filter(
+    filter: &Filter,
+    render: impl Fn(&Value) -> Result<Value, wormation_expr::ExprError>,
+) -> Result<Filter, NodeError> {
+    Ok(Filter {
+        column: filter.column,
+        operator: filter.operator,
+        value: if filter.operator.takes_value() {
+            render(&filter.value)?
+        } else {
+            Value::Null
+        },
+        upper: if filter.operator == Operator::Range {
+            render(&filter.upper)?
+        } else {
+            Value::Null
+        },
     })
 }
 

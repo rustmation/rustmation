@@ -32,6 +32,7 @@ fn optional_id(raw: &str) -> Result<Option<Uuid>, Status> {
 fn kind(input: i32) -> Result<store::Kind, Status> {
     use pb::InternalColumnKind::*;
     Ok(match pb::InternalColumnKind::try_from(input) {
+        Ok(Unspecified) => store::Kind::default(),
         Ok(Int) => store::Kind::Int,
         Ok(Bigint) => store::Kind::Bigint,
         Ok(Float) => store::Kind::Float,
@@ -45,7 +46,7 @@ fn kind(input: i32) -> Result<store::Kind, Status> {
         Ok(Time) => store::Kind::Time,
         Ok(Money) => store::Kind::Money,
         Ok(Link) => store::Kind::Link,
-        _ => return Err(Status::invalid_argument("select a column type")),
+        Err(_) => return Err(Status::invalid_argument("select a column type")),
     })
 }
 
@@ -140,6 +141,8 @@ fn filter(input: pb::InternalRowFilter) -> Result<store::Filter, Status> {
         Ok(Less) => store::FilterOperator::Less,
         Ok(Greater) => store::FilterOperator::Greater,
         Ok(Range) => store::FilterOperator::Range,
+        Ok(StartsWith) => store::FilterOperator::StartsWith,
+        Ok(EndsWith) => store::FilterOperator::EndsWith,
         _ => return Err(Status::invalid_argument("select a filter operator")),
     };
     Ok(store::Filter {
@@ -158,6 +161,48 @@ fn filter(input: pb::InternalRowFilter) -> Result<store::Filter, Status> {
             Value::Null
         },
     })
+}
+
+fn view_pb(view: store::View) -> pb::InternalTableView {
+    pb::InternalTableView {
+        id: view.id.to_string(),
+        name: view.name,
+        filters: view
+            .filters
+            .0
+            .into_iter()
+            .map(|filter| {
+                use store::FilterOperator::*;
+                let operator = match filter.operator {
+                    Empty => pb::InternalFilterOperator::Empty,
+                    NotEmpty => pb::InternalFilterOperator::NotEmpty,
+                    IsTrue => pb::InternalFilterOperator::IsTrue,
+                    IsFalse => pb::InternalFilterOperator::IsFalse,
+                    Equal => pb::InternalFilterOperator::Equal,
+                    Contains => pb::InternalFilterOperator::Contains,
+                    Less => pb::InternalFilterOperator::Less,
+                    Greater => pb::InternalFilterOperator::Greater,
+                    Range => pb::InternalFilterOperator::Range,
+                    StartsWith => pb::InternalFilterOperator::StartsWith,
+                    EndsWith => pb::InternalFilterOperator::EndsWith,
+                };
+                pb::InternalRowFilter {
+                    column_id: filter.column.to_string(),
+                    operator: operator.into(),
+                    value_json: if filter.operator.takes_value() {
+                        filter.value.to_string()
+                    } else {
+                        String::new()
+                    },
+                    upper_json: if filter.operator == Range {
+                        filter.upper.to_string()
+                    } else {
+                        String::new()
+                    },
+                }
+            })
+            .collect(),
+    }
 }
 
 fn cells(input: pb::InternalCellPatch) -> Result<store::CellPatch, Status> {
@@ -260,11 +305,13 @@ impl TableService for TableApi {
             &store::RowQuery {
                 limit: (input.limit > 0).then_some(input.limit as usize),
                 cursor: (!input.cursor.is_empty()).then_some(input.cursor),
-                filters: input
-                    .filters
-                    .into_iter()
-                    .map(filter)
-                    .collect::<Result<_, _>>()?,
+                filters: store::Filters::Flat(
+                    input
+                        .filters
+                        .into_iter()
+                        .map(filter)
+                        .collect::<Result<_, _>>()?,
+                ),
                 search: (!input.search.is_empty()).then_some(input.search),
                 label_column: optional_id(&input.label_column)?,
             },
@@ -334,6 +381,52 @@ impl TableService for TableApi {
         .map_err(status)?;
         Ok(Response::new(pb::EditRowResponse {
             row: Some(row_pb(row)),
+        }))
+    }
+
+    async fn list_views(
+        &self,
+        req: Request<pb::ListViewsRequest>,
+    ) -> Result<Response<pb::ListViewsResponse>, Status> {
+        let tenant = auth::require_scope(&req, Scope::TablesRead)?.tenant_id;
+        let views = store::list_views(&self.0.pool, tenant, parse_id(&req.get_ref().table_id)?)
+            .await
+            .map_err(status)?;
+        Ok(Response::new(pb::ListViewsResponse {
+            views: views.into_iter().map(view_pb).collect(),
+        }))
+    }
+
+    async fn edit_view(
+        &self,
+        req: Request<pb::EditViewRequest>,
+    ) -> Result<Response<pb::EditViewResponse>, Status> {
+        let principal = auth::require_scope(&req, Scope::TablesWrite)?.clone();
+        let input = req.into_inner();
+        use pb::edit_view_request::Change::*;
+        let edit = match input.change {
+            Some(Create(view)) => store::ViewEdit::Create {
+                name: view.name,
+                filters: view
+                    .filters
+                    .into_iter()
+                    .map(filter)
+                    .collect::<Result<_, _>>()?,
+            },
+            Some(DeleteViewId(id)) => store::ViewEdit::Delete { id: parse_id(&id)? },
+            None => return Err(Status::invalid_argument("select a saved view change")),
+        };
+        let view = store::edit_view(
+            &self.0.pool,
+            principal.tenant_id,
+            principal.user_id,
+            parse_id(&input.table_id)?,
+            edit,
+        )
+        .await
+        .map_err(status)?;
+        Ok(Response::new(pb::EditViewResponse {
+            view: view.map(view_pb),
         }))
     }
 }

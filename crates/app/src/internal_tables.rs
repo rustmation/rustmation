@@ -77,8 +77,10 @@ async fn diagnostics_nodes<'a>(
                 }
                 Err(error) => return Err(crate::Error::Invalid(error.to_string())),
                 Ok(schema) => config
-                    .columns()
-                    .find_map(|id| schema.column(id).err().map(|error| error.to_string())),
+                    .mapped_columns()
+                    .find_map(|id| schema.column(id).err())
+                    .or_else(|| store::validate_filter_fields(&config.filters, &schema).err())
+                    .map(|error| error.to_string()),
             },
         };
         if let Some(error) = error {
@@ -173,7 +175,7 @@ pub async fn list(
                 return Err(Error::Limit("the row exceeds the response byte budget"));
             };
             page.has_more = true;
-            page.next_cursor = Some(page.cursor_after(previous.data.id));
+            page.next_cursor = Some(page.cursor_after(&previous.data));
             break;
         }
         rows.push(row);

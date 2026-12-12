@@ -53,6 +53,7 @@ impl Schema {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ColumnSpec {
     pub name: String,
+    #[serde(default)]
     pub kind: Kind,
     pub length: Option<i32>,
     pub target_table: Option<Uuid>,
@@ -77,7 +78,7 @@ pub(super) enum Lock {
     Schema,
 }
 
-fn name(input: &str) -> Result<&str> {
+pub(super) fn name(input: &str) -> Result<&str> {
     let name = input.trim();
     if name.is_empty() || name.chars().count() > 100 || name.contains('\0') {
         return Err(Error::Invalid("provide a name of 1–100 characters".into()));
@@ -323,10 +324,17 @@ async fn create(
     sqlx::query(AssertSqlSafe(format!(
         "CREATE TABLE {} (
              tenant_id uuid NOT NULL CHECK (tenant_id = '{tenant}'),
-             id uuid NOT NULL DEFAULT gen_random_uuid(),
-             revision integer NOT NULL DEFAULT 1,
-             PRIMARY KEY (tenant_id, id)
+              id uuid NOT NULL DEFAULT gen_random_uuid(),
+              revision integer NOT NULL DEFAULT 1,
+              row_position bigint GENERATED ALWAYS AS IDENTITY,
+              PRIMARY KEY (tenant_id, id)
          )",
+        schema.relation
+    )))
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(AssertSqlSafe(format!(
+        "CREATE INDEX ON {} (tenant_id, row_position, id)",
         schema.relation
     )))
     .execute(&mut **tx)
@@ -359,7 +367,7 @@ async fn add_column(
         (_, None) => None,
         _ => {
             return Err(Error::Invalid(
-                "Varchar length must be 1–4096 characters".into(),
+                "Short text length must be 1–4096 characters".into(),
             ));
         }
     };
@@ -370,7 +378,7 @@ async fn add_column(
                 && !target.column(label)?.kind.is_text()
             {
                 return Err(Error::Invalid(
-                    "select a Text or Varchar label column".into(),
+                    "select a Short text or Long text label column".into(),
                 ));
             }
             Some(target)
@@ -426,7 +434,7 @@ async fn add_column(
         .execute(&mut **tx)
         .await?;
         sqlx::query(AssertSqlSafe(format!(
-            "CREATE INDEX {constraint} ON {} (tenant_id, {column}, id) WHERE {column} IS NOT NULL",
+            "CREATE INDEX {constraint} ON {} (tenant_id, {column}, row_position, id) WHERE {column} IS NOT NULL",
             schema.relation
         )))
         .execute(&mut **tx)

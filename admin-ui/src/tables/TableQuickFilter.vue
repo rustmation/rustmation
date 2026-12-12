@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { create } from '@bufbuild/protobuf'
 import { Filter } from '@lucide/vue'
+import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { computed, ref, watch } from 'vue'
 
 import SimpleSelect from '@/components/SimpleSelect.vue'
@@ -9,7 +10,7 @@ import { InternalRowFilterSchema, type InternalColumn, type InternalRowFilter } 
 import TableValueInput from '@/tables/TableValueInput.vue'
 import { controlValue, encodeValue, filterOptions, filterTakesValue, Kind, Op } from '@/tables/values'
 
-const props = defineProps<{ column: InternalColumn; active?: InternalRowFilter }>()
+const props = defineProps<{ column: InternalColumn; active?: InternalRowFilter; disabled?: boolean }>()
 const emit = defineEmits<{ apply: [filter: InternalRowFilter | undefined] }>()
 const kind = computed(() => props.column.spec?.kind ?? Kind.UNSPECIFIED)
 const operator = ref(Op.UNSPECIFIED)
@@ -43,53 +44,71 @@ function apply() {
 </script>
 
 <template>
-  <div v-if="column.spec">
-    <Button
-      size="icon-sm"
-      type="button"
-      :variant="active ? 'secondary' : 'ghost'"
-      :aria-expanded="expanded"
-      :aria-label="`Filter ${column.spec.name}`"
-      @click="expanded = !expanded"
-    >
-      <Filter aria-hidden="true" />
-    </Button>
-    <form
-      v-if="expanded"
-      class="min-w-40 space-y-2 py-2"
-      @submit.prevent="apply"
-    >
-      <SimpleSelect
-        :model-value="String(operator)"
-        :options="options"
-        :aria-label="`Filter operator for ${column.spec.name}`"
-        @update:model-value="operator = Number($event ?? 0)"
-      />
-      <TableValueInput
-        v-if="filterTakesValue(operator)"
-        v-model="value"
-        :spec="column.spec"
-        label="Filter value"
-      />
-      <TableValueInput
-        v-if="operator === Op.RANGE"
-        v-model="upper"
-        :spec="column.spec"
-        label="Upper bound"
-      />
-      <p
-        v-if="error"
-        role="alert"
-        class="text-sm text-destructive"
-      >
-        {{ error }}
-      </p>
+  <PopoverRoot
+    v-if="column.spec"
+    v-model:open="expanded"
+  >
+    <PopoverTrigger as-child>
       <Button
-        size="sm"
-        type="submit"
+        size="icon"
+        variant="ghost"
+        class="size-7"
+        :class="active ? 'bg-primary/15 text-primary-text' : 'text-muted-foreground'"
+        :disabled="disabled"
+        :aria-label="`Filter ${column.spec.name}`"
+        :title="`Filter ${column.spec.name}`"
       >
-        Apply filter
+        <Filter aria-hidden="true" />
       </Button>
-    </form>
-  </div>
+    </PopoverTrigger>
+    <PopoverPortal>
+      <PopoverContent
+        align="end"
+        :side-offset="6"
+        :collision-padding="8"
+        class="z-40 w-64 max-w-[calc(100vw-1rem)] rounded-md border bg-popover p-3 text-popover-foreground shadow-lg"
+        :aria-label="`Filter ${column.spec.name}`"
+      >
+        <form
+          class="space-y-2.5"
+          @submit.prevent="apply"
+        >
+          <p class="truncate text-sm font-medium">
+            Filter {{ column.spec.name }}
+          </p>
+          <SimpleSelect
+            :model-value="String(operator)"
+            :options="options"
+            :aria-label="`Filter operator for ${column.spec.name}`"
+            @update:model-value="operator = Number($event ?? 0)"
+          />
+          <TableValueInput
+            v-if="filterTakesValue(operator)"
+            v-model="value"
+            :spec="column.spec"
+            label="Filter value"
+          />
+          <TableValueInput
+            v-if="operator === Op.RANGE"
+            v-model="upper"
+            :spec="column.spec"
+            label="Upper bound"
+          />
+          <p
+            v-if="error"
+            role="alert"
+            class="text-sm text-destructive"
+          >
+            {{ error }}
+          </p>
+          <Button
+            size="sm"
+            type="submit"
+          >
+            Apply filter
+          </Button>
+        </form>
+      </PopoverContent>
+    </PopoverPortal>
+  </PopoverRoot>
 </template>

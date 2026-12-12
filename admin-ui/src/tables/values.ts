@@ -4,29 +4,29 @@ export { Kind, Op }
 
 export const kindLabels: Record<Kind, string> = {
   [Kind.UNSPECIFIED]: 'Unknown',
-  [Kind.INT]: 'Integer',
-  [Kind.BIGINT]: 'Big integer',
-  [Kind.FLOAT]: 'Float',
-  [Kind.BOOLEAN]: 'Boolean',
-  [Kind.VARCHAR]: 'Varchar',
-  [Kind.TEXT]: 'Text',
+  [Kind.VARCHAR]: 'Short text',
+  [Kind.TEXT]: 'Long text',
+  [Kind.INT]: 'Whole number',
+  [Kind.BIGINT]: 'Large whole number',
+  [Kind.FLOAT]: 'Decimal number',
+  [Kind.BOOLEAN]: 'Yes / No',
   [Kind.JSON]: 'JSON',
   [Kind.DATE]: 'Date',
-  [Kind.DATETIME]: 'Date/time',
-  [Kind.TIMESTAMP]: 'Timestamp',
+  [Kind.DATETIME]: 'Date and time',
+  [Kind.TIMESTAMP]: 'Date and time with time zone',
   [Kind.TIME]: 'Time',
   [Kind.MONEY]: 'Money',
   [Kind.LINK]: 'Link to table',
 }
 
-export const kindOptions = Object.entries(kindLabels)
-  .filter(([kind]) => kind !== String(Kind.UNSPECIFIED))
-  .map(([value, label]) => ({ value, label }))
-
 const ordered = new Set([Kind.INT, Kind.BIGINT, Kind.FLOAT, Kind.DATE, Kind.DATETIME, Kind.TIMESTAMP, Kind.TIME, Kind.MONEY])
 
 export function isText(kind: Kind | undefined) {
   return kind === Kind.TEXT || kind === Kind.VARCHAR
+}
+
+export function isNumeric(kind: Kind | undefined) {
+  return kind === Kind.INT || kind === Kind.BIGINT || kind === Kind.FLOAT || kind === Kind.MONEY
 }
 
 export function filterOptions(kind: Kind) {
@@ -53,7 +53,7 @@ export function filterOptions(kind: Kind) {
 }
 
 export function filterTakesValue(operator: number) {
-  return [Op.EQUAL, Op.CONTAINS, Op.LESS, Op.GREATER, Op.RANGE].includes(operator)
+  return [Op.EQUAL, Op.CONTAINS, Op.LESS, Op.GREATER, Op.RANGE, Op.STARTS_WITH, Op.ENDS_WITH].includes(operator)
 }
 
 export function controlValue(encoded: string | undefined, kind: Kind): string {

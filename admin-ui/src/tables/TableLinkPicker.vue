@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import type { InternalRow } from '@/gen/wormation/v1/table_pb'
 import { useAuthStore } from '@/stores/auth'
 
-const props = defineProps<{ table: string; labelColumn: string }>()
+const props = defineProps<{ table: string; labelColumn: string; ariaLabel?: string; disabled?: boolean }>()
 const model = defineModel<string>({ required: true })
 const auth = useAuthStore()
 const open = ref(false)
@@ -69,6 +69,8 @@ watch([open, cursor, search, () => props.table, () => props.labelColumn, () => a
     type="button"
     variant="outline"
     class="max-w-full justify-start"
+    :aria-label="ariaLabel"
+    :disabled="disabled"
     @click="open = true"
   >
     <span class="truncate">{{ label || model || 'Select row' }}</span>

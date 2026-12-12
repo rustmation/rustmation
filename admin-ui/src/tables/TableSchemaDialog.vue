@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { InternalColumnSpecSchema, RenameInternalColumnSchema, type EditTableRequest, type InternalTable, type InternalTableSchema } from '@/gen/wormation/v1/table_pb'
-import { isText, Kind, kindOptions } from '@/tables/values'
+import TableColumnTypePicker from '@/tables/TableColumnTypePicker.vue'
+import { isText, Kind } from '@/tables/values'
 
 const props = defineProps<{
   table: InternalTable
@@ -17,7 +18,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: []; saved: [schema: InternalTableSchema]; reload: [] }>()
 const name = ref(props.action.kind === 'table' ? props.table.name : props.action.kind === 'column' ? props.action.name : '')
-const kind = ref(Kind.TEXT)
+const kind = ref(Kind.VARCHAR)
 const length = ref<number | string>(255)
 const targets = ref<InternalTable[]>([])
 const target = ref('')
@@ -88,11 +89,11 @@ async function save() {
     :open="true"
     @update:open="(open) => { if (!open && !saving) emit('close') }"
   >
-    <DialogContent>
+    <DialogContent :class="action.kind === 'add' ? 'max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl' : ''">
       <DialogHeader>
         <DialogTitle>{{ title }}</DialogTitle>
         <DialogDescription>
-          {{ action.kind === 'add' ? 'Choose a type. Existing rows start with an empty value.' : 'Renaming preserves existing values and workflow mappings.' }}
+          {{ action.kind === 'add' ? 'Choose what this column will store. Existing rows start empty.' : 'Renaming preserves existing values and workflow mappings.' }}
         </DialogDescription>
       </DialogHeader>
       <form
@@ -107,11 +108,9 @@ async function save() {
           required
         />
         <template v-if="action.kind === 'add'">
-          <SimpleSelect
-            :model-value="String(kind)"
-            :options="kindOptions"
-            aria-label="Column type"
-            @update:model-value="kind = Number($event ?? 0)"
+          <TableColumnTypePicker
+            v-model="kind"
+            :disabled="saving"
           />
           <div
             v-if="kind === Kind.VARCHAR"

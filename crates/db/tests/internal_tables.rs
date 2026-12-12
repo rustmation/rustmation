@@ -1,4 +1,6 @@
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use wormation_db::{DEFAULT_TENANT_ID as TENANT, PgPool, Uuid, internal_tables::*};
 
 async fn create(pool: &PgPool, name: &str) -> Schema {
@@ -199,7 +201,7 @@ async fn typed_rows_links_filters_and_cursors_are_tenant_scoped(pool: PgPool) {
             &pool,
             requests_id,
             &RowQuery {
-                filters: vec![empty(operator)],
+                filters: Filters::Flat(vec![empty(operator)]),
                 ..Default::default()
             },
             PAGE_BYTES,
@@ -234,7 +236,8 @@ async fn typed_rows_links_filters_and_cursors_are_tenant_scoped(pool: PgPool) {
     )
     .await
     .unwrap();
-    assert!(first.rows[0].id < next.rows[0].id);
+    assert_eq!(first.rows[0].id, rows[0].id);
+    assert_eq!(next.rows[0].id, rows[1].id);
     assert!(!next.has_more);
     assert!(matches!(
         page(
@@ -242,7 +245,7 @@ async fn typed_rows_links_filters_and_cursors_are_tenant_scoped(pool: PgPool) {
             requests_id,
             &RowQuery {
                 cursor: cursor.clone(),
-                filters: vec![empty(FilterOperator::Empty)],
+                filters: Filters::Flat(vec![empty(FilterOperator::Empty)]),
                 ..Default::default()
             },
             PAGE_BYTES
@@ -423,6 +426,140 @@ async fn typed_rows_links_filters_and_cursors_are_tenant_scoped(pool: PgPool) {
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn grouped_filters_keep_typed_matching_search_and_cursor_scopes(pool: PgPool) {
+    let table = add(
+        &pool,
+        &create(&pool, "Grouped requests").await,
+        "Status",
+        Kind::Text,
+        None,
+        None,
+    )
+    .await;
+    let table = add(&pool, &table, "Priority", Kind::Int, None, None).await;
+    let id = table.table.id;
+    let status = table.columns[0].id;
+    let priority = table.columns[1].id;
+    let cases = [
+        (Some(r"OPEN%_\ ticket"), 3),
+        (Some(r"Ready for REV%_\"), 4),
+        (Some(r"OPEN%_\ low priority"), 1),
+        (Some("OPENabcd ticket"), 3),
+        (Some(r"Extra open%_\ text"), 4),
+        (Some("Ready for revmadeup"), 4),
+        (Some(r"rev%_\ followed by text"), 4),
+        (None, 4),
+    ];
+    let edits = cases.map(|(text, number)| {
+        create_row(
+            [(priority, json!(number))]
+                .into_iter()
+                .chain(text.map(|text| (status, json!(text)))),
+        )
+    });
+    let rows = write(&pool, id, &edits).await.unwrap();
+    // Compare with the pre-group cursor fingerprint, including the original flat JSON encoding.
+    for filters in [json!([]), json!([{"column":status,"operator":"not_empty"}])] {
+        let expected_filters = if filters.as_array().unwrap().is_empty() {
+            "[]".into()
+        } else {
+            format!(r#"[{{"column":"{status}","operator":"not_empty","value":"","upper":""}}]"#)
+        };
+        let previous_encoding = format!(
+            r#"["{TENANT}","{id}",{revision},{expected_filters},null,null]"#,
+            revision = table.table.revision
+        );
+        let query = serde_json::from_value(json!({"limit":1,"filters":filters})).unwrap();
+        let first = page(&pool, id, &query, PAGE_BYTES).await.unwrap();
+        let encoded = URL_SAFE_NO_PAD.decode(first.next_cursor.unwrap()).unwrap();
+        let cursor: Value = serde_json::from_slice(&encoded).unwrap();
+        let expected: [u8; 32] = Sha256::digest(previous_encoding).into();
+        assert_eq!(cursor["fingerprint"], json!(expected));
+    }
+    let grouped = json!({"combinator":"and","children":[
+        {"combinator":"or","children":[
+            {"column":status,"operator":"starts_with","value":r"open%_\"},
+            {"column":status,"operator":"ends_with","value":r"rev%_\"}
+        ]},
+        {"column":priority,"operator":"range","value":3,"upper":4}
+    ]});
+    let mut query: RowQuery = serde_json::from_value(json!({"limit":1,"filters":grouped})).unwrap();
+    let first = page(&pool, id, &query, PAGE_BYTES).await.unwrap();
+    assert_eq!(first.rows[0].id, rows[0].id);
+    assert!(first.has_more);
+    query.cursor = first.next_cursor;
+    let second = page(&pool, id, &query, PAGE_BYTES).await.unwrap();
+    assert_eq!(second.rows[0].id, rows[1].id);
+    assert!(!second.has_more);
+    assert!(second.next_cursor.is_none());
+
+    let mut any = grouped.clone();
+    any["combinator"] = json!("or");
+    let any: Filters = serde_json::from_value(any).unwrap();
+    let mut changed = query.clone();
+    changed.filters = any.clone();
+    assert!(matches!(
+        page(&pool, id, &changed, PAGE_BYTES).await,
+        Err(Error::Conflict(_))
+    ));
+    changed.filters = query.filters.clone();
+    changed.cursor = None;
+    changed.search = Some("low priority".into());
+    changed.label_column = Some(status);
+    assert!(
+        page(&pool, id, &changed, PAGE_BYTES)
+            .await
+            .unwrap()
+            .rows
+            .is_empty()
+    );
+    changed.search = Some("ready for".into());
+    let searched = page(&pool, id, &changed, PAGE_BYTES).await.unwrap();
+    assert_eq!(searched.rows[0].id, rows[1].id);
+    assert!(!searched.has_more);
+
+    for (column, value) in [
+        (status, json!("")),
+        (status, json!(5)),
+        (priority, json!("open")),
+    ] {
+        let mut invalid = grouped.clone();
+        invalid["children"][0]["children"][0]["column"] = json!(column);
+        invalid["children"][0]["children"][0]["value"] = value;
+        changed.filters = serde_json::from_value(invalid).unwrap();
+        let error = page(&pool, id, &changed, PAGE_BYTES).await.unwrap_err();
+        assert!(
+            matches!(&error, Error::Invalid(message) if message.contains("filters.1.1")),
+            "{error}"
+        );
+    }
+
+    // The full tree is subordinate to tenant scope, even when its root is OR.
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO tenants (slug, name) VALUES ('filter-other', 'Other') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert!(matches!(
+        row_schema(&mut tx, other, id, false).await,
+        Err(Error::Missing("table"))
+    ));
+    query.cursor = None;
+    query.limit = None;
+    query.filters = any;
+    assert!(
+        list_rows(&mut tx, other, &table, &query, PAGE_BYTES)
+            .await
+            .unwrap()
+            .rows
+            .is_empty()
+    );
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn byte_limited_pages_and_concurrent_link_or_delete_keep_all_rows_consistent(pool: PgPool) {
     let target = create(&pool, "Targets").await;
     let target_row = write(&pool, target.table.id, &[create_row([])])
@@ -480,7 +617,7 @@ async fn byte_limited_pages_and_concurrent_link_or_delete_keep_all_rows_consiste
             source.table.id,
             &RowQuery {
                 cursor,
-                filters: vec![filter.clone()],
+                filters: Filters::Flat(vec![filter.clone()]),
                 ..Default::default()
             },
             10_000,
@@ -494,9 +631,79 @@ async fn byte_limited_pages_and_concurrent_link_or_delete_keep_all_rows_consiste
             break;
         }
     }
-    let mut expected = inserted.into_iter().map(|row| row.id).collect::<Vec<_>>();
-    expected.sort_unstable();
+    let expected = inserted.into_iter().map(|row| row.id).collect::<Vec<_>>();
     assert_eq!(ids, expected);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "needs Postgres (just test-db)"]
+async fn upgrade_keeps_legacy_row_order_and_appends_new_rows(pool: PgPool) {
+    wormation_db::MIGRATOR
+        .run_to(20261212033000, &pool)
+        .await
+        .unwrap();
+    let table = Uuid::from_u128(42);
+    let first = Uuid::from_u128(u128::MAX - 1);
+    let second = Uuid::from_u128(u128::MAX);
+    sqlx::query(
+        "INSERT INTO internal_tables (tenant_id, id, name, row_count) VALUES ($1, $2, 'Legacy', 2)",
+    )
+    .bind(TENANT)
+    .bind(table)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TABLE tenant_default.it_0000000000000000000000000000002a (
+            tenant_id uuid NOT NULL, id uuid NOT NULL DEFAULT gen_random_uuid(),
+            revision integer NOT NULL DEFAULT 1, PRIMARY KEY (tenant_id, id)
+        )",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO tenant_default.it_0000000000000000000000000000002a (tenant_id, id)
+         VALUES ($1, $2), ($1, $3)",
+    )
+    .bind(TENANT)
+    .bind(second)
+    .bind(first)
+    .execute(&pool)
+    .await
+    .unwrap();
+    wormation_db::MIGRATOR.run(&pool).await.unwrap();
+
+    let initial = page(
+        &pool,
+        table,
+        &RowQuery {
+            limit: Some(1),
+            ..Default::default()
+        },
+        PAGE_BYTES,
+    )
+    .await
+    .unwrap();
+    assert_eq!(initial.rows[0].id, first);
+    let new = write(&pool, table, &[create_row([]), create_row([])])
+        .await
+        .unwrap();
+    let next = page(
+        &pool,
+        table,
+        &RowQuery {
+            cursor: initial.next_cursor,
+            ..Default::default()
+        },
+        PAGE_BYTES,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        next.rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+        [second, new[0].id, new[1].id]
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -562,5 +769,125 @@ async fn upgrade_provisions_the_catalog_for_existing_and_new_tenants(pool: PgPoo
                 .await
                 .unwrap()
         );
+        assert!(
+            list_views(&pool, tenant, schema.table.id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
+async fn saved_views_validate_filters_and_belong_to_one_table_and_tenant(pool: PgPool) {
+    let table = add(
+        &pool,
+        &create(&pool, "Contacts").await,
+        "Name",
+        Kind::Varchar,
+        None,
+        None,
+    )
+    .await;
+    let table_id = table.table.id;
+    let column_id = table.columns[0].id;
+    let filter = Filter {
+        column: column_id,
+        operator: FilterOperator::Contains,
+        value: json!("Peter"),
+        upper: Value::Null,
+    };
+    let save = |name: &str, filters: Vec<Filter>| ViewEdit::Create {
+        name: name.into(),
+        filters,
+    };
+    assert!(matches!(
+        edit_view(
+            &pool,
+            TENANT,
+            None,
+            table_id,
+            save(
+                "Invalid",
+                vec![Filter {
+                    column: Uuid::new_v4(),
+                    ..filter.clone()
+                }]
+            )
+        )
+        .await,
+        Err(Error::Invalid(_)),
+    ));
+    let view = edit_view(
+        &pool,
+        TENANT,
+        None,
+        table_id,
+        save(" By name ", vec![filter.clone()]),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(view.name, "By name");
+    assert_eq!(view.filters.0.as_slice(), std::slice::from_ref(&filter));
+    assert!(matches!(
+        edit_view(&pool, TENANT, None, table_id, save("by NAME", vec![filter])).await,
+        Err(Error::Conflict(_)),
+    ));
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO tenants (slug, name) VALUES ('view-other', 'Other') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(matches!(
+        list_views(&pool, other, table_id).await,
+        Err(Error::Missing("table"))
+    ));
+    let same_tenant_other = create(&pool, "Other contacts").await.table.id;
+    assert!(matches!(
+        edit_view(
+            &pool,
+            TENANT,
+            None,
+            same_tenant_other,
+            ViewEdit::Delete { id: view.id }
+        )
+        .await,
+        Err(Error::Missing("saved view")),
+    ));
+    let updated = alter(&pool, &table, SchemaEdit::DeleteColumn { column_id })
+        .await
+        .unwrap()
+        .unwrap();
+    let views = list_views(&pool, TENANT, table_id).await.unwrap();
+    assert_eq!(views[0].filters.0[0].column, column_id);
+    assert!(matches!(
+        page(
+            &pool,
+            table_id,
+            &RowQuery {
+                filters: Filters::Flat(views.into_iter().next().unwrap().filters.0),
+                ..Default::default()
+            },
+            PAGE_BYTES
+        )
+        .await,
+        Err(Error::Invalid(_)),
+    ));
+    alter(&pool, &updated, SchemaEdit::DeleteTable)
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM internal_table_views WHERE tenant_id = $1 AND table_id = $2"
+        )
+        .bind(TENANT)
+        .bind(table_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0,
+    );
 }

@@ -22,10 +22,11 @@ pg_restore --list wormation.dump > wormation.contents
   Make sure the archive lists all expected tenant schemas. Store the archive
   encrypted and verify it by restoring it in a drill. Provision database roles
   and grants separately as part of the deployment configuration.
-  For internal tables, keep both the catalog (`internal_tables` and
-  `internal_table_columns`) and the `it_*` backing relations in the tenant
-  schemas. After restoring, verify that a known linked row opens its target
-  and that a test workflow still resolves its original table and column IDs.
+  For internal tables, keep the catalog (`internal_tables` and
+  `internal_table_columns`), `internal_table_views`, and the `it_*` backing
+  relations in the tenant schemas. After restoring, verify that a known linked
+  row opens its target, a saved view still applies its filters, and a test
+  workflow still resolves its original table and column IDs.
 . Back up the credential encryption key pair separately in your secret store.
   Record the secret version or an identifier for the public key alongside the
   database backup, without its private key. Include deployment configuration,

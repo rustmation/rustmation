@@ -44,6 +44,16 @@ async fn scoped_internal_table_tools_use_the_same_catalog_as_the_service(pool: P
     let manager = ().serve(transport(manager)).await.unwrap();
     let reader = ().serve(transport(reader)).await.unwrap();
     let outsider = ().serve(transport(outsider)).await.unwrap();
+    let advertised = reader.list_tools(None).await.unwrap();
+    let row_list = advertised
+        .tools
+        .iter()
+        .find(|tool| tool.name == "list_internal_rows")
+        .unwrap();
+    let input_schema = serde_json::to_string(&row_list.input_schema).unwrap();
+    for property in ["combinator", "children", "starts_with", "ends_with"] {
+        assert!(input_schema.contains(property), "{input_schema}");
+    }
 
     let request = json!({"change":{"operation":"create_table","name":"Requests"}});
     assert!(
@@ -93,6 +103,31 @@ async fn scoped_internal_table_tools_use_the_same_catalog_as_the_service(pool: P
         "table_id": table, "query":{"filters":[{"column":column,"operator":"equal","value":"9223372036854775807"}]},
     }))).await.unwrap().structured_content.unwrap();
     assert_eq!(page["rows"][0], created);
+    let grouped = json!({
+        "table_id": table,
+        "query": {"filters": {"combinator":"and","children":[
+            {"column":column,"operator":"not_empty"},
+            {"combinator":"or","children":[
+                {"column":column,"operator":"equal","value":"7"},
+                {"column":column,"operator":"equal","value":"9223372036854775807"}
+            ]}
+        ]}}
+    });
+    let page = reader
+        .call_tool(tool("list_internal_rows", grouped.clone()))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    assert_eq!(page["rows"], json!([created]));
+    let unavailable = outsider
+        .call_tool(tool("list_internal_rows", grouped))
+        .await
+        .unwrap_err();
+    assert!(
+        unavailable.to_string().contains("unavailable"),
+        "{unavailable}"
+    );
     let unavailable = outsider
         .call_tool(tool("get_internal_table", json!({"table_id":table})))
         .await

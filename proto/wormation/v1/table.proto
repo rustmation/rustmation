@@ -9,6 +9,8 @@ service TableService {
   rpc ListRows(ListRowsRequest) returns (ListRowsResponse);
   rpc GetRow(GetRowRequest) returns (GetRowResponse);
   rpc EditRow(EditRowRequest) returns (EditRowResponse);
+  rpc ListViews(ListViewsRequest) returns (ListViewsResponse);
+  rpc EditView(EditViewRequest) returns (EditViewResponse);
 }
 
 enum InternalColumnKind {
@@ -30,6 +32,7 @@ enum InternalColumnKind {
 
 message InternalColumnSpec {
   string name = 1;
+  // On creation, an unspecified kind uses VARCHAR with a default length of 255.
   InternalColumnKind kind = 2;
   optional int32 length = 3;
   string target_table = 4;
@@ -96,6 +99,8 @@ enum InternalFilterOperator {
   INTERNAL_FILTER_OPERATOR_LESS = 7;
   INTERNAL_FILTER_OPERATOR_GREATER = 8;
   INTERNAL_FILTER_OPERATOR_RANGE = 9;
+  INTERNAL_FILTER_OPERATOR_STARTS_WITH = 10;
+  INTERNAL_FILTER_OPERATOR_ENDS_WITH = 11;
 }
 
 message InternalRowFilter {
@@ -104,6 +109,29 @@ message InternalRowFilter {
   string value_json = 3;
   string upper_json = 4;
 }
+
+message InternalTableView {
+  string id = 1;
+  string name = 2;
+  repeated InternalRowFilter filters = 3;
+}
+
+message ListViewsRequest { string table_id = 1; }
+message ListViewsResponse { repeated InternalTableView views = 1; }
+
+message CreateInternalTableView {
+  string name = 1;
+  repeated InternalRowFilter filters = 2;
+}
+
+message EditViewRequest {
+  string table_id = 1;
+  oneof change {
+    CreateInternalTableView create = 2;
+    string delete_view_id = 3;
+  }
+}
+message EditViewResponse { InternalTableView view = 1; }
 
 message ListRowsRequest {
   string table_id = 1;

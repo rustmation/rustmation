@@ -1,6 +1,7 @@
 mod catalog;
 mod rows;
 mod values;
+mod views;
 
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
@@ -8,10 +9,12 @@ use sqlx::{Postgres, Transaction};
 pub use catalog::{
     Column, ColumnSpec, Schema, SchemaEdit, Table, row_schema, schema, tables, update_schema,
 };
-pub use rows::{Row, RowPage, edit_rows, get_row, link_labels, list_rows};
+pub use rows::{Row, RowPage, edit_rows, get_row, link_labels, list_rows, validate_filter_fields};
 pub use values::Kind;
+pub use views::{View, ViewEdit, edit_view, list_views};
 pub use wormation_engine::internal_table::{
-    Cells as CellPatch, Edit as RowEdit, Filter, Operator as FilterOperator, Query as RowQuery,
+    Cells as CellPatch, Edit as RowEdit, Filter, Filters, Operator as FilterOperator,
+    Query as RowQuery,
 };
 
 pub use wormation_engine::internal_table::BATCH_LIMIT as ROW_LIMIT;

@@ -6,29 +6,43 @@ import type { InternalColumnSpec } from '@/gen/wormation/v1/table_pb'
 import TableValueInput from '@/tables/TableValueInput.vue'
 import { controlValue, encodeValue } from '@/tables/values'
 
-const props = defineProps<{ spec: InternalColumnSpec; label: string; value: unknown }>()
+const props = defineProps<{ spec: InternalColumnSpec; label: string; value: unknown; required?: boolean; readonly?: boolean }>()
 const emit = defineEmits<{ change: [value: unknown] }>()
 const expression = ref(false)
 const raw = ref('')
 const error = ref('')
 
 watch(() => props.value, (value) => {
+  if (props.required && value === undefined) return
   expression.value = typeof value === 'string' && value.includes('{{')
   raw.value = expression.value && typeof value === 'string'
     ? value : controlValue(value === undefined ? undefined : JSON.stringify(value), props.spec.kind)
 }, { immediate: true })
 
+function setExpression(event: Event) {
+  if (!(event.target instanceof HTMLInputElement)) return
+  expression.value = event.target.checked
+  if (props.required) {
+    raw.value = ''
+    error.value = ''
+    emit('change', undefined)
+  }
+}
+
 function change(value: string) {
   raw.value = value
   error.value = ''
   try {
-    if (expression.value) emit('change', value)
-    else {
+    if (expression.value) {
+      if (props.required && !value.includes('{{')) throw new Error('Enter an expression inside {{ and }}.')
+      emit('change', value)
+    } else {
       const literal: unknown = JSON.parse(encodeValue(value, props.spec.kind))
       emit('change', literal)
     }
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : 'Invalid value'
+    if (props.required) emit('change', undefined)
   }
 }
 </script>
@@ -37,9 +51,11 @@ function change(value: string) {
   <div class="space-y-1">
     <label class="flex items-center gap-1 text-xs text-muted-foreground">
       <input
-        v-model="expression"
+        :checked="expression"
         type="checkbox"
+        :disabled="readonly"
         :aria-label="`${label} uses an expression`"
+        @change="setExpression"
       >
       Expression
     </label>
@@ -47,6 +63,7 @@ function change(value: string) {
       v-if="expression"
       :model-value="raw"
       :aria-label="label"
+      :disabled="readonly"
       placeholder="&#123;&#123; $json.field &#125;&#125;"
       @update:model-value="change(String($event))"
     />
@@ -55,6 +72,8 @@ function change(value: string) {
       :model-value="raw"
       :spec="spec"
       :label="label"
+      :disabled="readonly"
+      :link-label="required ? label : undefined"
       @update:model-value="change"
     />
     <p

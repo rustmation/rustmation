@@ -8,12 +8,13 @@ import { Input } from '@/components/ui/input'
 import type { Config } from '@/flow/schema'
 import type { InternalTable, InternalTableSchema } from '@/gen/wormation/v1/table_pb'
 import { useAuthStore } from '@/stores/auth'
+import TableNodeFilters from '@/tables/TableNodeFilters.vue'
 import TableNodeValue from '@/tables/TableNodeValue.vue'
-import { filterOptions, filterTakesValue, Op } from '@/tables/values'
 
+defineProps<{ readonly?: boolean }>()
 const model = defineModel<Config>({ required: true })
 const auth = useAuthStore()
-const tables = ref<InternalTable[]>([])
+const tables = ref<InternalTable[]>()
 const schema = ref<InternalTableSchema>()
 const listError = ref('')
 const schemaError = ref('')
@@ -23,21 +24,13 @@ const operations = [
   { value: 'delete', label: 'Delete row' },
 ]
 const modes = [{ value: 'omit', label: 'Leave alone' }, { value: 'set', label: 'Set value' }, { value: 'clear', label: 'Clear value' }]
-const operators = new Map<number, string>([
-  [Op.EMPTY, 'empty'], [Op.NOT_EMPTY, 'not_empty'], [Op.IS_TRUE, 'is_true'],
-  [Op.IS_FALSE, 'is_false'], [Op.EQUAL, 'equal'], [Op.CONTAINS, 'contains'],
-  [Op.LESS, 'less'], [Op.GREATER, 'greater'], [Op.RANGE, 'range'],
-])
-const operatorNumbers = new Map([...operators].map(([number, operator]) => [operator, number]))
 const operation = computed(() => typeof model.value.operation === 'string' ? model.value.operation : 'list')
 const tableId = computed(() => typeof model.value.tableId === 'string' ? model.value.tableId : '')
 const writes = computed(() => ['create', 'update', 'delete'].includes(operation.value))
 const cells = computed(() => record(model.value.values) ? model.value.values : {})
 const clear = computed(() => Array.isArray(model.value.clear) ? model.value.clear.filter((id): id is string => typeof id === 'string') : [])
-const filters = computed(() => Array.isArray(model.value.filters)
-  ? model.value.filters.filter(record).filter((value) => typeof value.column === 'string' && typeof value.operator === 'string')
-  : [])
 const tableOptions = computed(() => {
+  if (!tables.value) return []
   const options = tables.value.map((row) => ({ value: row.id, label: row.name }))
   if (tableId.value && !options.some(({ value }) => value === tableId.value)) options.push({ value: tableId.value, label: 'Unavailable table' })
   return options
@@ -45,7 +38,7 @@ const tableOptions = computed(() => {
 const missing = computed(() => {
   if (!schema.value) return []
   const known = new Set(schema.value.columns.map((column) => column.id))
-  const mapped = [...Object.keys(cells.value), ...clear.value, ...filters.value.map((filter) => String(filter.column))]
+  const mapped = [...Object.keys(cells.value), ...clear.value]
   return [...new Set(mapped.filter((column) => !known.has(column)))]
 })
 
@@ -74,22 +67,6 @@ function setCell(id: string, mode: string | undefined, value?: unknown) {
   set({ values: next, clear: cleared })
 }
 
-function setFilter(column: string, operator: string | undefined, patch: Config = {}) {
-  const current = filters.value.find((filter) => filter.column === column)
-  const next = filters.value.filter((filter) => filter.column !== column)
-  if (operator) next.push({ ...current, column, operator, ...patch })
-  set({ filters: next })
-}
-
-function filterNumber(column: string): number {
-  const operator = filters.value.find((entry) => entry.column === column)?.operator
-  return typeof operator === 'string' ? operatorNumbers.get(operator) ?? Op.UNSPECIFIED : Op.UNSPECIFIED
-}
-
-function filterValue(column: string, key: 'value' | 'upper') {
-  return filters.value.find((entry) => entry.column === column)?.[key]
-}
-
 function scalar(value: unknown): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 }
@@ -102,6 +79,8 @@ function integerField(key: string, value: string | number) {
 watch(() => auth.user?.tenantId, async (_, __, onCleanup) => {
   const abort = new AbortController()
   onCleanup(() => abort.abort())
+  tables.value = undefined
+  listError.value = ''
   try {
     const response = await tableClient.listTables({}, { signal: abort.signal })
     if (!abort.signal.aborted) tables.value = response.tables
@@ -134,9 +113,11 @@ watch([tableId, () => auth.user?.tenantId], async ([id], _, onCleanup) => {
       @update:model-value="setOperation"
     />
     <SimpleSelect
-      :model-value="tableId || undefined"
+      :key="tables ? 'tables' : 'loading'"
+      :model-value="tables ? tableId || undefined : undefined"
       :options="tableOptions"
-      placeholder="Select table"
+      :placeholder="tables || listError ? 'Select table' : 'Loading tables…'"
+      :disabled="!tables || readonly"
       aria-label="Internal table"
       @update:model-value="setTable"
     />
@@ -162,7 +143,7 @@ watch([tableId, () => auth.user?.tenantId], async ([id], _, onCleanup) => {
       <Button
         size="sm"
         variant="outline"
-        @click="set({ values: Object.fromEntries(Object.entries(cells).filter(([id]) => !missing.includes(id))), clear: clear.filter((id) => !missing.includes(id)), filters: filters.filter((f) => !missing.includes(String(f.column))) })"
+        @click="set({ values: Object.fromEntries(Object.entries(cells).filter(([id]) => !missing.includes(id))), clear: clear.filter((id) => !missing.includes(id)) })"
       >
         Remove unresolved mappings
       </Button>
@@ -180,6 +161,14 @@ watch([tableId, () => auth.user?.tenantId], async ([id], _, onCleanup) => {
         placeholder="Optional cursor or expression"
         @update:model-value="set({ cursor: $event || undefined })"
       />
+      <TableNodeFilters
+        v-if="schema"
+        :key="tableId"
+        :model-value="model.filters"
+        :columns="schema.columns"
+        :readonly="readonly"
+        @update:model-value="set({ filters: $event })"
+      />
     </template>
     <template v-if="['get', 'update', 'delete'].includes(operation)">
       <Input
@@ -196,7 +185,7 @@ watch([tableId, () => auth.user?.tenantId], async ([id], _, onCleanup) => {
         @update:model-value="integerField('revision', $event)"
       />
     </template>
-    <template v-if="schema && ['list', 'create', 'update'].includes(operation)">
+    <template v-if="schema && ['create', 'update'].includes(operation)">
       <div
         v-for="column in schema.columns"
         :key="column.id"
@@ -207,43 +196,19 @@ watch([tableId, () => auth.user?.tenantId], async ([id], _, onCleanup) => {
             <span class="text-sm font-medium">{{ column.spec.name }}</span>
             <code class="text-xs text-muted-foreground">{{ column.key }}</code>
           </div>
-          <template v-if="operation === 'list'">
-            <SimpleSelect
-              :model-value="String(filterNumber(column.id))"
-              :options="filterOptions(column.spec.kind)"
-              :aria-label="`Filter ${column.spec.name}`"
-              @update:model-value="setFilter(column.id, operators.get(Number($event)))"
-            />
-            <TableNodeValue
-              v-if="filterTakesValue(filterNumber(column.id))"
-              :spec="column.spec"
-              :label="`Filter value for ${column.spec.name}`"
-              :value="filterValue(column.id, 'value')"
-              @change="setFilter(column.id, operators.get(filterNumber(column.id)), { value: $event })"
-            />
-            <TableNodeValue
-              v-if="filterNumber(column.id) === Op.RANGE"
-              :spec="column.spec"
-              :label="`Upper bound for ${column.spec.name}`"
-              :value="filterValue(column.id, 'upper')"
-              @change="setFilter(column.id, 'range', { upper: $event })"
-            />
-          </template>
-          <template v-else>
-            <SimpleSelect
-              :model-value="clear.includes(column.id) ? 'clear' : Object.hasOwn(cells, column.id) ? 'set' : 'omit'"
-              :options="modes"
-              :aria-label="`Mapping for ${column.spec.name}`"
-              @update:model-value="setCell(column.id, $event)"
-            />
-            <TableNodeValue
-              v-if="Object.hasOwn(cells, column.id)"
-              :spec="column.spec"
-              :label="column.spec.name"
-              :value="cells[column.id]"
-              @change="setCell(column.id, 'set', $event)"
-            />
-          </template>
+          <SimpleSelect
+            :model-value="clear.includes(column.id) ? 'clear' : Object.hasOwn(cells, column.id) ? 'set' : 'omit'"
+            :options="modes"
+            :aria-label="`Mapping for ${column.spec.name}`"
+            @update:model-value="setCell(column.id, $event)"
+          />
+          <TableNodeValue
+            v-if="Object.hasOwn(cells, column.id)"
+            :spec="column.spec"
+            :label="column.spec.name"
+            :value="cells[column.id]"
+            @change="setCell(column.id, 'set', $event)"
+          />
         </template>
       </div>
     </template>

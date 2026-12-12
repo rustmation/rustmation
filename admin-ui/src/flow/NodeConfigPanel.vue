@@ -136,6 +136,7 @@ function applyJson() {
       <InternalTableNodeConfig
         v-if="!showJson && nodeType?.type === 'core.internal_table'"
         :model-value="config"
+        :readonly="readonly"
         @update:model-value="emit('update:config', $event)"
       />
       <template v-else-if="!showJson">

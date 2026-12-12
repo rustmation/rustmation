@@ -5,7 +5,9 @@ use serde_json::Value;
 
 use super::{Column, Error, Result};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum Kind {
@@ -13,6 +15,7 @@ pub enum Kind {
     Bigint,
     Float,
     Boolean,
+    #[default]
     Varchar,
     Text,
     Json,

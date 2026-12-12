@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{Acquire, Postgres, QueryBuilder, Transaction, types::Json};
+use wormation_engine::internal_table::{
+    Combinator, FILTER_LIMIT, FilterClause, FilterGroup, Filters,
+};
 
 use crate::{Uuid, team};
 
@@ -18,6 +21,8 @@ use super::{
 pub struct Row {
     pub id: Uuid,
     pub revision: i32,
+    #[serde(skip)]
+    row_position: i64,
     pub values: Json<BTreeMap<Uuid, Value>>,
 }
 
@@ -31,39 +36,73 @@ pub struct RowPage {
 }
 
 impl RowPage {
-    pub fn cursor_after(&self, after: Uuid) -> String {
+    pub fn cursor_after(&self, row: &Row) -> String {
         Cursor {
             fingerprint: self.fingerprint,
-            after,
+            after: (row.row_position, row.id),
         }
         .encode()
     }
 }
 
 #[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
-struct CheckedFilter {
+pub(super) struct CheckedFilter {
     column: Uuid,
     operator: FilterOperator,
     value: String,
     upper: String,
 }
 
-fn check_filter(filter: &Filter, schema: &Schema) -> Result<CheckedFilter> {
+fn filter_column<'a>(filter: &Filter, schema: &'a Schema) -> Result<&'a Column> {
     use FilterOperator::*;
     let column = schema.column(filter.column)?;
-    let filter_value = match filter.operator {
-        Empty | NotEmpty => String::new(),
-        IsTrue | IsFalse if column.kind == Kind::Boolean => String::new(),
-        Equal => values::value(column, &filter.value)?,
-        Contains if column.kind.is_text() => values::value(column, &filter.value)?,
-        Less | Greater | Range if column.kind.ordered() => values::value(column, &filter.value)?,
-        _ => {
-            return Err(Error::Invalid(format!(
-                "{}: filter is not available for this type",
-                column.name
-            )));
-        }
+    let available = match filter.operator {
+        Empty | NotEmpty | Equal => true,
+        IsTrue | IsFalse => column.kind == Kind::Boolean,
+        Contains | StartsWith | EndsWith => column.kind.is_text(),
+        Less | Greater | Range => column.kind.ordered(),
     };
+    if !available {
+        return Err(Error::Invalid(format!(
+            "{}: filter is not available for this type",
+            column.name
+        )));
+    }
+    Ok(column)
+}
+
+pub fn validate_filter_fields(filters: &Filters, schema: &Schema) -> Result<()> {
+    match filters {
+        Filters::Flat(filters) => {
+            for filter in filters {
+                schema.column(filter.column)?;
+            }
+        }
+        Filters::Group(group) => {
+            group.try_map(&mut |filter, path| {
+                filter_column(filter, schema).map(|_| ()).map_err(|error| {
+                    Error::Invalid(format!("{path}: {error} (column {})", filter.column))
+                })
+            })?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn check_filter(filter: &Filter, schema: &Schema) -> Result<CheckedFilter> {
+    use FilterOperator::*;
+    let column = filter_column(filter, schema)?;
+    let filter_value = if filter.operator.takes_value() {
+        values::value(column, &filter.value)?
+    } else {
+        String::new()
+    };
+    if matches!(filter.operator, StartsWith | EndsWith) && filter_value.is_empty() {
+        return Err(Error::Invalid(format!(
+            "{}: enter a nonempty prefix or suffix",
+            column.name
+        )));
+    }
     Ok(CheckedFilter {
         column: column.id,
         operator: filter.operator,
@@ -79,11 +118,11 @@ fn check_filter(filter: &Filter, schema: &Schema) -> Result<CheckedFilter> {
 #[derive(Serialize, Deserialize)]
 struct Cursor {
     fingerprint: [u8; 32],
-    after: Uuid,
+    after: (i64, Uuid),
 }
 
 impl Cursor {
-    fn decode(encoded: &str, fingerprint: [u8; 32]) -> Result<Uuid> {
+    fn decode(encoded: &str, fingerprint: [u8; 32]) -> Result<(i64, Uuid)> {
         if encoded.len() <= 512
             && let Ok(raw) = URL_SAFE_NO_PAD.decode(encoded)
             && let Ok(cursor) = serde_json::from_slice::<Self>(&raw)
@@ -116,9 +155,9 @@ fn row_fields(columns: &[Column]) -> String {
         .collect::<Vec<_>>()
         .join(" || ");
     if pairs.is_empty() {
-        "id, revision, '{}'::jsonb AS values".into()
+        "id, revision, row_position, '{}'::jsonb AS values".into()
     } else {
-        format!("id, revision, {pairs} AS values")
+        format!("id, revision, row_position, {pairs} AS values")
     }
 }
 
@@ -149,18 +188,27 @@ pub async fn list_rows(
     byte_limit: usize,
 ) -> Result<RowPage> {
     let limit = input.limit.unwrap_or(50);
-    if !(1..=ROW_LIMIT).contains(&limit) || input.filters.len() > 64 {
+    if !(1..=ROW_LIMIT).contains(&limit)
+        || matches!(&input.filters, Filters::Flat(filters) if filters.len() > FILTER_LIMIT)
+    {
         return Err(Error::Invalid(
             "a page allows 1–100 rows and at most 64 filters".into(),
         ));
     }
-    let mut filters = input
-        .filters
-        .iter()
-        .map(|filter| check_filter(filter, schema))
-        .collect::<Result<Vec<_>>>()?;
-    filters.sort_unstable();
-    filters.dedup();
+    let filters = match &input.filters {
+        Filters::Flat(filters) => {
+            let mut filters = filters
+                .iter()
+                .map(|filter| check_filter(filter, schema))
+                .collect::<Result<Vec<_>>>()?;
+            filters.sort_unstable();
+            filters.dedup();
+            Filters::Flat(filters)
+        }
+        Filters::Group(group) => Filters::Group(group.try_map(&mut |filter, path| {
+            check_filter(filter, schema).map_err(|error| Error::Invalid(format!("{path}: {error}")))
+        })?),
+    };
     let search = input
         .search
         .as_deref()
@@ -198,12 +246,25 @@ pub async fn list_rows(
         schema.relation
     ));
     query.push_bind(tenant);
-    if let Some(after) = after {
-        query.push(" AND id > ").push_bind(after);
+    if let Some((position, id)) = after {
+        query
+            .push(" AND (row_position, id) > (")
+            .push_bind(position)
+            .push(", ")
+            .push_bind(id)
+            .push(")");
     }
-    for filter in &filters {
-        let column = schema.column(filter.column)?;
-        apply_filter(&mut query, column, filter);
+    match &filters {
+        Filters::Flat(filters) => {
+            for filter in filters {
+                query.push(" AND ");
+                apply_filter(&mut query, schema.column(filter.column)?, filter);
+            }
+        }
+        Filters::Group(group) => {
+            query.push(" AND ");
+            apply_group(&mut query, schema, group)?;
+        }
     }
     if let Some(search) = search {
         query
@@ -221,7 +282,7 @@ pub async fn list_rows(
         query.push(")");
     }
     query
-        .push(" ORDER BY id LIMIT ")
+        .push(" ORDER BY row_position, id LIMIT ")
         .push_bind((limit + 1) as i64);
     let mut records = query.build_query_as::<Row>().fetch(&mut **tx);
     let mut rows = Vec::new();
@@ -238,23 +299,16 @@ pub async fn list_rows(
         }
         rows.push(row);
     }
-    let next_cursor = if has_more {
-        rows.last().map(|row| {
-            Cursor {
-                fingerprint,
-                after: row.id,
-            }
-            .encode()
-        })
-    } else {
-        None
-    };
-    Ok(RowPage {
+    let mut page = RowPage {
         rows,
         has_more,
-        next_cursor,
+        next_cursor: None,
         fingerprint,
-    })
+    };
+    if has_more {
+        page.next_cursor = page.rows.last().map(|row| page.cursor_after(row));
+    }
+    Ok(page)
 }
 
 pub async fn link_labels(
@@ -318,31 +372,67 @@ pub async fn link_labels(
     Ok(labels)
 }
 
+fn apply_group(
+    query: &mut QueryBuilder<Postgres>,
+    schema: &Schema,
+    group: &FilterGroup<CheckedFilter>,
+) -> Result<()> {
+    query.push("(");
+    for (index, child) in group.children().iter().enumerate() {
+        if index != 0 {
+            query.push(match group.combinator {
+                Combinator::And => " AND ",
+                Combinator::Or => " OR ",
+            });
+        }
+        match child {
+            FilterClause::Group(group) => apply_group(query, schema, group)?,
+            FilterClause::Condition(filter) => {
+                apply_filter(query, schema.column(filter.column)?, filter);
+            }
+        }
+    }
+    query.push(")");
+    Ok(())
+}
+
 fn apply_filter(query: &mut QueryBuilder<Postgres>, column: &Column, filter: &CheckedFilter) {
     use FilterOperator::*;
     let name = column_sql(column.id);
     match (filter.operator, column.kind.is_text()) {
         (Contains, _) => {
             query
-                .push(format!(" AND strpos(lower({name}), lower("))
+                .push(format!("strpos(lower({name}), lower("))
                 .push_bind(&filter.value)
                 .push(")) > 0");
         }
+        (StartsWith, _) => {
+            query
+                .push(format!("starts_with(lower({name}), lower("))
+                .push_bind(&filter.value)
+                .push("))");
+        }
+        (EndsWith, _) => {
+            query
+                .push(format!(
+                    "starts_with(reverse(lower({name})), reverse(lower("
+                ))
+                .push_bind(&filter.value)
+                .push(")))");
+        }
         (Equal, true) => {
             query
-                .push(format!(" AND lower({name}) = lower("))
+                .push(format!("lower({name}) = lower("))
                 .push_bind(&filter.value)
                 .push(")");
         }
         (Empty | NotEmpty | IsTrue | IsFalse, _) => {
-            query
-                .push(format!(" AND {name}"))
-                .push(match filter.operator {
-                    Empty => " IS NULL",
-                    NotEmpty => " IS NOT NULL",
-                    IsTrue => " IS TRUE",
-                    _ => " IS FALSE",
-                });
+            query.push(name).push(match filter.operator {
+                Empty => " IS NULL",
+                NotEmpty => " IS NOT NULL",
+                IsTrue => " IS TRUE",
+                _ => " IS FALSE",
+            });
         }
         (Equal | Less | Greater | Range, _) => {
             let operator = match filter.operator {
@@ -351,7 +441,7 @@ fn apply_filter(query: &mut QueryBuilder<Postgres>, column: &Column, filter: &Ch
                 Greater => " > ",
                 _ => " BETWEEN ",
             };
-            query.push(format!(" AND {name}{operator}"));
+            query.push(format!("{name}{operator}"));
             bind_cast(query, &filter.value, column.kind);
             if filter.operator == Range {
                 query.push(" AND ");
@@ -505,7 +595,7 @@ pub async fn edit_rows(
             RowEdit::Delete { id, revision } => {
                 let mut query = QueryBuilder::new(format!("DELETE FROM {}", schema.relation));
                 add_guard(&mut query, tenant, *id, *revision);
-                query.push(" RETURNING id, revision, '{}'::jsonb AS values");
+                query.push(" RETURNING id, revision, row_position, '{}'::jsonb AS values");
                 let mut savepoint = tx.begin().await?;
                 let deleted = match query
                     .build_query_as::<Row>()

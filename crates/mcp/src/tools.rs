@@ -1363,7 +1363,7 @@ impl Mcp {
     }
 
     #[tool(
-        description = "Page internal table rows by ID with AND filters. Continue with next_cursor; SQL empty values are omitted.",
+        description = "Page internal table rows in append order. Use query.filters as an AND list or as nested groups with combinator (and/or) and children. Filter operands are literal. Continue with next_cursor; SQL empty values are omitted.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn list_internal_rows(
