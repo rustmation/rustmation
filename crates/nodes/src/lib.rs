@@ -292,6 +292,11 @@ pub struct CredentialField {
 
 #[async_trait]
 pub trait Node: Send + Sync {
+    /// Whether a failed or worker-interrupted invocation can be repeated automatically.
+    fn allows_automatic_retry(&self) -> bool {
+        true
+    }
+
     fn descriptor(&self) -> NodeDescriptor;
 
     fn check_config(&self, _config: &Value) -> Result<(), String> {
@@ -479,6 +484,9 @@ impl NodeCatalog for Registry {
         self.nodes
             .get(node.kind.as_str())
             .map_or(Ok(()), |implementation| {
+                if node.settings.retry.is_some() && !implementation.allows_automatic_retry() {
+                    return Err("this node requires Retry on failure to be disabled".into());
+                }
                 parameters::validate(implementation.as_ref(), &node.config)
             })
     }

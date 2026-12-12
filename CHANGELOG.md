@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- Run operator-approved SSH commands using tenant-bound credentials and pinned host keys. Interrupted commands are never replayed automatically.
 - Read and write run-scoped JSON files and round-trip arbitrary file bytes as Base64.
 - Combine items across up to four Merge inputs by position or matching fields, with linked-item ancestry for every contributing row.
 - Manage typed, linked tenant data in **Tables** and read or change it in workflows with **Internal Table**. The gRPC and MCP APIs support the same catalog, revision checks, filtering and paging.

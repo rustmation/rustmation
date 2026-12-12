@@ -331,6 +331,11 @@
   },
   {
     "category": "Integrations",
+    "icon": "server-cog",
+    "kind": "integration.sshCommand"
+  },
+  {
+    "category": "Integrations",
     "icon": "brand:telegram",
     "kind": "integration.telegram"
   },

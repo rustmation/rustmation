@@ -11,9 +11,11 @@ mod rss;
 mod s3;
 mod sftp;
 mod smtp;
+mod ssh_command;
 
 pub use binary::PostgresBinaryStore;
 pub use database::browse as browse_database;
+pub use ssh_command::SshCommands;
 
 use std::time::Duration;
 use wormation_credentials::Resolved;
@@ -68,7 +70,7 @@ async fn credential(ctx: &NodeContext<'_>, kind: &str) -> Result<Resolved, NodeE
     Ok(credential)
 }
 
-pub fn register(registry: &mut Registry, pool: wormation_db::PgPool) {
+pub fn register(registry: &mut Registry, pool: wormation_db::PgPool, ssh_commands: SshCommands) {
     http::register(registry);
     database::register(registry);
     brokers::register(registry);
@@ -80,6 +82,7 @@ pub fn register(registry: &mut Registry, pool: wormation_db::PgPool) {
     csv::register(registry, pool.clone());
     s3::register(registry, pool.clone());
     sftp::register(registry, pool);
+    ssh_commands.register(registry);
 }
 
 pub enum ConnectionTest {

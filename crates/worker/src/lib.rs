@@ -62,6 +62,9 @@ struct Config {
     enable_shell_node: bool,
     #[arg(long, env = "WORMATION_ENABLE_VECTOR_STORE", default_value_t = false)]
     enable_vector_store: bool,
+    /// Local JSON file of operator-approved SSH commands.
+    #[arg(long, env = "WORMATION_SSH_COMMANDS_FILE")]
+    ssh_commands_file: Option<PathBuf>,
     /// Block HTTP Request nodes from reaching private/loopback addresses.
     #[arg(
         long,
@@ -138,12 +141,14 @@ pub async fn embedded(
     database_url: String,
     enable_shell_node: bool,
     enable_vector_store: bool,
+    ssh_commands_file: Option<PathBuf>,
     shutdown: CancellationToken,
 ) -> anyhow::Result<()> {
     let mut config = Config::try_parse_from(["wormation-worker"])?;
     config.database_url = Some(database_url);
     config.enable_shell_node = enable_shell_node;
     config.enable_vector_store = enable_vector_store;
+    config.ssh_commands_file = ssh_commands_file;
     run(config, shutdown).await
 }
 
@@ -221,7 +226,11 @@ async fn run(config: Config, shutdown: CancellationToken) -> anyhow::Result<()> 
             wormation_integrations::PostgresBinaryStore(pool.clone()),
         )),
     });
-    wormation_integrations::register(&mut registry, pool.clone());
+    let ssh_commands =
+        wormation_integrations::SshCommands::from_file(config.ssh_commands_file.as_deref())
+            .map_err(anyhow::Error::msg)
+            .context("loading SSH command approvals")?;
+    wormation_integrations::register(&mut registry, pool.clone(), ssh_commands);
     wormation_plugin_host::load_directory(&mut registry, network.clone())
         .context("loading worker plugin directory")?;
     let plugins = wormation_plugin_host::tenant::Catalog::default();

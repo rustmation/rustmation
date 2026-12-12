@@ -25,7 +25,18 @@ async fn icon_manifest_is_current() {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .connect_lazy("postgres://localhost/unused")
         .expect("lazy pool");
-    wormation_integrations::register(&mut registry, pool);
+    let ssh_commands = wormation_integrations::SshCommands::parse(
+        br#"[{
+        "operation":"service-status",
+        "tenantId":"00000000-0000-0000-0000-000000000001",
+        "credentialId":"00000000-0000-0000-0000-000000000002",
+        "host":"localhost","port":22,"username":"test",
+        "fingerprint":"SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "command":"/usr/local/bin/service-status"
+    }]"#,
+    )
+    .unwrap();
+    wormation_integrations::register(&mut registry, pool, ssh_commands);
 
     let mut nodes: Vec<Value> = registry
         .descriptors()

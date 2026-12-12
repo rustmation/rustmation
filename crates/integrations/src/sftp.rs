@@ -19,13 +19,13 @@ use wormation_nodes::{
 
 struct Sftp(PgPool);
 
-enum HostKey {
+pub(super) enum HostKey {
     Pinned(String),
     Discover,
 }
 
 #[derive(Debug)]
-enum ConnectError {
+pub(super) enum ConnectError {
     UntrustedHostKey(String),
     Failed(String),
 }
@@ -88,7 +88,9 @@ async fn open_ssh(
     client::connect(config, (host, port), host_key).await
 }
 
-async fn connect(credential: &Resolved) -> Result<(client::Handle<HostKey>, SftpSession), String> {
+pub(super) async fn authenticate_pinned(
+    credential: &Resolved,
+) -> Result<client::Handle<HostKey>, String> {
     let fingerprint = super::field(credential, "fingerprint")
         .map_err(|_| "SFTP host key is not trusted yet; test the credential to approve it")?;
     let user = super::field(credential, "username")?;
@@ -96,17 +98,22 @@ async fn connect(credential: &Resolved) -> Result<(client::Handle<HostKey>, Sftp
         .secrets
         .get("password")
         .ok_or("missing SFTP password")?;
+    let mut ssh = open_ssh(credential, HostKey::Pinned(fingerprint.into()))
+        .await
+        .map_err(ConnectError::message)?;
+    let auth = ssh
+        .authenticate_password(user, password)
+        .await
+        .map_err(|error| error.to_string())?;
+    if !auth.success() {
+        return Err("SFTP authentication failed".into());
+    }
+    Ok(ssh)
+}
+
+async fn connect(credential: &Resolved) -> Result<(client::Handle<HostKey>, SftpSession), String> {
     tokio::time::timeout(super::TIMEOUT, async {
-        let mut ssh = open_ssh(credential, HostKey::Pinned(fingerprint.into()))
-            .await
-            .map_err(ConnectError::message)?;
-        let auth = ssh
-            .authenticate_password(user, password)
-            .await
-            .map_err(|error| error.to_string())?;
-        if !auth.success() {
-            return Err("SFTP authentication failed".into());
-        }
+        let ssh = authenticate_pinned(credential).await?;
         let channel = ssh
             .channel_open_session()
             .await

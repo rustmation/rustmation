@@ -444,6 +444,12 @@ impl Execution<'_> {
             .registry
             .get(&node.kind)
             .ok_or_else(|| anyhow!("unknown node type `{}`", node.kind))?;
+        let allows_retry = implementation.allows_automatic_retry();
+        if !allows_retry && previous.is_some_and(|state| state.status == RunStatus::Running) {
+            return Ok(Step::Failed(
+                "worker lost during a node invocation; its result is unknown and it was not repeated".into(),
+            ));
+        }
         let bound_parameters = !pinned && wormation_nodes::has_parameter_expressions(&node.config);
         let references = if pinned {
             Default::default()
@@ -791,6 +797,7 @@ impl Execution<'_> {
                 if let Some(delay) = node
                     .settings
                     .retry
+                    .filter(|_| allows_retry)
                     .and_then(|retry| retry.delay_after(attempt))
                 {
                     let until = Utc::now() + chrono::Duration::from_std(delay)?;

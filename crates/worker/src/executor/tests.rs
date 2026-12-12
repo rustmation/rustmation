@@ -16,6 +16,7 @@ mod flow_packages;
 mod interactive_debug;
 mod internal_tables;
 mod serial_batches;
+mod ssh_command;
 mod workflow_state;
 
 struct UnexpectedCredential;

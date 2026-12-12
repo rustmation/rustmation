@@ -6,6 +6,7 @@ mod oidc_login;
 mod webhooks;
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -118,6 +119,9 @@ struct ServeArgs {
     enable_shell_node: bool,
     #[arg(long, env = "WORMATION_ENABLE_VECTOR_STORE", default_value_t = false)]
     enable_vector_store: bool,
+    /// Local JSON file of operator-approved SSH commands.
+    #[arg(long, env = "WORMATION_SSH_COMMANDS_FILE")]
+    ssh_commands_file: Option<PathBuf>,
     /// Creates this user on startup when no user exists yet.
     #[arg(long, env = "WORMATION_BOOTSTRAP_ADMIN_EMAIL")]
     bootstrap_admin_email: Option<String>,
@@ -201,6 +205,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
                 database_url,
                 cli.serve.enable_shell_node,
                 cli.serve.enable_vector_store,
+                cli.serve.ssh_commands_file.clone(),
                 shutdown.clone(),
             );
             let api = serve(pool, cli.serve, shutdown.clone().cancelled_owned());
@@ -324,7 +329,11 @@ async fn serve(
         ))),
         ..Default::default()
     });
-    wormation_integrations::register(&mut registry, pool.clone());
+    let ssh_commands =
+        wormation_integrations::SshCommands::from_file(config.ssh_commands_file.as_deref())
+            .map_err(anyhow::Error::msg)
+            .context("loading SSH command approvals")?;
+    wormation_integrations::register(&mut registry, pool.clone(), ssh_commands);
     wormation_plugin_host::load_directory(
         &mut registry,
         wormation_nodes::HttpOptions {

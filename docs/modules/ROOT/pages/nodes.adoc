@@ -309,6 +309,49 @@ Input file IDs must belong to the current tenant and execution. Malformed input
 fails the item before a file is created. The combined successful output is
 limited to 16 MiB per node execution.
 
+== SSH Command
+
+*SSH Command* runs an operator-approved operation once when the step executes.
+Enter its approved operation ID and select the matching SFTP credential.
+Workflow items do not supply command text, arguments, or stdin. A completed
+command returns `exitCode`, `stdout`, and `stderr`; use an *If* node to branch
+on a nonzero exit code. Output is returned as UTF-8 text with replacement
+characters for invalid sequences. The total output limit is 256 KiB.
+
+The node is disabled until the installation operator supplies
+`WORMATION_SSH_COMMANDS_FILE` (or `--ssh-commands-file`) to the server and every
+worker. The file is read at startup. For containers, mount it read-only and use
+the path inside the container. Store credentials in Wormation and use their
+approved SFTP host key fingerprint:
+
+[source,json]
+----
+[
+  {
+    "operation": "service-status",
+    "tenantId": "00000000-0000-0000-0000-000000000001",
+    "credentialId": "00000000-0000-0000-0000-000000000002",
+    "host": "ops.example.org",
+    "port": 22,
+    "username": "wormation",
+    "fingerprint": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "command": "/usr/local/bin/service-status",
+    "timeoutSeconds": 10
+  }
+]
+----
+
+Replace the example IDs and fingerprint with the approved tenant, credential,
+and host key. The credential must match the host, port, account, and key in
+the file. Keep approval files consistent across replicas, and use a new
+operation ID when changing what an approved operation does. The timeout is
+1–30 seconds and defaults to 30.
+
+A timeout, lost connection without an exit status, or exceeded output budget
+fails the step. The remote command may have completed or may still be running.
+Retry on failure is unavailable, and a replacement worker does not reissue an
+interrupted command. Check the target's state before running it again.
+
 == HTML extraction and Markdown
 
 *Extract HTML* takes HTML text (by default, `{{ $json.body }}`) and a CSS selector,
