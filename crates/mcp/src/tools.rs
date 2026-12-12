@@ -62,6 +62,7 @@ fn run_info(run: &RunSummary) -> Value {
 
 fn flow_info(flow: &wormation_db::flows::FlowRow) -> Value {
     json!({"id": flow.id, "name": flow.name, "active": flow.enabled, "updated_at": flow.updated_at,
+           "archived_at": flow.archived_at,
            "draft_version": flow.draft_version, "published_version": flow.published_version,
            "node_count": flow.definition.0.nodes.len(), "edge_count": flow.definition.0.edges.len()})
 }
@@ -256,6 +257,22 @@ fn package_bindings(parts: &Parts, value: Value) -> Result<packages::Bindings, E
 struct Id {
     /// UUID of the flow or run.
     id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ArchivePage {
+    after_flow_id: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PurgeSelection {
+    id: String,
+    archive_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PurgeSelections {
+    selections: Vec<PurgeSelection>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1264,6 +1281,103 @@ impl Mcp {
         .await
         .map_err(app_error)?;
         output(json!(page))
+    }
+
+    #[tool(
+        description = "Archive a standalone workflow. Stops new runs and keeps its history.",
+        annotations(
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn archive_flow(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<Id>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        wormation_app::workflow_archive::set_archived(
+            &self.pool,
+            tenant,
+            id(&input.id)?,
+            actor(&parts),
+            true,
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({"archived": true}))
+    }
+
+    #[tool(
+        description = "Restore a workflow from the archive, leaving it inactive.",
+        annotations(
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn restore_archived_flow(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<Id>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsWrite)?;
+        wormation_app::workflow_archive::set_archived(
+            &self.pool,
+            tenant,
+            id(&input.id)?,
+            actor(&parts),
+            false,
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!({"restored": true}))
+    }
+
+    #[tool(
+        description = "Preview archived workflows and any published dependencies that block purge. Use next_after to continue. Dynamic references are warnings.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn preview_flow_purge(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<ArchivePage>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsRead)?;
+        let page = wormation_app::workflow_archive::preview(
+            &self.pool,
+            tenant,
+            input.after_flow_id.as_deref().map(id).transpose()?,
+            Some(10),
+        )
+        .await
+        .map_err(app_error)?;
+        output(json!(page))
+    }
+
+    #[tool(
+        description = "Permanently remove explicitly selected archived workflows and their history after rechecking dependencies. Use the id and archive_id from preview_flow_purge.",
+        annotations(destructive_hint = true, open_world_hint = false)
+    )]
+    async fn purge_archived_flows(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<PurgeSelections>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::FlowsPurge)?;
+        let selections = input
+            .selections
+            .iter()
+            .map(|selection| Ok((id(&selection.id)?, id(&selection.archive_id)?)))
+            .collect::<Result<_, ErrorData>>()?;
+        let results =
+            wormation_app::workflow_archive::purge(&self.pool, tenant, actor(&parts), selections)
+                .await
+                .map_err(app_error)?;
+        output(
+            json!({"results": results.into_iter().map(|(id, outcome)| json!({"id": id, "outcome": outcome})).collect::<Vec<_>>()}),
+        )
     }
 
     #[tool(

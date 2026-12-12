@@ -20,6 +20,7 @@ pub struct FlowRow {
     pub updated_at: DateTime<Utc>,
     pub draft_version: i64,
     pub published_version: Option<i64>,
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
 #[derive(sqlx::FromRow, serde::Serialize)]
@@ -35,7 +36,7 @@ pub struct Brief {
 
 pub async fn list_page(pool: &PgPool, tenant: Uuid, offset: i64, limit: i64) -> Result<Vec<Brief>> {
     Ok(sqlx::query_as(
-        "SELECT id, name, enabled, updated_at, draft_version, published_version, folder_id FROM flows WHERE tenant_id = $1 AND package_name IS NULL
+        "SELECT id, name, enabled, updated_at, draft_version, published_version, folder_id FROM flows WHERE tenant_id = $1 AND package_name IS NULL AND archive_id IS NULL
          ORDER BY lower(name), id LIMIT $3 OFFSET $2",
     )
     .bind(tenant)
@@ -47,7 +48,7 @@ pub async fn list_page(pool: &PgPool, tenant: Uuid, offset: i64, limit: i64) -> 
 
 pub async fn get(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<Option<FlowRow>> {
     Ok(sqlx::query_as(
-        "SELECT id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version
+        "SELECT id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at
          FROM flows WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant_id)
@@ -120,13 +121,16 @@ pub async fn save_in(
     } else {
         None
     };
+    if flow.id.is_none() && flow.enabled {
+        crate::workflow_archive::lock_published_dependencies(tx, tenant_id).await?;
+    }
     let query = match flow.id {
         None => sqlx::query_as(
             "INSERT INTO flows (tenant_id, id, name, definition, enabled, settings, published_version, portable_id, folder_id)
              VALUES ($1, coalesce($2, gen_random_uuid()), $3, $4, $5, coalesce($6::jsonb - 'folder', '{}'::jsonb),
                       CASE WHEN $5 THEN 1 END, coalesce($7, gen_random_uuid()), $8)
              ON CONFLICT (tenant_id, portable_id) DO NOTHING
-             RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version",
+              RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at",
         ),
         Some(_) => sqlx::query_as(
             "UPDATE flows SET name = $3, definition = $4,
@@ -134,9 +138,10 @@ pub async fn save_in(
                      draft_version = draft_version + 1,
                      updated_at = greatest(clock_timestamp(), updated_at + interval '1 microsecond')
                WHERE tenant_id = $1 AND id = $2 AND package_release_id IS NULL
+                 AND archive_id IS NULL
                  AND ($6::timestamptz IS NULL OR updated_at = $6)
                  AND ($7::bigint IS NULL OR draft_version = $7)
-               RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version",
+                RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at",
         ),
     };
     let credential_ids = lock_credentials(tx, tenant_id, flow.credentials).await?;
@@ -253,7 +258,7 @@ pub async fn validate_error_flow<'e>(
 /// Deletes a flow and (by cascade) its runs. Returns whether it existed.
 pub async fn delete(pool: &PgPool, tenant_id: Uuid, id: Uuid) -> Result<bool> {
     let done =
-        sqlx::query("DELETE FROM flows WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL")
+        sqlx::query("DELETE FROM flows WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL AND archive_id IS NULL")
             .bind(tenant_id)
             .bind(id)
             .execute(pool)

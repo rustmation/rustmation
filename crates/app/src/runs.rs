@@ -83,6 +83,11 @@ pub async fn start(
         ));
     }
     let saved = flows::get(pool, tenant, input.flow).await?;
+    if saved.archived_at.is_some() {
+        return Err(Error::Conflict(
+            "restore the archived flow before starting a run",
+        ));
+    }
     let definition = input.draft.unwrap_or(&saved.definition.0);
     if !input.breakpoint_nodes.is_empty()
         && (input.draft.is_none()

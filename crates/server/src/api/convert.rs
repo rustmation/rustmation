@@ -102,6 +102,7 @@ pub fn flow_to_pb(row: FlowRow) -> pb::Flow {
         package_snapshot: false,
         draft_version: row.draft_version,
         published_version: row.published_version.unwrap_or_default(),
+        archived_at: time(row.archived_at),
         ..Default::default()
     }
 }

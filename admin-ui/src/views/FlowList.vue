@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
-import { Copy, Download, FolderInput, FolderPlus, ListTree, Pencil, Plus, Search, Tags, Trash2, Upload, X } from '@lucide/vue'
+import { Archive, Copy, Download, FolderInput, FolderPlus, ListTree, Pencil, Plus, Search, Tags, Trash2, Upload, X } from '@lucide/vue'
 import { useStorage } from '@vueuse/core'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
@@ -571,16 +571,16 @@ async function createFlow(destination = folderId.value) {
   }
 }
 
-async function remove(flow: Flow) {
+async function archive(flow: Flow) {
   const ok = await confirm({
-    title: 'Delete flow',
-    message: `Delete “${flow.name}” and all of its executions?`,
-    confirmLabel: 'Delete',
-    destructive: true,
+    title: 'Archive flow',
+    message: `Archive “${flow.name}”? New runs will be blocked. Its versions and execution history will remain available.`,
+    confirmLabel: 'Archive',
   })
   if (!ok) return
   try {
-    await flowClient.deleteFlow({ id: flow.id })
+    await flowClient.archiveFlow({ id: flow.id })
+    toast.success('Flow archived')
     refresh()
   } catch (error) {
     fail(error)
@@ -697,7 +697,7 @@ function flowActions(flow: Flow): RowAction[] {
     { label: 'Edit tags', icon: Tags, run: () => openDialog({ kind: 'tags', flow }) },
     { label: 'Duplicate', icon: Copy, run: () => duplicate(flow), disabled: transferBusy.value },
     exportJson,
-    { label: 'Delete flow', icon: Trash2, run: () => remove(flow), destructive: true },
+    { label: 'Archive flow', icon: Archive, run: () => archive(flow) },
   ]
 }
 </script>
@@ -709,6 +709,14 @@ function flowActions(flow: Flow): RowAction[] {
         Flows
       </h1>
       <div class="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          as-child
+        >
+          <RouterLink :to="{ name: 'flow-archive' }">
+            <Archive /> Archive
+          </RouterLink>
+        </Button>
         <SegmentedControl
           v-model="view"
           :options="viewOptions"

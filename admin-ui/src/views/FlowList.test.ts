@@ -41,6 +41,7 @@ async function openFlows(path = '/flows', role = 'viewer') {
     history: createMemoryHistory(),
     routes: [
       { path: '/flows', name: 'flows', component: FlowList },
+      { path: '/flows/archive', name: 'flow-archive', component: { render: () => null } },
       { path: '/flows/:id', component: { render: () => null } },
     ],
   })

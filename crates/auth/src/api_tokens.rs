@@ -11,6 +11,7 @@ pub const PREFIX: &str = "rmt_";
 pub enum Scope {
     FlowsRead,
     FlowsWrite,
+    FlowsPurge,
     RunsRead,
     RunsExecute,
     CredentialsRead,
@@ -18,9 +19,10 @@ pub enum Scope {
 }
 
 impl Scope {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::FlowsRead,
         Self::FlowsWrite,
+        Self::FlowsPurge,
         Self::RunsRead,
         Self::RunsExecute,
         Self::CredentialsRead,
@@ -31,6 +33,7 @@ impl Scope {
         match self {
             Self::FlowsRead => "flows:read",
             Self::FlowsWrite => "flows:write",
+            Self::FlowsPurge => "flows:purge",
             Self::RunsRead => "runs:read",
             Self::RunsExecute => "runs:execute",
             Self::CredentialsRead => "credentials:read",

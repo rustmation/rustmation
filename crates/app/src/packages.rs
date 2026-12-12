@@ -340,7 +340,7 @@ pub async fn add_members(
     }
     let mut source: Vec<versions::Portable> = sqlx::query_as(
         "SELECT id, portable_id, name, definition, settings, draft_version AS version FROM flows
-         WHERE tenant_id = $1 AND package_name IS NULL AND id = ANY($2) ORDER BY id FOR SHARE",
+          WHERE tenant_id = $1 AND package_name IS NULL AND archive_id IS NULL AND id = ANY($2) ORDER BY id FOR SHARE",
     )
     .bind(tenant)
     .bind(copy)

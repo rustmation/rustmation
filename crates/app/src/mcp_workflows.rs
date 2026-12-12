@@ -112,6 +112,7 @@ pub async fn publish(
         schema(tool)?;
     }
     let mut tx = pool.begin().await.map_err(DbError::from)?;
+    wormation_db::workflow_archive::lock_published_dependencies(&mut tx, tenant).await?;
     if let Some((endpoint, revision)) = publication.existing
         && !store::lock_revision(&mut tx, tenant, endpoint, revision).await?
     {

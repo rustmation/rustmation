@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { clone, create, fromJsonString, toJsonString } from '@bufbuild/protobuf'
 import { Background, type Connection, ConnectionLineType, Controls, type Edge, type EdgeMouseEvent, type FinalConnectionState, MiniMap, type Node, type NodeMouseEvent, type OnBeforeDelete, PanOnScrollMode, VueFlow, useConnection, useVueFlow } from '@xyflow/vue'
-import { ArrowLeft, Bug, FileClock, FileJson, History, Info, Play, Save, Search, Settings, Sparkles, Square, StickyNote, Trash2, TriangleAlert } from '@lucide/vue'
+import { Archive, ArrowLeft, Bug, FileClock, FileJson, History, Info, Play, Save, Search, Settings, Sparkles, Square, StickyNote, TriangleAlert } from '@lucide/vue'
 import { useElementBounding, useWindowSize } from '@vueuse/core'
 import { ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuRoot } from 'reka-ui'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, useId, watch, watchEffect } from 'vue'
@@ -167,7 +167,8 @@ const folders = ref<FlowFolder[]>([])
 const knownTags = ref<string[]>([])
 const loadingFolders = ref(false)
 const applyingSettings = ref(false)
-const deletingFlow = ref(false)
+const archivingFlow = ref(false)
+const archivedAt = ref('')
 const errorFlows = ref<{ value: string; label: string }[]>([])
 const errorFlowOptions = computed(() => {
   const selected = pendingSettings.value.errorFlowId
@@ -207,7 +208,7 @@ function selectPolicy(value: string | undefined) {
 }
 
 async function applySettings() {
-  if (applyingSettings.value || deletingFlow.value) return
+  if (applyingSettings.value || archivingFlow.value) return
   applyingSettings.value = true
   try {
     const destination = pendingFolder.value
@@ -224,36 +225,35 @@ async function applySettings() {
   }
 }
 
-async function deleteFlow() {
-  if (readonly.value || packageName.value || applyingSettings.value || saving.value || deletingFlow.value) return
+async function archiveFlow() {
+  if (readonly.value || packageName.value || applyingSettings.value || saving.value || archivingFlow.value) return
   const id = props.id
-  deletingFlow.value = true
+  archivingFlow.value = true
   try {
     const accepted = await confirm({
-      title: 'Delete flow',
-      message: `Delete “${name.value.trim() || 'Untitled flow'}” and all of its executions?`
-        + (unsaved.value ? ' Unsaved changes will also be lost.' : ''),
-      confirmLabel: 'Delete',
-      destructive: true,
+      title: 'Archive flow',
+      message: `Archive “${name.value.trim() || 'Untitled flow'}”? New runs will be blocked and execution history will remain available.`
+        + (unsaved.value ? ' Unsaved changes will be discarded.' : ''),
+      confirmLabel: 'Archive',
     })
     if (!accepted || route.params.id !== id) return
-    await flowClient.deleteFlow({ id })
+    await flowClient.archiveFlow({ id })
     if (route.params.id !== id) return
-    // The deletion confirmation already covered discarding the editor draft.
+    // The archive confirmation already covered discarding the editor draft.
     savedSnapshot.value = snapshot(stash.value)
     showSettings.value = false
-    toast.success('Flow deleted')
+    toast.success('Flow archived')
     await router.replace({ name: 'flows' })
   } catch (error) {
-    fail(error, 'Could not delete flow')
+    fail(error, 'Could not archive flow')
   } finally {
-    deletingFlow.value = false
+    archivingFlow.value = false
   }
 }
 
 // While a past execution is open, the editable graph is parked here.
 const stash = ref<{ nodes: Node<NodeData>[]; edges: Edge<EdgeData>[] }>()
-const readonly = computed(() => !!stash.value || packageSnapshot.value || !auth.editor)
+const readonly = computed(() => !!stash.value || !!archivedAt.value || packageSnapshot.value || !auth.editor)
 const canAddStickyNote = computed(() => loaded.value && !readonly.value && store.typeMap.has('core.note'))
 const activeEdge = computed(() =>
   !readonly.value && loaded.value && selectedEdgeId.value && !selectedId.value
@@ -368,6 +368,7 @@ onMounted(async () => {
     const { flow } = await flowClient.getFlow({ id: props.id })
     if (!flow) throw new Error('flow not found')
     packageName.value = flow.packageName
+    archivedAt.value = flow.archivedAt
     packageSnapshot.value = flow.packageSnapshot
     folderId.value = flow.folderId
     if (flow.folderId) void loadFolderCatalogue().catch(() => { /* The folder trail is optional. */ })
@@ -582,7 +583,7 @@ const canvasResults = computed(() => {
 })
 
 async function save() {
-  if (readonly.value || saving.value || deletingFlow.value) return
+  if (readonly.value || saving.value || archivingFlow.value) return
   saving.value = true
   try {
     const savingSnapshot = snapshot()
@@ -1863,7 +1864,7 @@ watch([() => route.query.run, () => route.query.debugExecution], openExecutionFr
           </Button>
         </template>
         <Button
-          v-if="auth.operator && !auth.editor && !stash && !packageName"
+          v-if="auth.operator && !auth.editor && !stash && !packageName && !archivedAt"
           size="sm"
           :disabled="!loaded || runBusy"
           @click="execute()"
@@ -1874,6 +1875,20 @@ watch([() => route.query.run, () => route.query.debugExecution], openExecutionFr
     </div>
 
     <div class="col-span-full min-w-0">
+      <Alert
+        v-if="archivedAt && !stash"
+        class="mx-3 my-2 w-auto md:mx-5"
+      >
+        <Archive />
+        <AlertDescription>
+          This flow is archived. Restore it from the
+          <RouterLink
+            :to="{ name: 'flow-archive' }"
+            class="underline"
+          >flow archive</RouterLink>
+          to edit it or start a new run.
+        </AlertDescription>
+      </Alert>
       <Alert
         v-if="stash"
         class="mx-3 my-2 w-auto md:mx-5"
@@ -2524,22 +2539,22 @@ watch([() => route.query.run, () => route.query.debugExecution], openExecutionFr
             v-if="!readonly && !packageName"
             type="button"
             variant="link"
-            class="text-destructive underline sm:mr-auto"
-            :disabled="applyingSettings || saving || deletingFlow"
-            @click="deleteFlow"
+            class="underline sm:mr-auto"
+            :disabled="applyingSettings || saving || archivingFlow"
+            @click="archiveFlow"
           >
-            <Trash2 aria-hidden="true" />
-            Delete flow
+            <Archive aria-hidden="true" />
+            Archive flow
           </Button>
           <Button
             variant="ghost"
-            :disabled="applyingSettings || deletingFlow"
+            :disabled="applyingSettings || archivingFlow"
             @click="showSettings = false"
           >
             Cancel
           </Button>
           <Button
-            :disabled="applyingSettings || deletingFlow"
+            :disabled="applyingSettings || archivingFlow"
             @click="applySettings"
           >
             Apply settings

@@ -71,6 +71,7 @@ fn fact(fact: fleet::Fact) -> pb::PublishedFleetFact {
                 Unpublished => Status::Unpublished,
                 Inactive => Status::Inactive,
                 MissingTrigger => Status::MissingTrigger,
+                Archived => Status::Archived,
             };
             let relation = match row.relation {
                 fleet::Relation::ExecuteFlow => pb::PublishedDependencyRelation::ExecuteFlow,

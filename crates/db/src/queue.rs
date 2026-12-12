@@ -135,12 +135,13 @@ pub async fn enqueue<'e>(
                    CASE WHEN $6::jsonb IS NULL THEN coalesce(p.version, f.draft_version) ELSE $13 END,
                      rustmation_variables(f.tenant_id, effective.settings), $14, $15, $16, $17,
                      $16::uuid IS NOT NULL AND $12::text IS NOT NULL, $18
-          FROM flows f LEFT JOIN tenant_settings s ON s.tenant_id = f.tenant_id
+           FROM (SELECT * FROM flows WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL
+                   AND archive_id IS NULL FOR SHARE) f
+           LEFT JOIN tenant_settings s ON s.tenant_id = f.tenant_id
           LEFT JOIN flow_versions p ON $4 <> 'manual' AND p.tenant_id = f.tenant_id
               AND p.flow_id = f.id AND p.version = f.published_version
           CROSS JOIN LATERAL (SELECT coalesce($11, p.settings, f.settings) AS settings) effective
-           WHERE f.tenant_id = $1 AND f.id = $2 AND f.package_name IS NULL
-            AND ($4 = 'manual' OR p.version IS NOT NULL OR $6::jsonb IS NOT NULL)
+           WHERE ($4 = 'manual' OR p.version IS NOT NULL OR $6::jsonb IS NOT NULL)
          RETURNING id",
     )
     .bind(tenant_id)
@@ -421,7 +422,8 @@ pub async fn retry(
                   AND r.variables = rustmation_variables(r.tenant_id, f.settings),
                 $3 AND r.definition @> $4::jsonb, r.stop_before_target, r.history_run_id IS NOT NULL
          FROM runs r JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
-          WHERE r.tenant_id = $1 AND r.id = $2 AND f.package_name IS NULL FOR SHARE OF r, f",
+          WHERE r.tenant_id = $1 AND r.id = $2 AND f.package_name IS NULL
+            AND f.archive_id IS NULL FOR SHARE OF r, f",
     )
     .bind(tenant)
     .bind(original)

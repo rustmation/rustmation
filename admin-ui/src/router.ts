@@ -25,6 +25,7 @@ export const router = createRouter({
       path: '/flows',
       children: [
         { path: '', name: 'flows', component: () => import('./views/FlowList.vue'), meta: { title: 'Flows' } },
+        { path: 'archive', name: 'flow-archive', component: () => import('./views/FlowArchiveView.vue'), meta: { title: 'Flow archive' } },
         { path: ':id', name: 'flow', component: () => import('./views/FlowEditor.vue'), props: true, meta: { title: 'Flow editor' } },
       ],
     },

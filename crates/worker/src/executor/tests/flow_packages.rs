@@ -314,7 +314,18 @@ async fn delete_only_unpinned_deprecated_releases_and_reserve_the_version(pool: 
             .contains("saved revision of “Order caller”")
     );
 
-    flows::delete(&pool, SOURCE, flow.id).await.unwrap();
+    use wormation_app::workflow_archive as archive;
+    archive::set_archived(&pool, SOURCE, flow.id, None, true)
+        .await
+        .unwrap();
+    let preview = archive::preview(&pool, SOURCE, None, None).await.unwrap();
+    let selection = (flow.id, preview.flows[0].flow.archive_id);
+    assert_eq!(
+        archive::purge(&pool, SOURCE, None, vec![selection])
+            .await
+            .unwrap(),
+        [(flow.id, archive::Outcome::Purged)]
+    );
     let flow = save(None, &start).await.unwrap();
     let run = queue::enqueue(
         &pool,

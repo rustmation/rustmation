@@ -37,14 +37,6 @@ pub async fn list_page(
     Ok(store::list_page(pool, tenant, offset, limit).await?)
 }
 
-pub async fn delete(pool: &PgPool, tenant: Uuid, id: Uuid) -> Result<()> {
-    if store::delete(pool, tenant, id).await? {
-        Ok(())
-    } else {
-        Err(Error::NotFound("flow"))
-    }
-}
-
 pub fn validate(registry: &Registry, definition: &FlowDefinition) -> Result<()> {
     definition
         .validate(registry)
@@ -77,7 +69,7 @@ pub async fn save_version(
     }
     edit.expected_updated_at = flow.expected_updated_at;
     let guarded = edit.expected_version.is_some() || edit.expected_updated_at.is_some();
-    store::save_version(
+    let saved = store::save_version(
         pool,
         tenant,
         store::Save {
@@ -91,8 +83,18 @@ pub async fn save_version(
         },
         edit,
     )
-    .await?
-    .ok_or(if guarded {
+    .await?;
+    if saved.is_none()
+        && let Some(id) = flow.id
+        && store::get(pool, tenant, id)
+            .await?
+            .is_some_and(|row| row.archived_at.is_some())
+    {
+        return Err(Error::Conflict(
+            "restore the archived flow before editing it",
+        ));
+    }
+    saved.ok_or(if guarded {
         Error::Conflict("flow changed while applying the edit; reload and try again")
     } else {
         Error::NotFound("flow")
@@ -150,6 +152,11 @@ pub async fn publish(
     draft: &store::FlowRow,
     actor: Option<Uuid>,
 ) -> Result<store::FlowRow> {
+    if draft.archived_at.is_some() {
+        return Err(Error::Conflict(
+            "restore the archived flow before publishing it",
+        ));
+    }
     if wormation_db::packages::membership(pool, draft.tenant_id, draft.id)
         .await?
         .is_some()
@@ -192,6 +199,11 @@ pub async fn set_active(
     actor: Option<Uuid>,
     enabled: bool,
 ) -> Result<store::FlowRow> {
+    if draft.archived_at.is_some() {
+        return Err(Error::Conflict(
+            "restore the archived flow before changing activation",
+        ));
+    }
     let registrations = if enabled {
         let version = draft.published_version.ok_or(Error::Conflict(
             "publish a version before activating the flow",

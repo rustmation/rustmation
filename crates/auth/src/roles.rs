@@ -28,7 +28,7 @@ impl Role {
             Scope::FlowsRead => Self::Viewer,
             Scope::RunsRead | Scope::RunsExecute => Self::Operator,
             Scope::FlowsWrite | Scope::CredentialsRead => Self::Editor,
-            Scope::Admin => Self::Admin,
+            Scope::Admin | Scope::FlowsPurge => Self::Admin,
         };
         self >= minimum
     }

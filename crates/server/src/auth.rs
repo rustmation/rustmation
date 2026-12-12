@@ -95,6 +95,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowService/ListFlowSubflows"
         | "/wormation.v1.FlowService/GetFlow"
         | "/wormation.v1.FlowService/GetFlowTriggers"
+        | "/wormation.v1.FlowService/PreviewFlowPurge"
         | "/wormation.v1.FlowService/ListNodeTypes"
         | "/wormation.v1.FlowService/InspectNodePorts"
         | "/wormation.v1.FlowService/ListExpressionFunctions"
@@ -130,6 +131,8 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.FlowService/MoveFlows"
         | "/wormation.v1.FlowService/UpdateFlowTags"
         | "/wormation.v1.FlowService/DeleteFlow"
+        | "/wormation.v1.FlowService/ArchiveFlow"
+        | "/wormation.v1.FlowService/RestoreArchivedFlow"
         | "/wormation.v1.VersionService/ListEnvironments"
         | "/wormation.v1.VersionService/ListVariables"
         | "/wormation.v1.VersionService/RestoreVersion"
@@ -138,6 +141,7 @@ fn permitted(path: &str, principal: &Principal) -> bool {
         | "/wormation.v1.VersionService/ExportBundle"
         | "/wormation.v1.VersionService/ImportBundle"
         | "/wormation.v1.FlowService/RotateLegacyWebhookSecret" => scoped(Scope::FlowsWrite),
+        "/wormation.v1.FlowService/PurgeArchivedFlows" => scoped(Scope::FlowsPurge),
         "/wormation.v1.RunService/GetRun"
         | "/wormation.v1.RunService/ListRuns"
         | "/wormation.v1.RunService/ListExecutions"
@@ -297,6 +301,37 @@ pub fn tenant<T>(request: &tonic::Request<T>) -> Result<Uuid, Status> {
 mod tests {
     use super::*;
     use wormation_auth::{ApiToken, Role};
+
+    #[test]
+    fn archived_workflow_purge_requires_its_own_scope() {
+        let archive = "/wormation.v1.FlowService/ArchiveFlow";
+        let purge = "/wormation.v1.FlowService/PurgeArchivedFlows";
+        let mut principal = Principal {
+            user_id: Some(Uuid::new_v4()),
+            tenant_id: Uuid::new_v4(),
+            email: "editor@example.test".into(),
+            display_name: "Editor".into(),
+            api_token: None,
+            role: Role::Editor,
+            super_admin: false,
+        };
+        assert!(permitted(archive, &principal));
+        assert!(!permitted(purge, &principal));
+        principal.role = Role::Admin;
+        assert!(permitted(purge, &principal));
+        principal.api_token = Some(ApiToken {
+            id: Uuid::new_v4(),
+            scopes: [Scope::Admin, Scope::FlowsWrite].into(),
+        });
+        assert!(permitted(archive, &principal));
+        assert!(!permitted(purge, &principal));
+        principal.api_token = Some(ApiToken {
+            id: Uuid::new_v4(),
+            scopes: [Scope::FlowsPurge].into(),
+        });
+        assert!(!permitted(archive, &principal));
+        assert!(permitted(purge, &principal));
+    }
 
     #[test]
     fn database_catalog_requires_an_editor_session() {

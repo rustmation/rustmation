@@ -120,6 +120,7 @@ pub enum DependencyStatus {
     Unpublished,
     Inactive,
     MissingTrigger,
+    Archived,
 }
 
 impl DependencyStatus {
@@ -264,7 +265,7 @@ fn label(value: &str) -> String {
     value.chars().take(200).collect()
 }
 
-fn references(definition: &FlowDefinition, error_flow: Option<Uuid>) -> Vec<Dependency> {
+pub(crate) fn references(definition: &FlowDefinition, error_flow: Option<Uuid>) -> Vec<Dependency> {
     let mut result = Vec::new();
     if let Some(target) = error_flow {
         result.push(Dependency {
@@ -422,7 +423,9 @@ fn entry(
             } else {
                 target.subflow_trigger
             };
-            link.status = if !target.published {
+            link.status = if target.archived {
+                DependencyStatus::Archived
+            } else if !target.published {
                 DependencyStatus::Unpublished
             } else if !has_trigger {
                 DependencyStatus::MissingTrigger

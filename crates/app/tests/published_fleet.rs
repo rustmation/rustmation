@@ -40,6 +40,177 @@ async fn save(
 
 #[sqlx::test(migrator = "wormation_db::MIGRATOR")]
 #[ignore = "needs Postgres (just test-db)"]
+async fn workflow_archive_preserves_history_and_rechecks_purge_candidates(pool: PgPool) {
+    use wormation_app::workflow_archive::{Outcome, preview, purge, set_archived};
+    use wormation_db::{RunStatus, runs, triggers};
+
+    let hooks = graph(
+        json!([{"id":"hook","type":"trigger.webhook","config":{"path":"archive-fixture"}}]),
+        json!([]),
+    );
+    let target = save(&pool, "Retiring webhook", &hooks, true).await;
+    let restored = save(
+        &pool,
+        "Restore after preview",
+        &wormation_app::flows::default_definition(),
+        true,
+    )
+    .await;
+    let slug = triggers::tenant_slug(&pool, TENANT).await.unwrap().unwrap();
+    let route = triggers::lookup_webhook(&pool, &slug, "archive-fixture")
+        .await
+        .unwrap()
+        .unwrap();
+    let history = triggers::enqueue_webhook(&pool, &route, &json!({}))
+        .await
+        .unwrap()
+        .unwrap();
+    let claim = queue::claim_next(&pool, "archive-fixture")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claim.id, history);
+    queue::finish(&pool, claim.claim(), RunStatus::Succeeded, None)
+        .await
+        .unwrap();
+
+    for id in [target.id, restored.id] {
+        set_archived(&pool, TENANT, id, None, true).await.unwrap();
+    }
+    assert!(
+        flows::list_page(&pool, TENANT, 0, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        triggers::list(&pool, TENANT, target.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        triggers::enqueue_webhook(&pool, &route, &json!({}))
+            .await
+            .unwrap()
+            .is_none()
+    );
+    for mode in [queue::RunMode::Trigger, queue::RunMode::Manual] {
+        assert!(
+            queue::enqueue(
+                &pool,
+                TENANT,
+                target.id,
+                queue::Start::new("fixture", mode),
+                &json!({}),
+                None,
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+    }
+    assert!(runs::get(&pool, TENANT, history).await.unwrap().is_some());
+    assert!(
+        versions::get(&pool, TENANT, target.id, 1)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    let before = preview(&pool, TENANT, None, None).await.unwrap();
+    assert_eq!(before.flows.len(), 2);
+    assert!(before.flows.iter().all(|row| row.dependencies.count == 0));
+    let selected: Vec<_> = before
+        .flows
+        .into_iter()
+        .map(|row| (row.flow.id, row.flow.archive_id))
+        .collect();
+    assert!(
+        flows::get(&pool, TENANT, target.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .archived_at
+            .is_some()
+    );
+    set_archived(&pool, TENANT, restored.id, None, false)
+        .await
+        .unwrap();
+    let row = flows::get(&pool, TENANT, restored.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!row.enabled);
+    assert!(row.archived_at.is_none());
+    assert_eq!(row.published_version, Some(1));
+
+    let caller = save(&pool, "New published caller", &graph(json!([
+        {"id":"start","type":"trigger.start"},
+        {"id":"literal","type":"core.executeFlow","config":{"flowId":target.id}},
+        {"id":"dynamic","type":"core.executeFlow","config":{"flowId":"{{ $vars.FLOW_ID }}"}},
+    ]), json!([
+        {"from":"start","to":"literal"},{"from":"start","to":"dynamic"},
+    ])), true).await;
+    let after = preview(&pool, TENANT, None, None).await.unwrap();
+    assert_eq!(after.dynamic_references, 1);
+    assert_eq!(after.flows[0].dependencies.count, 1);
+    assert_eq!(
+        after.flows[0].dependencies.examples,
+        ["New published caller"]
+    );
+    let outcomes: BTreeMap<_, _> = purge(&pool, TENANT, None, selected.clone())
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_eq!(outcomes[&target.id], Outcome::HasDependencies);
+    assert_eq!(outcomes[&restored.id], Outcome::ArchiveChanged);
+    assert!(runs::get(&pool, TENANT, history).await.unwrap().is_some());
+
+    assert!(flows::delete(&pool, TENANT, caller.id).await.unwrap());
+    set_archived(&pool, TENANT, target.id, None, false)
+        .await
+        .unwrap();
+    assert!(runs::get(&pool, TENANT, history).await.unwrap().is_some());
+    assert!(
+        versions::get(&pool, TENANT, target.id, 1)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        triggers::list(&pool, TENANT, target.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    set_archived(&pool, TENANT, target.id, None, true)
+        .await
+        .unwrap();
+    let old_generation: BTreeMap<_, _> = purge(&pool, TENANT, None, selected)
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert_eq!(old_generation[&target.id], Outcome::ArchiveChanged);
+    let new = preview(&pool, TENANT, None, None).await.unwrap();
+    assert_eq!(
+        purge(
+            &pool,
+            TENANT,
+            None,
+            vec![(target.id, new.flows[0].flow.archive_id)]
+        )
+        .await
+        .unwrap(),
+        [(target.id, Outcome::Purged)]
+    );
+    assert!(runs::get(&pool, TENANT, history).await.unwrap().is_none());
+}
+
+#[sqlx::test(migrator = "wormation_db::MIGRATOR")]
+#[ignore = "needs Postgres (just test-db)"]
 async fn fleet_reports_published_facts_poll_failure_and_production_activity(pool: PgPool) {
     use fleet::{DependencyStatus, Fact, Query, Relation, TriggerStatus};
 

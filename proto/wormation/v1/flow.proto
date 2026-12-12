@@ -23,7 +23,12 @@ service FlowService {
   // Creates an empty flow that already contains a Start node.
   rpc CreateFlow(CreateFlowRequest) returns (CreateFlowResponse);
   rpc SaveFlow(SaveFlowRequest) returns (SaveFlowResponse);
+  // Compatibility alias for ArchiveFlow.
   rpc DeleteFlow(DeleteFlowRequest) returns (DeleteFlowResponse);
+  rpc ArchiveFlow(ArchiveFlowRequest) returns (ArchiveFlowResponse);
+  rpc RestoreArchivedFlow(RestoreArchivedFlowRequest) returns (RestoreArchivedFlowResponse);
+  rpc PreviewFlowPurge(PreviewFlowPurgeRequest) returns (PreviewFlowPurgeResponse);
+  rpc PurgeArchivedFlows(PurgeArchivedFlowsRequest) returns (PurgeArchivedFlowsResponse);
   rpc ListNodeTypes(ListNodeTypesRequest) returns (ListNodeTypesResponse);
   rpc InspectNodePorts(InspectNodePortsRequest) returns (InspectNodePortsResponse);
   rpc RotateLegacyWebhookSecret(RotateLegacyWebhookSecretRequest) returns (RotateLegacyWebhookSecretResponse);
@@ -124,6 +129,7 @@ enum PublishedDependencyStatus {
   PUBLISHED_DEPENDENCY_STATUS_UNPUBLISHED = 5;
   PUBLISHED_DEPENDENCY_STATUS_INACTIVE = 6;
   PUBLISHED_DEPENDENCY_STATUS_MISSING_TRIGGER = 7;
+  PUBLISHED_DEPENDENCY_STATUS_ARCHIVED = 8;
 }
 
 message PublishedFleetModel {
@@ -287,6 +293,8 @@ message Flow {
   // Output only. Package-owned flows use the package's publishing and testing actions.
   string package_name = 17;
   bool package_snapshot = 18;
+  // RFC 3339; empty unless the workflow is archived. Output only.
+  string archived_at = 19;
 }
 
 message FlowSettings {
@@ -611,6 +619,53 @@ message DeleteFlowRequest {
 }
 
 message DeleteFlowResponse {}
+
+message ArchiveFlowRequest { string id = 1; }
+message ArchiveFlowResponse {}
+message RestoreArchivedFlowRequest { string id = 1; }
+message RestoreArchivedFlowResponse {}
+
+message PreviewFlowPurgeRequest {
+  string after_flow_id = 1;
+  uint32 limit = 2;
+}
+
+message PreviewFlowPurgeResponse {
+  repeated ArchivedFlow flows = 1;
+  string next_after_flow_id = 2;
+  uint32 dynamic_references = 3;
+}
+
+message ArchivedFlow {
+  string id = 1;
+  string name = 2;
+  string archive_id = 3;
+  string archived_at = 4;
+  bool unfinished_runs = 5;
+  uint32 known_dependencies = 6;
+  repeated string dependency_examples = 7;
+}
+
+message FlowPurgeSelection {
+  string id = 1;
+  string archive_id = 2;
+}
+
+enum FlowPurgeOutcome {
+  FLOW_PURGE_OUTCOME_UNSPECIFIED = 0;
+  FLOW_PURGE_OUTCOME_PURGED = 1;
+  FLOW_PURGE_OUTCOME_ARCHIVE_CHANGED = 2;
+  FLOW_PURGE_OUTCOME_HAS_DEPENDENCIES = 3;
+  FLOW_PURGE_OUTCOME_UNFINISHED_RUNS = 4;
+}
+
+message FlowPurgeResult {
+  string id = 1;
+  FlowPurgeOutcome outcome = 2;
+}
+
+message PurgeArchivedFlowsRequest { repeated FlowPurgeSelection selections = 1; }
+message PurgeArchivedFlowsResponse { repeated FlowPurgeResult results = 1; }
 
 message ListNodeTypesRequest {}
 

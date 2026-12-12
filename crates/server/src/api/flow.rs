@@ -1,7 +1,9 @@
 use prost::Message;
 use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status};
-use wormation_app::{flow_directory as directory, flows as application};
+use wormation_app::{
+    flow_directory as directory, flows as application, workflow_archive as archive,
+};
 use wormation_auth::Scope;
 use wormation_db::triggers;
 use wormation_db::{
@@ -550,12 +552,123 @@ impl FlowService for FlowApi {
         &self,
         req: Request<pb::DeleteFlowRequest>,
     ) -> Result<Response<pb::DeleteFlowResponse>, Status> {
-        let tenant = auth::tenant(&req)?;
-        let id = parse_id(&req.get_ref().id)?;
-        application::delete(&self.state.pool, tenant, id)
-            .await
-            .map_err(app_err)?;
+        let principal = auth::principal(&req)?;
+        archive::set_archived(
+            &self.state.pool,
+            principal.tenant_id,
+            parse_id(&req.get_ref().id)?,
+            principal.user_id,
+            true,
+        )
+        .await
+        .map_err(app_err)?;
         Ok(Response::new(pb::DeleteFlowResponse {}))
+    }
+
+    async fn archive_flow(
+        &self,
+        req: Request<pb::ArchiveFlowRequest>,
+    ) -> Result<Response<pb::ArchiveFlowResponse>, Status> {
+        let principal = auth::principal(&req)?;
+        archive::set_archived(
+            &self.state.pool,
+            principal.tenant_id,
+            parse_id(&req.get_ref().id)?,
+            principal.user_id,
+            true,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::ArchiveFlowResponse {}))
+    }
+
+    async fn restore_archived_flow(
+        &self,
+        req: Request<pb::RestoreArchivedFlowRequest>,
+    ) -> Result<Response<pb::RestoreArchivedFlowResponse>, Status> {
+        let principal = auth::principal(&req)?;
+        archive::set_archived(
+            &self.state.pool,
+            principal.tenant_id,
+            parse_id(&req.get_ref().id)?,
+            principal.user_id,
+            false,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::RestoreArchivedFlowResponse {}))
+    }
+
+    async fn preview_flow_purge(
+        &self,
+        req: Request<pb::PreviewFlowPurgeRequest>,
+    ) -> Result<Response<pb::PreviewFlowPurgeResponse>, Status> {
+        let tenant = auth::tenant(&req)?;
+        let input = req.into_inner();
+        let preview = archive::preview(
+            &self.state.pool,
+            tenant,
+            optional_id(&input.after_flow_id)?,
+            (input.limit > 0).then_some(input.limit),
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::PreviewFlowPurgeResponse {
+            flows: preview
+                .flows
+                .into_iter()
+                .map(|candidate| pb::ArchivedFlow {
+                    id: candidate.flow.id.to_string(),
+                    name: candidate.flow.name,
+                    archive_id: candidate.flow.archive_id.to_string(),
+                    archived_at: candidate.flow.archived_at.to_rfc3339(),
+                    unfinished_runs: candidate.flow.unfinished_runs,
+                    known_dependencies: candidate.dependencies.count,
+                    dependency_examples: candidate.dependencies.examples,
+                })
+                .collect(),
+            next_after_flow_id: preview
+                .next_after
+                .map(|id| id.to_string())
+                .unwrap_or_default(),
+            dynamic_references: preview.dynamic_references,
+        }))
+    }
+
+    async fn purge_archived_flows(
+        &self,
+        req: Request<pb::PurgeArchivedFlowsRequest>,
+    ) -> Result<Response<pb::PurgeArchivedFlowsResponse>, Status> {
+        let principal = auth::principal(&req)?;
+        let selections = req
+            .get_ref()
+            .selections
+            .iter()
+            .map(|selection| Ok((parse_id(&selection.id)?, parse_id(&selection.archive_id)?)))
+            .collect::<Result<_, Status>>()?;
+        let results = archive::purge(
+            &self.state.pool,
+            principal.tenant_id,
+            principal.user_id,
+            selections,
+        )
+        .await
+        .map_err(app_err)?;
+        Ok(Response::new(pb::PurgeArchivedFlowsResponse {
+            results: results
+                .into_iter()
+                .map(|(id, outcome)| pb::FlowPurgeResult {
+                    id: id.to_string(),
+                    outcome: match outcome {
+                        archive::Outcome::Purged => pb::FlowPurgeOutcome::Purged,
+                        archive::Outcome::ArchiveChanged => pb::FlowPurgeOutcome::ArchiveChanged,
+                        archive::Outcome::HasDependencies => pb::FlowPurgeOutcome::HasDependencies,
+                        archive::Outcome::UnfinishedRuns => pb::FlowPurgeOutcome::UnfinishedRuns,
+                    }
+                    .into(),
+                })
+                .collect(),
+        }))
     }
 
     async fn list_node_types(

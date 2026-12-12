@@ -36,6 +36,7 @@ pub mod triggers;
 pub mod users;
 pub mod versions;
 pub mod workers;
+pub mod workflow_archive;
 pub mod workflow_state;
 
 pub use sqlx::PgPool;

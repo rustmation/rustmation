@@ -53,6 +53,25 @@ inactive drafts. If the bundle includes variables, a tenant administrator
 applies those values to the target environment. A tenant can hold one flow per
 bundle flow key; use a different tenant for a separate deployment copy.
 
+== Flow archive
+
+Use *Archive flow* in the Flows row menu or Flow settings to retire a
+standalone workflow. Existing runs can finish, but no new runs can start, even
+through an Execute Flow node or a published MCP endpoint. Versions, settings
+and retained executions remain available. Archived flows are read-only and
+are accessible from *Flows → Archive* or their existing link.
+
+Restore returns the workflow to the regular list as inactive, with its previous
+published version intact. Activate separately to re-register production triggers.
+
+The archive previews incoming references in published workflows and MCP endpoints.
+Known references and unfinished runs prevent permanent removal. Dynamic references
+are reported separately because their targets are resolved at runtime. Draft-only
+references are outside the preview. Tenant admins and owners can purge an explicit
+selection; the service rechecks its archive state and dependencies before removing
+the flow, versions and execution history. API clients use `flows:purge` for purge.
+The legacy `DeleteFlow` RPC now performs the same operation as `ArchiveFlow`.
+
 == Published fleet
 
 Operators can open *Published fleet* to inspect published workflow versions,

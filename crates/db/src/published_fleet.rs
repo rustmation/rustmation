@@ -62,6 +62,7 @@ pub struct Target {
     pub id: Uuid,
     pub name: String,
     pub active: bool,
+    pub archived: bool,
     pub published: bool,
     pub subflow_trigger: bool,
     pub error_trigger: bool,
@@ -73,7 +74,7 @@ pub async fn targets(
     ids: &[Uuid],
 ) -> Result<Vec<Target>> {
     Ok(sqlx::query_as(
-        "SELECT f.id, coalesce(v.name, f.name) AS name, f.enabled AS active,
+        "SELECT f.id, coalesce(v.name, f.name) AS name, f.enabled AS active, f.archive_id IS NOT NULL AS archived,
                 v.version IS NOT NULL AS published,
                 coalesce(v.definition @? '$.nodes[*] ? (@.type == \"trigger.subflow\")', false) AS subflow_trigger,
                 coalesce(v.definition @? '$.nodes[*] ? (@.type == \"trigger.error\")', false) AS error_trigger

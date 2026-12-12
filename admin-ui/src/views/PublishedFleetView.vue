@@ -51,6 +51,7 @@ const dependencyLabels: Record<PublishedDependencyStatus, string> = {
   [PublishedDependencyStatus.UNPUBLISHED]: 'Unpublished target',
   [PublishedDependencyStatus.INACTIVE]: 'Inactive target',
   [PublishedDependencyStatus.MISSING_TRIGGER]: 'Required trigger missing',
+  [PublishedDependencyStatus.ARCHIVED]: 'Archived target',
 }
 const relations: Record<PublishedDependencyRelation, string> = {
   [PublishedDependencyRelation.UNSPECIFIED]: 'Flow reference',

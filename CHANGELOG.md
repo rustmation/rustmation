@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Archive and restore standalone workflows without losing version or execution history. Admins can preview dependencies and permanently purge selected archived flows.
+
+### Changed
+
+- `DeleteFlow` now archives the flow. Permanent deletion requires `flows:purge` and a selection from the archive preview.
+
 ## [0.6.0] - 2026-12-12
 
 ### Added

@@ -93,7 +93,7 @@ pub async fn list(
                 ) END
              ) AS started_at WHERE $4
          ) latest ON true
-         WHERE f.tenant_id = $1 AND f.package_name IS NULL ORDER BY lower(f.name), f.id",
+         WHERE f.tenant_id = $1 AND f.package_name IS NULL AND f.archive_id IS NULL ORDER BY lower(f.name), f.id",
     )
     .bind(tenant)
     .bind(published)
@@ -145,7 +145,7 @@ pub async fn subflows(
              ) calls
               LEFT JOIN flows target ON target.tenant_id = $1
                  AND target.id = CASE WHEN pg_input_is_valid(calls.target, 'uuid') THEN calls.target::uuid END
-                 AND target.package_name IS NULL
+                 AND target.package_name IS NULL AND target.archive_id IS NULL
              LEFT JOIN flow_versions target_version ON $3 AND target_version.tenant_id = $1
                   AND target_version.flow_id = target.id AND target_version.version = target.published_version
               WHERE source.tenant_id = $1 AND source.id = $2 AND source.package_name IS NULL
@@ -344,7 +344,7 @@ pub async fn move_flows(
     require_folder(&mut tx, tenant, folder).await?;
     let updated = sqlx::query(
         "UPDATE flows SET folder_id = $3
-         WHERE tenant_id = $1 AND id = ANY($2) AND package_name IS NULL",
+          WHERE tenant_id = $1 AND id = ANY($2) AND package_name IS NULL AND archive_id IS NULL",
     )
     .bind(tenant)
     .bind(ids)
@@ -375,7 +375,7 @@ pub async fn update_tags(
 ) -> Result<TagUpdate> {
     let mut tx = pool.begin().await?;
     let Some((version, current)) = sqlx::query_as::<_, (i64, Option<Json<Vec<String>>>)>(
-        "SELECT draft_version, settings->'tags' FROM flows WHERE tenant_id = $1 AND id = $2 AND package_release_id IS NULL FOR UPDATE",
+        "SELECT draft_version, settings->'tags' FROM flows WHERE tenant_id = $1 AND id = $2 AND package_release_id IS NULL AND archive_id IS NULL FOR UPDATE",
     )
     .bind(tenant)
     .bind(id)
@@ -393,7 +393,7 @@ pub async fn update_tags(
                  draft_version = draft_version + 1,
                  updated_at = greatest(clock_timestamp(), updated_at + interval '1 microsecond')
              WHERE tenant_id = $1 AND id = $2
-             RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version",
+              RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at",
         )
         .bind(tenant)
         .bind(id)

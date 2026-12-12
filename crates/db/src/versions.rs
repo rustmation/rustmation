@@ -140,11 +140,13 @@ pub struct Publish<'a> {
 
 pub async fn publish(pool: &PgPool, tenant: Uuid, publish: Publish<'_>) -> Result<Option<FlowRow>> {
     let mut tx = pool.begin().await?;
+    crate::workflow_archive::lock_published_dependencies(&mut tx, tenant).await?;
     crate::flows::lock_credentials(&mut tx, tenant, publish.credentials).await?;
     let saved: Option<FlowRow> = sqlx::query_as(
-        "UPDATE flows SET published_version = draft_version WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL
+         "UPDATE flows SET published_version = draft_version WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL
+         AND archive_id IS NULL
          AND draft_version = $3 AND published_version IS NOT DISTINCT FROM $4
-         RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version",
+         RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at",
     ).bind(tenant).bind(publish.flow).bind(publish.draft_version).bind(publish.published_version)
         .fetch_optional(&mut *tx).await?;
     let Some(saved) = saved else {
@@ -180,9 +182,10 @@ pub async fn set_active(
     let mut tx = pool.begin().await?;
     let saved: Option<FlowRow> = sqlx::query_as(
         "UPDATE flows SET enabled = $3 WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL
+         AND archive_id IS NULL
          AND published_version IS NOT DISTINCT FROM $4
          AND enabled = $5
-         RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version",
+         RETURNING id, tenant_id, name, definition, enabled, settings, updated_at, draft_version, published_version, archived_at",
     ).bind(source.tenant_id).bind(source.id).bind(enabled).bind(source.published_version)
         .bind(source.enabled)
         .fetch_optional(&mut *tx).await?;

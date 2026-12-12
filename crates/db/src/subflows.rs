@@ -243,6 +243,7 @@ async fn dispatch_at(
              AND v.version = coalesce($4, CASE WHEN f.package_release_id IS NOT NULL THEN f.draft_version
                                               WHEN parent.mode <> 'manual' THEN f.published_version END)
          WHERE parent.tenant_id = $1 AND parent.id = $3
+           AND f.archive_id IS NULL
            AND (($5::uuid IS NOT NULL AND f.package_release_id = $5)
                 OR ($5::uuid IS NULL AND (f.package_name IS NULL AND $6::uuid IS NULL
                                          OR f.package_release_id = $6)))

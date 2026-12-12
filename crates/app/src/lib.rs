@@ -11,6 +11,7 @@ pub mod published_fleet;
 pub mod run_trace;
 pub mod runs;
 pub mod version_diff;
+pub mod workflow_archive;
 
 use wormation_db::DbError;
 

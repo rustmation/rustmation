@@ -287,7 +287,8 @@ pub struct Listen<'a> {
 pub async fn listen(pool: &PgPool, listen: Listen<'_>) -> Result<Option<Uuid>> {
     Ok(sqlx::query_scalar(
         "INSERT INTO webhook_listeners (tenant_id, user_id, flow_id, node_id, config, token_hash, definition, settings)
-         SELECT tenant_id, $2, id, $4, $5, $6, $7, coalesce($8, settings) FROM flows WHERE tenant_id = $1 AND id = $3
+         SELECT tenant_id, $2, id, $4, $5, $6, $7, coalesce($8, settings) FROM flows
+         WHERE tenant_id = $1 AND id = $3 AND archive_id IS NULL FOR SHARE
          RETURNING id",
     ).bind(listen.tenant).bind(listen.user).bind(listen.flow).bind(listen.node).bind(Json(listen.config))
      .bind(listen.token_hash).bind(Json(listen.definition)).bind(listen.settings.map(Json))
@@ -342,6 +343,18 @@ pub async fn enqueue_listener(
     trace_detail: bool,
 ) -> Result<Option<Uuid>> {
     let mut tx = pool.begin().await?;
+    let active: Option<Uuid> = sqlx::query_scalar(
+        "SELECT f.id FROM webhook_listeners l JOIN flows f
+           ON f.tenant_id = l.tenant_id AND f.id = l.flow_id
+         WHERE l.tenant_id = $1 AND l.id = $2 AND f.archive_id IS NULL FOR SHARE OF f",
+    )
+    .bind(tenant)
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if active.is_none() {
+        return Ok(None);
+    }
     #[derive(sqlx::FromRow)]
     struct Draft {
         flow_id: Uuid,
@@ -423,9 +436,10 @@ pub async fn fire_due(pool: &PgPool) -> Result<usize> {
         .fetch_one(&mut *tx)
         .await?;
     let due: Vec<Due> = sqlx::query_as(
-        "SELECT tenant_id, flow_id, node_id, config, next_fire_at FROM trigger_registrations
-         WHERE kind = 'cron' AND next_fire_at <= $1
-         ORDER BY next_fire_at LIMIT 100 FOR UPDATE SKIP LOCKED",
+        "SELECT r.tenant_id, r.flow_id, r.node_id, r.config, r.next_fire_at
+         FROM flows f JOIN trigger_registrations r ON r.tenant_id = f.tenant_id AND r.flow_id = f.id
+         WHERE r.kind = 'cron' AND r.next_fire_at <= $1 AND f.enabled
+         ORDER BY r.next_fire_at LIMIT 100 FOR SHARE OF f SKIP LOCKED FOR UPDATE OF r SKIP LOCKED",
     )
     .bind(now)
     .fetch_all(&mut *tx)

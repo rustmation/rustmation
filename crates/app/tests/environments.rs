@@ -47,9 +47,24 @@ async fn environment_catalog_backfills_current_references(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
-    let flow = save_flow(&pool, None, "published_only").await;
-    save_flow(&pool, Some(flow), "history_only").await;
-    save_flow(&pool, Some(flow), "draft_only").await;
+    // Seed the historical schema without calling current flow repository code.
+    let flow: Uuid = sqlx::query_scalar(
+        "WITH flow AS (
+             INSERT INTO flows (tenant_id, name, definition, enabled, settings, draft_version, published_version)
+             VALUES ($1, 'Environment fixture', $2, true, '{\"environment\":\"draft_only\"}', 3, 1)
+             RETURNING id, name
+         ), versions AS (
+             INSERT INTO flow_versions (tenant_id, flow_id, version, name, definition, settings)
+             SELECT $1, flow.id, v.version, flow.name, $2, jsonb_build_object('environment', v.environment)
+             FROM flow CROSS JOIN (VALUES (1, 'published_only'), (2, 'history_only'), (3, 'draft_only')) v(version, environment)
+         )
+         SELECT id FROM flow",
+    )
+    .bind(TENANT)
+    .bind(sqlx::types::Json(FlowDefinition::default()))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO git_sync_config (tenant_id, repository_url, branch, credential_id, environment)
          VALUES ($1, 'https://example.invalid/repo', 'main', gen_random_uuid(), 'git_only')",
