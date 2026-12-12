@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+pub mod internal_table;
 mod node_settings;
 pub use node_settings::{Backoff, ERROR_PORT, MAX_NODE_TIMEOUT_MS, NodeSettings, OnError, Retry};
 

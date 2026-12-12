@@ -282,16 +282,19 @@ pub struct Listen<'a> {
     pub token_hash: &'a [u8],
     pub definition: &'a FlowDefinition,
     pub settings: Option<&'a FlowSettings>,
+    pub table_authority: crate::internal_tables::Authority,
 }
 
 pub async fn listen(pool: &PgPool, listen: Listen<'_>) -> Result<Option<Uuid>> {
     Ok(sqlx::query_scalar(
-        "INSERT INTO webhook_listeners (tenant_id, user_id, flow_id, node_id, config, token_hash, definition, settings)
-         SELECT tenant_id, $2, id, $4, $5, $6, $7, coalesce($8, settings) FROM flows
+        "INSERT INTO webhook_listeners (tenant_id, user_id, flow_id, node_id, config, token_hash, definition, settings,
+                                        internal_table_access, internal_table_actor)
+         SELECT tenant_id, $2, id, $4, $5, $6, $7, coalesce($8, settings), $9, $10 FROM flows
          WHERE tenant_id = $1 AND id = $3 AND archive_id IS NULL FOR SHARE
          RETURNING id",
     ).bind(listen.tenant).bind(listen.user).bind(listen.flow).bind(listen.node).bind(Json(listen.config))
-     .bind(listen.token_hash).bind(Json(listen.definition)).bind(listen.settings.map(Json))
+      .bind(listen.token_hash).bind(Json(listen.definition)).bind(listen.settings.map(Json))
+      .bind(listen.table_authority.access.code()).bind(listen.table_authority.actor)
      .fetch_optional(pool).await?)
 }
 
@@ -362,9 +365,11 @@ pub async fn enqueue_listener(
         config: Json<Webhook>,
         definition: Json<FlowDefinition>,
         settings: Option<Json<FlowSettings>>,
+        internal_table_access: i16,
+        internal_table_actor: Option<Uuid>,
     }
     let row: Option<Draft> = sqlx::query_as(
-        "SELECT flow_id, node_id, config, definition, settings FROM webhook_listeners
+        "SELECT flow_id, node_id, config, definition, settings, internal_table_access, internal_table_actor FROM webhook_listeners
          WHERE tenant_id = $1 AND id = $2 AND definition IS NOT NULL AND expires_at > now() FOR UPDATE",
     ).bind(tenant).bind(id).fetch_optional(&mut *tx).await?;
     let Some(draft) = row else {
@@ -373,6 +378,10 @@ pub async fn enqueue_listener(
     let start = queue::Start {
         settings: draft.settings.as_ref().map(|settings| &settings.0),
         trace_detail,
+        table_authority: crate::internal_tables::Authority {
+            access: crate::internal_tables::Access::from_code(draft.internal_table_access),
+            actor: draft.internal_table_actor,
+        },
         ..webhook_start(&draft.node_id, &draft.config.0, queue::RunMode::Manual)
     };
     let run = queue::enqueue(

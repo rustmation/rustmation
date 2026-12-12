@@ -11,6 +11,7 @@ mod document_transform;
 mod faker;
 mod http;
 pub(crate) mod http_auth;
+mod internal_table;
 mod lorem_ipsum;
 mod merge;
 mod parsers;
@@ -61,6 +62,7 @@ pub fn register(registry: &mut Registry, options: &BuiltinOptions) {
     parsers::register(registry);
     document_transform::register(registry);
     registry.register(Arc::new(document_chunks::DocumentChunks));
+    registry.register(Arc::new(internal_table::InternalTable));
     registry.register(Arc::new(wait::Wait));
     registry.register(Arc::new(approval::Approval));
     registry.register(Arc::new(http::HttpRequest::new(

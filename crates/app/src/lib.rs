@@ -5,6 +5,7 @@ pub mod events;
 pub mod flow_directory;
 pub mod flows;
 pub mod git;
+pub mod internal_tables;
 pub mod mcp_workflows;
 pub mod packages;
 pub mod published_fleet;
@@ -25,6 +26,8 @@ pub enum Error {
     Conflict(&'static str),
     #[error("{0}")]
     AlreadyExists(&'static str),
+    #[error("{0}")]
+    Permission(&'static str),
     #[error(transparent)]
     Database(DbError),
 }

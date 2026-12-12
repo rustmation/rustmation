@@ -152,6 +152,7 @@ pub struct NodeTestRun<'a> {
     pub definition: &'a FlowDefinition,
     pub stop_before: bool,
     pub trace_detail: bool,
+    pub table_authority: crate::internal_tables::Authority,
 }
 
 pub async fn enqueue_node_test(
@@ -162,16 +163,17 @@ pub async fn enqueue_node_test(
     Ok(sqlx::query_as(
         "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition, trigger_node,
                            settings, data_policy, variables, stop_node, stop_before_target, trace_detail,
-                           package_node_source, package_node_upstream)
+                            package_node_source, package_node_upstream, internal_table_access, internal_table_actor)
          SELECT f.tenant_id, f.id, 'subflow', 'manual', $3, $4, $5, f.settings, 'full',
-                rustmation_package_variables(f.tenant_id, f.package_release_id, f.settings), $6, $7, $8, $9, $10
+                 rustmation_package_variables(f.tenant_id, f.package_release_id, f.settings), $6, $7, $8, $9, $10, $12, $13
          FROM flows f
          WHERE f.tenant_id = $1 AND f.id = $2 AND f.package_name = $11 AND f.package_release_id IS NOT NULL
          RETURNING id, variables",
     )
     .bind(tenant).bind(run.snapshot_flow).bind(Json(run.input)).bind(Json(run.definition)).bind(run.target.trigger)
     .bind(run.target.node).bind(run.stop_before).bind(run.trace_detail).bind(run.target.member).bind(run.target.upstream)
-    .bind(run.target.package).fetch_one(&mut **tx).await?)
+     .bind(run.target.package).bind(run.table_authority.access.code()).bind(run.table_authority.actor)
+     .fetch_one(&mut **tx).await?)
 }
 
 pub async fn delete_snapshot_members(

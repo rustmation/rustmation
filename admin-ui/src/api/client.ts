@@ -9,6 +9,7 @@ import { FlowPackageService } from '@/gen/wormation/v1/flow_package_pb'
 import { PluginService } from '@/gen/wormation/v1/plugin_pb'
 import { RunService } from '@/gen/wormation/v1/run_pb'
 import { SystemService } from '@/gen/wormation/v1/system_pb'
+import { TableService } from '@/gen/wormation/v1/table_pb'
 import { TeamService } from '@/gen/wormation/v1/team_pb'
 import { VersionService } from '@/gen/wormation/v1/version_pb'
 import { WorkflowEndpointService } from '@/gen/wormation/v1/workflow_endpoint_pb'
@@ -41,6 +42,7 @@ export const packageClient = createClient(FlowPackageService, transport)
 export const pluginClient = createClient(PluginService, transport)
 export const runClient = createClient(RunService, transport)
 export const systemClient = createClient(SystemService, transport)
+export const tableClient = createClient(TableService, transport)
 export const teamClient = createClient(TeamService, transport)
 export const versionClient = createClient(VersionService, transport)
 export const workflowEndpointClient = createClient(WorkflowEndpointService, transport)

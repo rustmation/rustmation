@@ -30,6 +30,8 @@ export const router = createRouter({
       ],
     },
     { path: '/executions', name: 'executions', component: () => import('./views/ExecutionsView.vue'), meta: { title: 'Executions', operator: true } },
+    { path: '/tables', name: 'tables', component: () => import('./views/TablesView.vue'), meta: { title: 'Tables' } },
+    { path: '/tables/:id', name: 'internal-table', component: () => import('./views/InternalTableView.vue'), props: true, meta: { title: 'Table' } },
     { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue'), meta: { title: 'Library' } },
     { path: '/library/drafts/:name', name: 'package-draft', component: () => import('./views/PackageDraftView.vue'), props: true, meta: { title: 'Package draft', editor: true } },
     { path: '/published-fleet', name: 'published-fleet', component: () => import('./views/PublishedFleetView.vue'), meta: { title: 'Published fleet', operator: true } },

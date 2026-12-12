@@ -232,6 +232,7 @@ async fn mcp_publication_and_results_are_revision_tenant_and_token_scoped(pool: 
         &pool,
         tenant,
         versions::Publish {
+            table_authority: Default::default(),
             flow,
             draft_version: 2,
             published_version: Some(1),

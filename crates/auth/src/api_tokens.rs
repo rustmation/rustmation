@@ -16,10 +16,13 @@ pub enum Scope {
     RunsExecute,
     CredentialsRead,
     Admin,
+    TablesRead,
+    TablesWrite,
+    TablesManage,
 }
 
 impl Scope {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::FlowsRead,
         Self::FlowsWrite,
         Self::FlowsPurge,
@@ -27,6 +30,9 @@ impl Scope {
         Self::RunsExecute,
         Self::CredentialsRead,
         Self::Admin,
+        Self::TablesRead,
+        Self::TablesWrite,
+        Self::TablesManage,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -38,6 +44,9 @@ impl Scope {
             Self::RunsExecute => "runs:execute",
             Self::CredentialsRead => "credentials:read",
             Self::Admin => "admin",
+            Self::TablesRead => "tables:read",
+            Self::TablesWrite => "tables:write",
+            Self::TablesManage => "tables:manage",
         }
     }
 }

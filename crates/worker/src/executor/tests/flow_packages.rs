@@ -98,6 +98,7 @@ async fn author(pool: &PgPool, registry: &Registry) -> (packages::DraftState, Uu
         registry,
         SOURCE,
         packages::AddMembers {
+            table_access: Default::default(),
             package: PACKAGE,
             expected: state.revision,
             copy: &[public, helper],
@@ -158,6 +159,7 @@ async fn publish(pool: &PgPool, registry: &Registry, version: &str) -> packages:
         registry,
         SOURCE,
         packages::Publish {
+            table_access: Default::default(),
             package: PACKAGE,
             version,
             revision: &review.revision,
@@ -427,6 +429,7 @@ async fn test_a_private_member_with_its_own_sub_flow_dependencies(pool: PgPool) 
         .unwrap();
     assert_eq!(review.preview.summary.member_count, 2);
     let request = |revision| packages::Publish {
+        table_access: Default::default(),
         package: PACKAGE,
         version: "",
         revision,
@@ -549,6 +552,7 @@ async fn develops_a_package_node_with_retained_input_from_a_private_helper(pool:
         &registry,
         SOURCE,
         packages::AddMembers {
+            table_access: Default::default(),
             package: PACKAGE,
             expected: draft.revision,
             copy: &[],
@@ -594,6 +598,7 @@ async fn develops_a_package_node_with_retained_input_from_a_private_helper(pool:
     canvas.edges.push(Edge::new("input", "sibling"));
     canvas.edges.push(Edge::new("other", "after"));
     let start = |definition, input| packages::NodeTest {
+        table_access: Default::default(),
         package: PACKAGE,
         member: packages::MemberTest {
             flow_id: root,
@@ -756,6 +761,7 @@ async fn automatic_versions_do_not_count_tests_or_reuse_a_stale_review(pool: PgP
         .unwrap();
     assert_eq!(review.preview.summary.release.version, "1.0.0");
     let request = |revision| packages::Publish {
+        table_access: Default::default(),
         package: PACKAGE,
         version: "",
         revision,
@@ -942,6 +948,7 @@ async fn package_release_round_trips_and_captures_the_selected_port(pool: PgPool
         &registry,
         SOURCE,
         packages::Publish {
+            table_access: Default::default(),
             package: PACKAGE,
             version: "1.1.0",
             revision: &stale.revision,
@@ -1352,6 +1359,7 @@ async fn package_install_binds_local_credentials_and_snapshots_only_declared_var
         &registry,
         SOURCE,
         packages::Publish {
+            table_access: Default::default(),
             package: PACKAGE,
             version: "1.0.0",
             revision: &review.revision,

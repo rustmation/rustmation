@@ -1,0 +1,68 @@
+= Internal tables
+
+Use *Tables* to keep small shared datasets in Wormation. For example, maintain
+a *Customers* table and give *Requests* a Link column pointing to Customers.
+A workflow can look up the customer and record a request without a database
+credential. Tables belong to a tenant and are shared across its environments.
+
+== Manage tables and rows
+
+. Choose *New table*. Add columns with *Add column*. A new column leaves all
+  existing rows empty. Renaming a table or column keeps bookmarks and mappings.
+. Choose *Add row* or *Edit*. Uncheck *Empty* to enter a value. An empty string,
+  false, zero, and JSON `null` are stored values. Select *Empty* to clear a cell.
+. To filter, use the filter button in a column header. Filters are combined
+  with AND. Page through matches with *Previous* and *Next*. Refresh to see
+  changes from other users or flows. If a revision changed, reload before saving.
+. To link a row, choose a target table and optionally a text label column when
+  creating the Link column. Use the row picker to search by ID or label.
+  The grid opens the linked row from its label; if the label is empty or removed,
+  it displays the ID. Clear links before deleting a referenced row, and remove
+  inbound Link columns before deleting a referenced table.
+
+Types include Integer, Big integer, Float, Boolean, Varchar, Text, JSON,
+Date, Date/time (local without an offset), Timestamp (offset required, shown in
+UTC), Time, Money and Link to table. Big integer and Money are decimal strings.
+All columns offer empty and non-empty filters. Numeric and temporal filters
+also support equality, ordering and inclusive ranges; text matching ignores
+case and treats wildcard characters literally. JSON equality compares the whole
+value. Varchar length is 1–4096 characters (default 255).
+
+== Use tables from a workflow
+
+Add an *Internal Table* node and select the operation and table. Use the
+type-aware fields to set values, clear cells or add filters. Row IDs and revisions,
+filter values, cell values and cursors can be expressions. The operation, table
+and mapped column IDs are fixed in the definition. Assignments use those IDs;
+outputs use the immutable keys shown beside the column names.
+
+* *List rows* evaluates mappings on the first input item and returns one page on
+  `main`. The `page` port always returns `{rowsReturned, hasMore, nextCursor}`,
+  even on an empty page. Pass `nextCursor` into a later call to continue.
+* *Get row*, *Create row*, *Update row* and *Delete row* run once per input item,
+  with up to 100 inputs. Get, Create and Update emit `{id, revision, values}`;
+  Delete emits only the row `id`. Update and Delete can check the expected revision.
+* A failed write batch is rolled back together with its node output. Reclaiming
+  a run reuses a committed checkpoint. An editor test makes real changes, and
+  starting a new run may apply the writes again.
+
+A deleted or unmatched table or column must be explicitly rebound in the draft
+before publishing or executing. Recreating it with the same name does not restore
+its ID or mappings. Flow bundles do not include table rows or schemas.
+
+== Access and limits
+
+Viewers can read tables (`tables:read`), editors can also write rows (`tables:write`),
+and tenant admins and owners can change table schemas (`tables:manage`). Editing,
+publishing, activating or testing a flow with internal tables requires read access,
+plus write access for a mutating node. A published version delegates only the
+fixed table operations in that definition. Schema edits and row writes are audited
+without cell values.
+
+A tenant can have 50 tables. A table can have up to 64 active columns and 100,000
+rows, with 64 KiB of encoded data per row. Pages are capped at 100 rows and 1 MiB.
+Paging sees live data. Schema or filter changes invalidate previous cursors.
+`TableService` and the `list_internal_tables`, `get_internal_table`,
+`edit_internal_table`, `list_internal_rows`, `get_internal_row`, and
+`edit_internal_row` MCP tools use the same schema and filtering rules. MCP
+uses a smaller response budget.

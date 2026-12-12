@@ -1,0 +1,184 @@
+<script setup lang="ts">
+import { create } from '@bufbuild/protobuf'
+import { Code, ConnectError } from '@connectrpc/connect'
+import { computed, onMounted, ref, watch } from 'vue'
+
+import { errorMessage, tableClient } from '@/api/client'
+import SimpleSelect from '@/components/SimpleSelect.vue'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { InternalColumnSpecSchema, RenameInternalColumnSchema, type EditTableRequest, type InternalTable, type InternalTableSchema } from '@/gen/wormation/v1/table_pb'
+import { isText, Kind, kindOptions } from '@/tables/values'
+
+const props = defineProps<{
+  table: InternalTable
+  action: { kind: 'add' } | { kind: 'table' } | { kind: 'column'; id: string; name: string }
+}>()
+const emit = defineEmits<{ close: []; saved: [schema: InternalTableSchema]; reload: [] }>()
+const name = ref(props.action.kind === 'table' ? props.table.name : props.action.kind === 'column' ? props.action.name : '')
+const kind = ref(Kind.TEXT)
+const length = ref<number | string>(255)
+const targets = ref<InternalTable[]>([])
+const target = ref('')
+const label = ref('none')
+const labelOptions = ref([{ value: 'none', label: 'Use row ID' }])
+const error = ref('')
+const conflict = ref(false)
+const saving = ref(false)
+const title = computed(() => props.action.kind === 'add' ? 'Add column' : props.action.kind === 'table' ? 'Rename table' : 'Rename column')
+const targetOptions = computed(() => targets.value.filter((table) => table.id !== props.table.id)
+  .map((table) => ({ value: table.id, label: table.name })))
+
+onMounted(async () => {
+  if (props.action.kind !== 'add') return
+  try {
+    targets.value = (await tableClient.listTables({})).tables
+  } catch (failure) {
+    error.value = errorMessage(failure)
+  }
+})
+
+watch(target, async (id, _, onCleanup) => {
+  const abort = new AbortController()
+  onCleanup(() => abort.abort())
+  label.value = 'none'
+  labelOptions.value = [{ value: 'none', label: 'Use row ID' }]
+  if (!id) return
+  try {
+    const { schema } = await tableClient.getTable({ tableId: id }, { signal: abort.signal })
+    if (abort.signal.aborted) return
+    for (const column of schema?.columns ?? []) {
+      if (column.spec && isText(column.spec.kind)) labelOptions.value.push({ value: column.id, label: column.spec.name })
+    }
+  } catch (failure) {
+    if (!abort.signal.aborted) error.value = errorMessage(failure)
+  }
+})
+
+async function save() {
+  saving.value = true
+  error.value = ''
+  let change: EditTableRequest['change']
+  if (props.action.kind === 'table') change = { case: 'renameName', value: name.value }
+  else if (props.action.kind === 'column') {
+    change = { case: 'renameColumn', value: create(RenameInternalColumnSchema, { id: props.action.id, name: name.value }) }
+  } else {
+    change = { case: 'addColumn', value: create(InternalColumnSpecSchema, {
+      name: name.value, kind: kind.value,
+      length: kind.value === Kind.VARCHAR ? Number(length.value) : undefined,
+      targetTable: kind.value === Kind.LINK ? target.value : '',
+      labelColumn: kind.value === Kind.LINK && label.value !== 'none' ? label.value : '',
+    }) }
+  }
+  try {
+    const { schema } = await tableClient.editTable({ tableId: props.table.id, revision: props.table.revision, change })
+    if (schema) emit('saved', schema)
+  } catch (failure) {
+    error.value = errorMessage(failure)
+    conflict.value = ConnectError.from(failure).code === Code.FailedPrecondition
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <Dialog
+    :open="true"
+    @update:open="(open) => { if (!open && !saving) emit('close') }"
+  >
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{{ title }}</DialogTitle>
+        <DialogDescription>
+          {{ action.kind === 'add' ? 'Choose a type. Existing rows start with an empty value.' : 'Renaming preserves existing values and workflow mappings.' }}
+        </DialogDescription>
+      </DialogHeader>
+      <form
+        class="space-y-4"
+        @submit.prevent="save"
+      >
+        <Input
+          v-model="name"
+          aria-label="Name"
+          placeholder="Name"
+          maxlength="100"
+          required
+        />
+        <template v-if="action.kind === 'add'">
+          <SimpleSelect
+            :model-value="String(kind)"
+            :options="kindOptions"
+            aria-label="Column type"
+            @update:model-value="kind = Number($event ?? 0)"
+          />
+          <div
+            v-if="kind === Kind.VARCHAR"
+            class="space-y-1"
+          >
+            <label
+              for="column-length"
+              class="text-sm font-medium"
+            >Maximum characters</label>
+            <Input
+              id="column-length"
+              v-model="length"
+              type="number"
+              step="1"
+              min="1"
+              max="4096"
+              required
+            />
+          </div>
+          <template v-if="kind === Kind.LINK">
+            <SimpleSelect
+              v-model="target"
+              :options="targetOptions"
+              aria-label="Target table"
+              placeholder="Select target table"
+            />
+            <SimpleSelect
+              v-if="target"
+              v-model="label"
+              :options="labelOptions"
+              aria-label="Row label"
+            />
+          </template>
+        </template>
+        <p
+          v-if="error"
+          role="alert"
+          class="text-sm text-destructive"
+        >
+          {{ error }}
+        </p>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            :disabled="saving"
+            @click="emit('close')"
+          >
+            Cancel
+          </Button>
+          <Button
+            v-if="conflict"
+            type="button"
+            variant="outline"
+            :disabled="saving"
+            @click="emit('reload')"
+          >
+            Reload table
+          </Button>
+          <Button
+            type="submit"
+            :disabled="saving || conflict || !name.trim() || (action.kind === 'add' && kind === Kind.LINK && !target)"
+          >
+            Save
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
+</template>

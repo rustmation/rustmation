@@ -1,0 +1,339 @@
+use serde_json::Value;
+use tonic::{Request, Response, Status};
+use wormation_app::internal_tables as application;
+use wormation_auth::Scope;
+use wormation_db::{Uuid, internal_tables as store};
+
+use super::{
+    parse_id,
+    pb::{self, table_service_server::TableService},
+};
+use crate::{AppState, auth};
+
+pub struct TableApi(pub AppState);
+
+fn status(error: store::Error) -> Status {
+    match error {
+        store::Error::Invalid(message) => Status::invalid_argument(message),
+        store::Error::Missing(kind) => Status::not_found(format!("{kind} is unavailable")),
+        store::Error::Conflict(message) => Status::failed_precondition(message),
+        store::Error::Limit(message) => Status::resource_exhausted(message),
+        error => {
+            tracing::error!(%error, "internal table operation failed");
+            Status::internal("internal table operation failed")
+        }
+    }
+}
+
+fn optional_id(raw: &str) -> Result<Option<Uuid>, Status> {
+    (!raw.is_empty()).then(|| parse_id(raw)).transpose()
+}
+
+fn kind(input: i32) -> Result<store::Kind, Status> {
+    use pb::InternalColumnKind::*;
+    Ok(match pb::InternalColumnKind::try_from(input) {
+        Ok(Int) => store::Kind::Int,
+        Ok(Bigint) => store::Kind::Bigint,
+        Ok(Float) => store::Kind::Float,
+        Ok(Boolean) => store::Kind::Boolean,
+        Ok(Varchar) => store::Kind::Varchar,
+        Ok(Text) => store::Kind::Text,
+        Ok(Json) => store::Kind::Json,
+        Ok(Date) => store::Kind::Date,
+        Ok(Datetime) => store::Kind::Datetime,
+        Ok(Timestamp) => store::Kind::Timestamp,
+        Ok(Time) => store::Kind::Time,
+        Ok(Money) => store::Kind::Money,
+        Ok(Link) => store::Kind::Link,
+        _ => return Err(Status::invalid_argument("select a column type")),
+    })
+}
+
+fn kind_pb(input: store::Kind) -> i32 {
+    use store::Kind::*;
+    match input {
+        Int => pb::InternalColumnKind::Int,
+        Bigint => pb::InternalColumnKind::Bigint,
+        Float => pb::InternalColumnKind::Float,
+        Boolean => pb::InternalColumnKind::Boolean,
+        Varchar => pb::InternalColumnKind::Varchar,
+        Text => pb::InternalColumnKind::Text,
+        Json => pb::InternalColumnKind::Json,
+        Date => pb::InternalColumnKind::Date,
+        Datetime => pb::InternalColumnKind::Datetime,
+        Timestamp => pb::InternalColumnKind::Timestamp,
+        Time => pb::InternalColumnKind::Time,
+        Money => pb::InternalColumnKind::Money,
+        Link => pb::InternalColumnKind::Link,
+    }
+    .into()
+}
+
+fn table_pb(table: store::Table) -> pb::InternalTable {
+    pb::InternalTable {
+        id: table.id.to_string(),
+        name: table.name,
+        revision: table.revision,
+    }
+}
+
+fn schema_pb(schema: store::Schema) -> pb::InternalTableSchema {
+    pb::InternalTableSchema {
+        table: Some(table_pb(schema.table)),
+        columns: schema
+            .columns
+            .into_iter()
+            .map(|column| pb::InternalColumn {
+                id: column.id.to_string(),
+                key: column.key,
+                spec: Some(pb::InternalColumnSpec {
+                    name: column.name,
+                    kind: kind_pb(column.kind),
+                    length: column.length,
+                    target_table: column
+                        .target_table
+                        .map(|id| id.to_string())
+                        .unwrap_or_default(),
+                    label_column: column
+                        .label_column
+                        .map(|id| id.to_string())
+                        .unwrap_or_default(),
+                }),
+            })
+            .collect(),
+    }
+}
+
+fn row_pb(row: application::Row) -> pb::InternalRow {
+    pb::InternalRow {
+        id: row.data.id.to_string(),
+        revision: row.data.revision,
+        values_json: row
+            .data
+            .values
+            .0
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect(),
+        link_labels: row
+            .link_labels
+            .into_iter()
+            .map(|(id, label)| (id.to_string(), label))
+            .collect(),
+    }
+}
+
+fn value(raw: &str, column: &str) -> Result<Value, Status> {
+    serde_json::from_str(raw)
+        .map_err(|_| Status::invalid_argument(format!("column {column}: invalid JSON value")))
+}
+
+fn filter(input: pb::InternalRowFilter) -> Result<store::Filter, Status> {
+    use pb::InternalFilterOperator::*;
+    let operator = match pb::InternalFilterOperator::try_from(input.operator) {
+        Ok(Empty) => store::FilterOperator::Empty,
+        Ok(NotEmpty) => store::FilterOperator::NotEmpty,
+        Ok(IsTrue) => store::FilterOperator::IsTrue,
+        Ok(IsFalse) => store::FilterOperator::IsFalse,
+        Ok(Equal) => store::FilterOperator::Equal,
+        Ok(Contains) => store::FilterOperator::Contains,
+        Ok(Less) => store::FilterOperator::Less,
+        Ok(Greater) => store::FilterOperator::Greater,
+        Ok(Range) => store::FilterOperator::Range,
+        _ => return Err(Status::invalid_argument("select a filter operator")),
+    };
+    Ok(store::Filter {
+        column: parse_id(&input.column_id)?,
+        operator,
+        value: match operator {
+            store::FilterOperator::Empty
+            | store::FilterOperator::NotEmpty
+            | store::FilterOperator::IsTrue
+            | store::FilterOperator::IsFalse => Value::Null,
+            _ => value(&input.value_json, &input.column_id)?,
+        },
+        upper: if operator == store::FilterOperator::Range {
+            value(&input.upper_json, &input.column_id)?
+        } else {
+            Value::Null
+        },
+    })
+}
+
+fn cells(input: pb::InternalCellPatch) -> Result<store::CellPatch, Status> {
+    Ok(store::CellPatch {
+        values: input
+            .values_json
+            .into_iter()
+            .map(|(column, raw)| Ok((parse_id(&column)?, value(&raw, &column)?)))
+            .collect::<Result<_, Status>>()?,
+        clear: input
+            .clear
+            .iter()
+            .map(|id| parse_id(id))
+            .collect::<Result<_, _>>()?,
+    })
+}
+
+#[tonic::async_trait]
+impl TableService for TableApi {
+    async fn list_tables(
+        &self,
+        req: Request<pb::ListTablesRequest>,
+    ) -> Result<Response<pb::ListTablesResponse>, Status> {
+        let tenant = auth::require_scope(&req, Scope::TablesRead)?.tenant_id;
+        let rows = store::tables(&self.0.pool, tenant, &req.get_ref().search)
+            .await
+            .map_err(status)?;
+        Ok(Response::new(pb::ListTablesResponse {
+            tables: rows.into_iter().map(table_pb).collect(),
+        }))
+    }
+
+    async fn get_table(
+        &self,
+        req: Request<pb::GetTableRequest>,
+    ) -> Result<Response<pb::GetTableResponse>, Status> {
+        let tenant = auth::require_scope(&req, Scope::TablesRead)?.tenant_id;
+        let row = store::schema(&self.0.pool, tenant, parse_id(&req.get_ref().table_id)?)
+            .await
+            .map_err(status)?;
+        Ok(Response::new(pb::GetTableResponse {
+            schema: Some(schema_pb(row)),
+        }))
+    }
+
+    async fn edit_table(
+        &self,
+        req: Request<pb::EditTableRequest>,
+    ) -> Result<Response<pb::EditTableResponse>, Status> {
+        let principal = auth::require_scope(&req, Scope::TablesManage)?.clone();
+        let input = req.into_inner();
+        use pb::edit_table_request::Change::*;
+        let change = match input.change {
+            Some(CreateName(name)) => store::SchemaEdit::CreateTable { name },
+            Some(RenameName(name)) => store::SchemaEdit::RenameTable { name },
+            Some(DeleteTable(true)) => store::SchemaEdit::DeleteTable,
+            Some(AddColumn(spec)) => store::SchemaEdit::AddColumn {
+                column: store::ColumnSpec {
+                    name: spec.name,
+                    kind: kind(spec.kind)?,
+                    length: spec.length,
+                    target_table: optional_id(&spec.target_table)?,
+                    label_column: optional_id(&spec.label_column)?,
+                },
+            },
+            Some(RenameColumn(column)) => store::SchemaEdit::RenameColumn {
+                column_id: parse_id(&column.id)?,
+                name: column.name,
+            },
+            Some(DeleteColumnId(id)) => store::SchemaEdit::DeleteColumn {
+                column_id: parse_id(&id)?,
+            },
+            _ => return Err(Status::invalid_argument("select a table schema change")),
+        };
+        let schema = store::update_schema(
+            &self.0.pool,
+            principal.tenant_id,
+            principal.user_id,
+            optional_id(&input.table_id)?,
+            input.revision,
+            change,
+        )
+        .await
+        .map_err(status)?;
+        Ok(Response::new(pb::EditTableResponse {
+            schema: schema.map(schema_pb),
+        }))
+    }
+
+    async fn list_rows(
+        &self,
+        req: Request<pb::ListRowsRequest>,
+    ) -> Result<Response<pb::ListRowsResponse>, Status> {
+        let tenant = auth::require_scope(&req, Scope::TablesRead)?.tenant_id;
+        let input = req.into_inner();
+        let page = application::list(
+            &self.0.pool,
+            tenant,
+            parse_id(&input.table_id)?,
+            &store::RowQuery {
+                limit: (input.limit > 0).then_some(input.limit as usize),
+                cursor: (!input.cursor.is_empty()).then_some(input.cursor),
+                filters: input
+                    .filters
+                    .into_iter()
+                    .map(filter)
+                    .collect::<Result<_, _>>()?,
+                search: (!input.search.is_empty()).then_some(input.search),
+                label_column: optional_id(&input.label_column)?,
+            },
+            store::PAGE_BYTES,
+            true,
+        )
+        .await
+        .map_err(status)?;
+        Ok(Response::new(pb::ListRowsResponse {
+            rows: page.rows.into_iter().map(row_pb).collect(),
+            has_more: page.has_more,
+            next_cursor: page.next_cursor.unwrap_or_default(),
+        }))
+    }
+
+    async fn get_row(
+        &self,
+        req: Request<pb::GetRowRequest>,
+    ) -> Result<Response<pb::GetRowResponse>, Status> {
+        let tenant = auth::require_scope(&req, Scope::TablesRead)?.tenant_id;
+        let input = req.into_inner();
+        let row = application::get(
+            &self.0.pool,
+            tenant,
+            parse_id(&input.table_id)?,
+            parse_id(&input.row_id)?,
+        )
+        .await
+        .map_err(status)?;
+        Ok(Response::new(pb::GetRowResponse {
+            row: Some(row_pb(row)),
+        }))
+    }
+
+    async fn edit_row(
+        &self,
+        req: Request<pb::EditRowRequest>,
+    ) -> Result<Response<pb::EditRowResponse>, Status> {
+        let principal = auth::require_scope(&req, Scope::TablesWrite)?.clone();
+        let input = req.into_inner();
+        use pb::edit_row_request::Change::*;
+        let change = match input.change {
+            Some(Create(patch)) if input.row_id.is_empty() && input.revision.is_none() => {
+                store::RowEdit::Create {
+                    cells: cells(patch)?,
+                }
+            }
+            Some(Update(patch)) => store::RowEdit::Update {
+                id: parse_id(&input.row_id)?,
+                revision: input.revision,
+                cells: cells(patch)?,
+            },
+            Some(Delete(true)) => store::RowEdit::Delete {
+                id: parse_id(&input.row_id)?,
+                revision: input.revision,
+            },
+            _ => return Err(Status::invalid_argument("select a valid row change")),
+        };
+        let row = application::edit(
+            &self.0.pool,
+            principal.tenant_id,
+            principal.user_id,
+            parse_id(&input.table_id)?,
+            change,
+        )
+        .await
+        .map_err(status)?;
+        Ok(Response::new(pb::EditRowResponse {
+            row: Some(row_pb(row)),
+        }))
+    }
+}

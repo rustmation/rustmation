@@ -587,7 +587,8 @@ async function save() {
   saving.value = true
   try {
     const savingSnapshot = snapshot()
-    const { flow } = await flowClient.saveFlow({ flow: draft(), expectedDraftVersion: draftVersion.value })
+    const { flow, warnings } = await flowClient.saveFlow({ flow: draft(), expectedDraftVersion: draftVersion.value })
+    if (warnings.length) toast.warning(warnings[0] ?? 'Resolve the internal table mappings before publishing or running.')
     if (flow) updateVersionState(flow)
     savedSnapshot.value = savingSnapshot
     toast.success('Saved')

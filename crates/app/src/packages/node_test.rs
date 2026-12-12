@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
 use wormation_db::{
-    PgPool, Uuid, environments as store_env, flows as store, packages as db, queue, versions,
+    PgPool, Uuid, environments as store_env, flows as store,
+    internal_tables::{Access, Authority},
+    packages as db, queue, versions,
 };
 use wormation_engine::{FlowDefinition, Node, NodeCatalog};
 use wormation_nodes::Registry;
@@ -31,6 +33,7 @@ pub struct NodeTest<'a> {
     pub input: NodeInput<'a>,
     pub actor: Option<Uuid>,
     pub trace_detail: bool,
+    pub table_access: Access,
 }
 
 // Use the original local flow IDs for comparison. Each installation gets new
@@ -128,6 +131,14 @@ impl Snapshot<'_> {
             }
         }
         check_references(tx, self.tenant, definition).await?;
+        let access = crate::internal_tables::require_author(definition, self.request.table_access)?;
+        if let Some(problem) = crate::internal_tables::diagnostics_in(tx, self.tenant, definition)
+            .await?
+            .into_iter()
+            .next()
+        {
+            return Err(Error::Invalid(problem));
+        }
         let prepared = flows::prepare(registry, &source.name, definition, Some(&settings))?;
         let id = self.ids[&source.id];
         store::save_in(
@@ -144,6 +155,10 @@ impl Snapshot<'_> {
             },
             &versions::Edit {
                 actor: self.request.actor,
+                table_authority: Authority {
+                    access,
+                    actor: self.request.actor,
+                },
                 message: "Test package member node",
                 ..Default::default()
             },
@@ -336,6 +351,10 @@ pub async fn test_member_node(
             definition: &snapshot_definition,
             stop_before,
             trace_detail: request.trace_detail,
+            table_authority: Authority {
+                access: request.table_access,
+                actor: request.actor,
+            },
         },
     )
     .await?;

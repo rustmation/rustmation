@@ -17,6 +17,7 @@ pub mod flow_directory;
 pub mod flow_list_views;
 pub mod flows;
 pub mod git_sync;
+pub mod internal_tables;
 pub mod lineage;
 pub mod maintenance;
 pub mod mcp_oauth;

@@ -74,6 +74,16 @@ pub async fn start(
     tenant: Uuid,
     input: Start<'_>,
 ) -> Result<Uuid> {
+    start_authorized(pool, registry, tenant, input, Default::default()).await
+}
+
+pub async fn start_authorized(
+    pool: &PgPool,
+    registry: &Registry,
+    tenant: Uuid,
+    input: Start<'_>,
+    authority: wormation_db::internal_tables::Authority,
+) -> Result<Uuid> {
     if wormation_db::packages::membership(pool, tenant, input.flow)
         .await?
         .is_some()
@@ -89,6 +99,24 @@ pub async fn start(
         ));
     }
     let definition = input.draft.unwrap_or(&saved.definition.0);
+    let table_scope = input
+        .historical
+        .filter(|source| source.mode == HistoricalMode::TestNode)
+        .map(|source| definition.run_scope(source.node, false))
+        .or_else(|| {
+            input
+                .target_node
+                .filter(|_| input.stop_before_target)
+                .map(|target| definition.run_scope(target, true))
+        });
+    crate::internal_tables::check_execution_scope(
+        pool,
+        tenant,
+        definition,
+        authority.access,
+        table_scope.as_ref(),
+    )
+    .await?;
     if !input.breakpoint_nodes.is_empty()
         && (input.draft.is_none()
             || input.stop_before_target
@@ -236,6 +264,7 @@ pub async fn start(
             || !input.breakpoint_nodes.is_empty(),
         history_source: historical.map(|source| (source.run, source.node)),
         breakpoint_nodes: input.breakpoint_nodes,
+        table_authority: authority,
         version: (definition == &saved.definition.0
             && input
                 .settings
@@ -652,11 +681,24 @@ pub async fn retry(
     run: Uuid,
     from: RetryFrom,
     use_saved_definition: bool,
+    authority: wormation_db::internal_tables::Authority,
 ) -> Result<Uuid> {
     use queue::RetryResult;
 
     let resume = matches!(from, RetryFrom::FailedNode);
-    match queue::retry(pool, tenant, run, resume, use_saved_definition).await? {
+    let original = get(pool, tenant, run).await?;
+    let saved = if use_saved_definition {
+        Some(flows::get(pool, tenant, original.summary.flow_id).await?)
+    } else {
+        None
+    };
+    let definition = saved
+        .as_ref()
+        .map_or(&original.definition.0, |row| &row.definition.0);
+    crate::internal_tables::check_execution(pool, tenant, definition, authority.access).await?;
+    match queue::retry_authorized(pool, tenant, run, resume, use_saved_definition, authority)
+        .await?
+    {
         RetryResult::Queued(id) => Ok(id),
         RetryResult::NotFound => Err(Error::NotFound("run")),
         RetryResult::NotFailed => Err(Error::Conflict("only failed runs can be retried")),

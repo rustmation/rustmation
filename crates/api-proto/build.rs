@@ -12,6 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "wormation/v1/plugin.proto",
             "wormation/v1/run.proto",
             "wormation/v1/system.proto",
+            "wormation/v1/table.proto",
             "wormation/v1/team.proto",
             "wormation/v1/version.proto",
             "wormation/v1/workflow_endpoint.proto",

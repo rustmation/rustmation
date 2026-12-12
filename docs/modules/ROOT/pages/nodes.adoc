@@ -308,6 +308,13 @@ Each document is limited to 1 MiB and 64 levels of nesting. Extraction accepts u
 to 1,000 matches and 2 MiB of match data per input; conversion accepts up to
 2 MiB of Markdown per input.
 
+== Internal Table
+
+Read and edit bounded pages of tenant-owned rows without an external database
+credential. The node uses fixed table and column IDs, with optional expressions
+for row mappings and filters. See xref:internal-tables.adoc[] for operations,
+paging, permissions and how editor tests handle writes.
+
 == Remove Duplicates across runs
 
 *Remove Duplicates* defaults to *Current run*. To suppress repeated alerts

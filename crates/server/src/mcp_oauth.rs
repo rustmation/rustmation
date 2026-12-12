@@ -19,12 +19,15 @@ use wormation_db::{
 use crate::{AppState, auth};
 
 const READ: &str = "flows:read";
-const SCOPES: [Scope; 5] = [
+const SCOPES: [Scope; 8] = [
     Scope::FlowsRead,
     Scope::FlowsWrite,
     Scope::RunsRead,
     Scope::RunsExecute,
     Scope::CredentialsRead,
+    Scope::TablesRead,
+    Scope::TablesWrite,
+    Scope::TablesManage,
 ];
 
 pub fn router() -> Router<AppState> {

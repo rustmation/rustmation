@@ -302,7 +302,9 @@ impl RunService for RunApi {
         &self,
         req: Request<pb::StartRunRequest>,
     ) -> Result<Response<pb::StartRunResponse>, Status> {
-        let tenant = auth::tenant(&req)?;
+        let principal = auth::principal(&req)?;
+        let tenant = principal.tenant_id;
+        let table_authority = principal.internal_table_authority();
         if req.get_ref().draft.is_some() {
             auth::require_scope(&req, wormation_auth::Scope::FlowsWrite)?;
         }
@@ -351,7 +353,7 @@ impl RunService for RunApi {
             .and_then(|draft| draft.settings.as_ref())
             .map(settings_from_pb)
             .transpose()?;
-        let run_id = application::start(
+        let run_id = application::start_authorized(
             &self.state.pool,
             &registry,
             tenant,
@@ -372,6 +374,7 @@ impl RunService for RunApi {
                 settings: draft_settings.as_ref(),
                 input: &input,
             },
+            table_authority,
         )
         .await
         .map_err(app_err)?;
@@ -409,7 +412,9 @@ impl RunService for RunApi {
         &self,
         req: Request<pb::RetryRunRequest>,
     ) -> Result<Response<pb::RetryRunResponse>, Status> {
-        let tenant = auth::tenant(&req)?;
+        let principal = auth::principal(&req)?;
+        let tenant = principal.tenant_id;
+        let table_authority = principal.internal_table_authority();
         let req = req.into_inner();
         let run = parse_id(&req.run_id)?;
         let from = match pb::RetryFrom::try_from(req.from) {
@@ -423,6 +428,7 @@ impl RunService for RunApi {
             run,
             from,
             req.use_saved_definition,
+            table_authority,
         )
         .await
         .map_err(app_err)?;

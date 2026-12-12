@@ -420,14 +420,34 @@ pub async fn write(
     actor: Option<Uuid>,
     message: &str,
 ) -> Result<Vec<(Uuid, Uuid, i64)>> {
-    write_scoped(tx, tenant, imports, actor, message, None).await
+    write_authorized(
+        tx,
+        tenant,
+        imports,
+        wormation_db::internal_tables::Authority {
+            actor,
+            ..Default::default()
+        },
+        message,
+    )
+    .await
+}
+
+pub async fn write_authorized(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    imports: &[Import],
+    authority: wormation_db::internal_tables::Authority,
+    message: &str,
+) -> Result<Vec<(Uuid, Uuid, i64)>> {
+    write_scoped(tx, tenant, imports, authority, message, None).await
 }
 
 pub(crate) async fn write_scoped(
     tx: &mut Transaction<'_, Postgres>,
     tenant: Uuid,
     imports: &[Import],
-    actor: Option<Uuid>,
+    authority: wormation_db::internal_tables::Authority,
     message: &str,
     package_scope: Option<(&str, Option<Uuid>)>,
 ) -> Result<Vec<(Uuid, Uuid, i64)>> {
@@ -437,8 +457,27 @@ pub(crate) async fn write_scoped(
     }
     for import in imports {
         let flow = &import.workflow;
+        let access = crate::internal_tables::require_author(&flow.definition, authority.access)?;
+        let published = package_scope.is_some_and(|(_, release)| release.is_some());
+        if published
+            && let Some(problem) =
+                crate::internal_tables::diagnostics_in(tx, tenant, &flow.definition)
+                    .await?
+                    .into_iter()
+                    .next()
+        {
+            return Err(Error::Invalid(problem));
+        }
         let edit = versions::Edit {
-            actor,
+            actor: authority.actor,
+            table_authority: if published {
+                wormation_db::internal_tables::Authority {
+                    access,
+                    ..authority
+                }
+            } else {
+                Default::default()
+            },
             message,
             expected_version: import.expected_version,
             ..Default::default()

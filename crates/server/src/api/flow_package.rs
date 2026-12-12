@@ -361,6 +361,7 @@ impl FlowPackageService for FlowPackageApi {
             &registry,
             principal.tenant_id,
             packages::AddMembers {
+                table_access: principal.internal_table_authority().access,
                 package: &input.package_name,
                 expected: input.expected_revision,
                 title: &input.member_title,
@@ -434,6 +435,7 @@ impl FlowPackageService for FlowPackageApi {
             &registry,
             principal.tenant_id,
             packages::Publish {
+                table_access: principal.internal_table_authority().access,
                 package: &input.package_name,
                 version: &input.version,
                 revision: &input.revision,
@@ -463,6 +465,7 @@ impl FlowPackageService for FlowPackageApi {
             &registry,
             principal.tenant_id,
             packages::Publish {
+                table_access: principal.internal_table_authority().access,
                 package: &draft.package_name,
                 version: &draft.version,
                 revision: &draft.revision,
@@ -523,6 +526,7 @@ impl FlowPackageService for FlowPackageApi {
             &registry,
             principal.tenant_id,
             packages::Publish {
+                table_access: principal.internal_table_authority().access,
                 package: &target.package_name,
                 version: "",
                 revision: &input.revision,
@@ -585,6 +589,7 @@ impl FlowPackageService for FlowPackageApi {
             &registry,
             tenant,
             packages::NodeTest {
+                table_access: principal.internal_table_authority().access,
                 package: &target.package_name,
                 member: packages::MemberTest {
                     flow_id: parse_id(&target.flow_id)?,
@@ -611,13 +616,13 @@ impl FlowPackageService for FlowPackageApi {
         let principal = auth::principal(&req)?;
         let input = req.get_ref();
         let registry = self.0.tenant_nodes(principal.tenant_id, None).await?;
-        let state = packages::seed(
+        let state = packages::seed_authorized(
             &self.0.pool,
             &registry,
             principal.tenant_id,
             &input.package_name,
             &input.version,
-            principal.user_id,
+            principal.internal_table_authority(),
         )
         .await
         .map_err(app_err)?;
@@ -666,13 +671,13 @@ impl FlowPackageService for FlowPackageApi {
         let principal = auth::require_scope(&req, publish_scope())?.clone();
         let input = req.into_inner();
         let registry = self.0.tenant_nodes(principal.tenant_id, None).await?;
-        let value = packages::install(
+        let value = packages::install_authorized(
             &self.0.pool,
             &registry,
             principal.tenant_id,
             artifact(&input.artifact)?,
             bindings(input.bindings, &principal)?,
-            principal.user_id,
+            principal.internal_table_authority(),
         )
         .await
         .map_err(app_err)?;

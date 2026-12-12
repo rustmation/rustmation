@@ -229,6 +229,7 @@ async fn workflow_endpoints_use_published_versions_and_only_return_the_selected_
         &pool,
         owner.tenant_id,
         versions::Publish {
+            table_authority: Default::default(),
             flow,
             draft_version: 2,
             published_version: Some(1),

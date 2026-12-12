@@ -305,14 +305,18 @@ async fn dispatch_at(
              INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition,
                                trace_parent, data_policy, trigger_node, settings,
                                 parent_run_id, parent_node_id, parent_ordinal, depth, awaited_by_parent,
-                                flow_version, variables)
+                                flow_version, variables, internal_table_access, internal_table_actor)
              SELECT f.tenant_id, f.id, 'subflow', p.mode, i.input, coalesce(v.definition, f.definition), $6,
                      CASE WHEN p.mode = 'manual' THEN 'full'::execution_data_policy
                           ELSE coalesce((effective.settings->>'data_policy')::execution_data_policy, s.data_policy, 'on_error')
                       END, $7, effective.settings, p.id, $4,
                       i.ordinal::integer + greatest($11 - 1, 0), p.depth + 1, $8,
                       coalesce(v.version, f.draft_version),
-                      rustmation_package_variables(f.tenant_id, f.package_release_id, effective.settings)
+                      rustmation_package_variables(f.tenant_id, f.package_release_id, effective.settings),
+                      CASE WHEN p.mode <> 'manual' THEN coalesce(v.internal_table_access, 0)
+                           WHEN f.package_release_id IS NOT NULL THEN least(p.internal_table_access, coalesce(v.internal_table_access, 0))
+                           ELSE p.internal_table_access END,
+                      CASE WHEN p.mode = 'manual' THEN p.internal_table_actor ELSE v.internal_table_actor END
                FROM runs p JOIN flows f ON f.tenant_id = p.tenant_id AND f.id = $3
                LEFT JOIN tenant_settings s ON s.tenant_id = f.tenant_id
                 LEFT JOIN flow_versions v ON v.tenant_id = f.tenant_id AND v.flow_id = f.id

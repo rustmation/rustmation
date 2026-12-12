@@ -46,6 +46,21 @@ pub struct Principal {
 }
 
 impl Principal {
+    pub fn internal_table_authority(&self) -> wormation_db::internal_tables::Authority {
+        use wormation_db::internal_tables::{Access, Authority};
+        let access = if !self.allows(Scope::TablesRead) {
+            Access::None
+        } else if self.allows(Scope::TablesWrite) {
+            Access::Write
+        } else {
+            Access::Read
+        };
+        Authority {
+            access,
+            actor: self.user_id,
+        }
+    }
+
     pub fn allows(&self, scope: Scope) -> bool {
         self.role.allows(scope)
             && self

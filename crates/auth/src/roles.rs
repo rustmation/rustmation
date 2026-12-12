@@ -25,10 +25,10 @@ impl Role {
 
     pub fn allows(self, scope: Scope) -> bool {
         let minimum = match scope {
-            Scope::FlowsRead => Self::Viewer,
+            Scope::FlowsRead | Scope::TablesRead => Self::Viewer,
             Scope::RunsRead | Scope::RunsExecute => Self::Operator,
-            Scope::FlowsWrite | Scope::CredentialsRead => Self::Editor,
-            Scope::Admin | Scope::FlowsPurge => Self::Admin,
+            Scope::FlowsWrite | Scope::CredentialsRead | Scope::TablesWrite => Self::Editor,
+            Scope::Admin | Scope::FlowsPurge | Scope::TablesManage => Self::Admin,
         };
         self >= minimum
     }
@@ -56,10 +56,15 @@ mod tests {
     #[test]
     fn role_permission_matrix() {
         for (role, expected) in [
-            (Role::Viewer, vec![Scope::FlowsRead]),
+            (Role::Viewer, vec![Scope::FlowsRead, Scope::TablesRead]),
             (
                 Role::Operator,
-                vec![Scope::FlowsRead, Scope::RunsRead, Scope::RunsExecute],
+                vec![
+                    Scope::FlowsRead,
+                    Scope::RunsRead,
+                    Scope::RunsExecute,
+                    Scope::TablesRead,
+                ],
             ),
             (
                 Role::Editor,
@@ -69,6 +74,8 @@ mod tests {
                     Scope::RunsRead,
                     Scope::RunsExecute,
                     Scope::CredentialsRead,
+                    Scope::TablesRead,
+                    Scope::TablesWrite,
                 ],
             ),
             (Role::Admin, Scope::ALL.to_vec()),

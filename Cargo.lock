@@ -6077,6 +6077,7 @@ dependencies = [
  "schemars_derive",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -8806,11 +8807,14 @@ dependencies = [
 name = "wormation-db"
 version = "0.6.0"
 dependencies = [
+ "base64 0.22.1",
  "bytes",
  "chrono",
  "futures-util",
+ "schemars 1.2.3",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -8828,9 +8832,11 @@ dependencies = [
 name = "wormation-engine"
 version = "0.6.0"
 dependencies = [
+ "schemars 1.2.3",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]

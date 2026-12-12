@@ -14,6 +14,7 @@ pub struct Edit<'a> {
     pub expected_updated_at: Option<DateTime<Utc>>,
     /// Explicit destination on creation, including an explicit Unfiled choice.
     pub folder: Option<Option<Uuid>>,
+    pub table_authority: crate::internal_tables::Authority,
 }
 
 #[derive(sqlx::FromRow)]
@@ -106,10 +107,12 @@ pub(crate) async fn record(
     edit: &Edit<'_>,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT INTO flow_versions (tenant_id, flow_id, version, name, definition, settings, author_id, message, created_at)
-         SELECT tenant_id, id, draft_version, name, definition, settings, $3, $4, updated_at
+        "INSERT INTO flow_versions (tenant_id, flow_id, version, name, definition, settings, author_id, message, created_at,
+                                    internal_table_access, internal_table_actor)
+         SELECT tenant_id, id, draft_version, name, definition, settings, $3, $4, updated_at, $5, $6
          FROM flows WHERE tenant_id = $1 AND id = $2",
     ).bind(flow.tenant_id).bind(flow.id).bind(edit.actor).bind(edit.message)
+        .bind(edit.table_authority.access.code()).bind(edit.table_authority.actor)
         .execute(&mut **tx).await?;
     Ok(())
 }
@@ -136,6 +139,7 @@ pub struct Publish<'a> {
     pub actor: Option<Uuid>,
     pub registrations: &'a [Registration],
     pub credentials: &'a [wormation_credentials::Reference],
+    pub table_authority: crate::internal_tables::Authority,
 }
 
 pub async fn publish(pool: &PgPool, tenant: Uuid, publish: Publish<'_>) -> Result<Option<FlowRow>> {
@@ -153,6 +157,17 @@ pub async fn publish(pool: &PgPool, tenant: Uuid, publish: Publish<'_>) -> Resul
         return Ok(None);
     };
     if publish.published_version != Some(publish.draft_version) {
+        sqlx::query(
+            "UPDATE flow_versions SET internal_table_access = $4, internal_table_actor = $5
+             WHERE tenant_id = $1 AND flow_id = $2 AND version = $3",
+        )
+        .bind(tenant)
+        .bind(saved.id)
+        .bind(saved.draft_version)
+        .bind(publish.table_authority.access.code())
+        .bind(publish.table_authority.actor)
+        .execute(&mut *tx)
+        .await?;
         copy_published_credentials(&mut tx, tenant, saved.id).await?;
         if saved.enabled {
             crate::triggers::replace(&mut tx, tenant, saved.id, publish.registrations).await?;

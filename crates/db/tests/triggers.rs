@@ -285,6 +285,7 @@ async fn event_poll_health_follows_the_published_registration(pool: PgPool) {
         &pool,
         TENANT,
         versions::Publish {
+            table_authority: Default::default(),
             flow: flow.id,
             draft_version: draft.draft_version,
             published_version: draft.published_version,
@@ -335,6 +336,7 @@ async fn registrations_follow_activation_and_are_unique_within_a_tenant(pool: Pg
         &pool,
         TENANT,
         versions::Publish {
+            table_authority: Default::default(),
             flow: inactive.id,
             draft_version: 1,
             published_version: None,
@@ -395,6 +397,7 @@ async fn registrations_follow_activation_and_are_unique_within_a_tenant(pool: Pg
         &pool,
         TENANT,
         versions::Publish {
+            table_authority: Default::default(),
             flow: draft.id,
             draft_version: draft.draft_version,
             published_version: Some(1),
@@ -530,6 +533,7 @@ async fn only_one_request_consumes_an_editor_listener(pool: PgPool) {
     let id = triggers::listen(
         &pool,
         triggers::Listen {
+            table_authority: Default::default(),
             tenant: TENANT,
             user: owner.id,
             flow: flow.id,

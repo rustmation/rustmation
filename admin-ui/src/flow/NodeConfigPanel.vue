@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ModelListPurpose } from '@/gen/wormation/v1/credential_pb'
 import type { NodeType } from '@/gen/wormation/v1/flow_pb'
+import InternalTableNodeConfig from '@/tables/InternalTableNodeConfig.vue'
 
 import FieldInput from './fields/FieldInput.vue'
 import PackageEntryField from './fields/PackageEntryField.vue'
@@ -129,7 +130,12 @@ function applyJson() {
       :disabled="readonly"
       class="fields"
     >
-      <template v-if="!showJson">
+      <InternalTableNodeConfig
+        v-if="!showJson && nodeType?.type === 'core.internal_table'"
+        :model-value="config"
+        @update:model-value="emit('update:config', $event)"
+      />
+      <template v-else-if="!showJson">
         <p
           v-if="visible.length === 0"
           class="muted"

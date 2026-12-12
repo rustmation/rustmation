@@ -44,6 +44,7 @@ pub struct ClaimedRun {
     pub claimed_at: DateTime<Utc>,
     pub trace_detail: bool,
     pub has_progress: bool,
+    pub internal_table_access: i16,
     queue_wait_seconds: f64,
 }
 
@@ -86,6 +87,7 @@ pub struct Start<'a> {
     pub trace_detail: bool,
     pub history_source: Option<(Uuid, &'a str)>,
     pub breakpoint_nodes: &'a [String],
+    pub table_authority: crate::internal_tables::Authority,
 }
 
 impl<'a> Start<'a> {
@@ -102,6 +104,7 @@ impl<'a> Start<'a> {
             trace_detail: false,
             history_source: None,
             breakpoint_nodes: &[],
+            table_authority: Default::default(),
         }
     }
 }
@@ -122,7 +125,7 @@ pub async fn enqueue<'e>(
          "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition, trace_parent, data_policy,
                             trigger_node, response_mode, response_until, settings, stop_node, flow_version, variables,
                             trace_detail, stop_before_target, history_run_id, history_node_id, history_test,
-                            breakpoint_nodes)
+                            breakpoint_nodes, internal_table_access, internal_table_actor)
           SELECT f.tenant_id, f.id, $3, $4,
                    CASE WHEN $16::uuid IS NULL THEN $5 ELSE
                        (SELECT input FROM runs WHERE tenant_id = f.tenant_id AND flow_id = f.id AND id = $16)
@@ -134,7 +137,9 @@ pub async fn enqueue<'e>(
                    END, $8, $9, now() + make_interval(secs => $10), effective.settings, $12,
                    CASE WHEN $6::jsonb IS NULL THEN coalesce(p.version, f.draft_version) ELSE $13 END,
                      rustmation_variables(f.tenant_id, effective.settings), $14, $15, $16, $17,
-                     $16::uuid IS NOT NULL AND $12::text IS NOT NULL, $18
+                     $16::uuid IS NOT NULL AND $12::text IS NOT NULL, $18,
+                     CASE WHEN $4 = 'manual' THEN $19 WHEN $6::jsonb IS NULL THEN coalesce(p.internal_table_access, 0) ELSE 0 END,
+                     CASE WHEN $4 = 'manual' THEN $20 WHEN $6::jsonb IS NULL THEN p.internal_table_actor END
            FROM (SELECT * FROM flows WHERE tenant_id = $1 AND id = $2 AND package_name IS NULL
                    AND archive_id IS NULL FOR SHARE) f
            LEFT JOIN tenant_settings s ON s.tenant_id = f.tenant_id
@@ -162,6 +167,8 @@ pub async fn enqueue<'e>(
     .bind(start.history_source.map(|(run, _)| run))
     .bind(start.history_source.map(|(_, node)| node))
     .bind((!start.breakpoint_nodes.is_empty()).then_some(start.breakpoint_nodes))
+    .bind(start.table_authority.access.code())
+    .bind(start.table_authority.actor)
     .fetch_optional(executor)
     .await?)
 }
@@ -176,7 +183,7 @@ pub async fn claim_next(pool: &PgPool, worker_id: &str) -> Result<Option<Claimed
          WHERE id = (SELECT dispatch_next_run())
            RETURNING id, tenant_id, flow_id, input, definition, attempts, trace_parent, trigger_node, stop_node, stop_before_target, mode,
                       settings, variables, started_at, heartbeat_at AS claimed_at, trace_detail, parallel_nodes, awaited_by_parent,
-                      package_test_entry, history_test, breakpoint_nodes,
+                       package_test_entry, history_test, breakpoint_nodes, internal_table_access,
                       response_mode IS NOT NULL AS response_expected,
                      EXISTS (SELECT 1 FROM node_runs n WHERE n.tenant_id = runs.tenant_id
                          AND n.run_id = runs.id) AS has_progress,
@@ -414,6 +421,25 @@ pub async fn retry(
     resume: bool,
     use_saved: bool,
 ) -> Result<RetryResult> {
+    retry_authorized(
+        pool,
+        tenant,
+        original,
+        resume,
+        use_saved,
+        Default::default(),
+    )
+    .await
+}
+
+pub async fn retry_authorized(
+    pool: &PgPool,
+    tenant: Uuid,
+    original: Uuid,
+    resume: bool,
+    use_saved: bool,
+    authority: crate::internal_tables::Authority,
+) -> Result<RetryResult> {
     use crate::retention::DataPolicy;
 
     let mut tx = pool.begin().await?;
@@ -456,7 +482,7 @@ pub async fn retry(
     let run: Uuid = sqlx::query_scalar(
         "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition,
                             trace_parent, data_policy, trigger_node, settings, retry_of, stop_node, flow_version, variables,
-                            trace_detail, stop_before_target)
+                            trace_detail, stop_before_target, internal_table_access, internal_table_actor)
          SELECT r.tenant_id, r.flow_id, r.trigger, 'manual', r.input,
                 CASE WHEN $3 THEN f.definition ELSE r.definition END, $4, 'full',
                 CASE WHEN $3 AND r.definition <> f.definition THEN NULL ELSE r.trigger_node END,
@@ -464,7 +490,7 @@ pub async fn retry(
                  CASE WHEN $3 AND r.definition <> f.definition THEN NULL ELSE r.stop_node END,
                  CASE WHEN $3 THEN f.draft_version ELSE r.flow_version END,
                  CASE WHEN $3 THEN rustmation_variables(r.tenant_id, f.settings) ELSE r.variables END,
-                 r.trace_detail, r.stop_before_target
+                 r.trace_detail, r.stop_before_target, $5, $6
          FROM runs r JOIN flows f ON f.tenant_id = r.tenant_id AND f.id = r.flow_id
          WHERE r.tenant_id = $1 AND r.id = $2 RETURNING id",
     )
@@ -472,6 +498,8 @@ pub async fn retry(
     .bind(original)
     .bind(use_saved)
     .bind(trace_parent())
+    .bind(authority.access.code())
+    .bind(authority.actor)
     .fetch_one(&mut *tx)
     .await?;
     if resume {

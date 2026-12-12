@@ -1,0 +1,615 @@
+use std::collections::BTreeMap;
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use futures_util::TryStreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{Acquire, Postgres, QueryBuilder, Transaction, types::Json};
+
+use crate::{Uuid, team};
+
+use super::{
+    CellPatch, Column, Error, Filter, FilterOperator, Kind, PAGE_BYTES, ROW_BYTES, ROW_LIMIT,
+    Result, RowEdit, RowQuery, Schema, catalog::column_sql, values,
+};
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Row {
+    pub id: Uuid,
+    pub revision: i32,
+    pub values: Json<BTreeMap<Uuid, Value>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RowPage {
+    pub rows: Vec<Row>,
+    pub has_more: bool,
+    pub next_cursor: Option<String>,
+    #[serde(skip)]
+    fingerprint: [u8; 32],
+}
+
+impl RowPage {
+    pub fn cursor_after(&self, after: Uuid) -> String {
+        Cursor {
+            fingerprint: self.fingerprint,
+            after,
+        }
+        .encode()
+    }
+}
+
+#[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
+struct CheckedFilter {
+    column: Uuid,
+    operator: FilterOperator,
+    value: String,
+    upper: String,
+}
+
+fn check_filter(filter: &Filter, schema: &Schema) -> Result<CheckedFilter> {
+    use FilterOperator::*;
+    let column = schema.column(filter.column)?;
+    let filter_value = match filter.operator {
+        Empty | NotEmpty => String::new(),
+        IsTrue | IsFalse if column.kind == Kind::Boolean => String::new(),
+        Equal => values::value(column, &filter.value)?,
+        Contains if column.kind.is_text() => values::value(column, &filter.value)?,
+        Less | Greater | Range if column.kind.ordered() => values::value(column, &filter.value)?,
+        _ => {
+            return Err(Error::Invalid(format!(
+                "{}: filter is not available for this type",
+                column.name
+            )));
+        }
+    };
+    Ok(CheckedFilter {
+        column: column.id,
+        operator: filter.operator,
+        value: filter_value,
+        upper: if filter.operator == Range {
+            values::value(column, &filter.upper)?
+        } else {
+            String::new()
+        },
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct Cursor {
+    fingerprint: [u8; 32],
+    after: Uuid,
+}
+
+impl Cursor {
+    fn decode(encoded: &str, fingerprint: [u8; 32]) -> Result<Uuid> {
+        if encoded.len() <= 512
+            && let Ok(raw) = URL_SAFE_NO_PAD.decode(encoded)
+            && let Ok(cursor) = serde_json::from_slice::<Self>(&raw)
+            && cursor.fingerprint == fingerprint
+        {
+            return Ok(cursor.after);
+        }
+        Err(Error::Conflict(
+            "the row cursor is stale or doesn't match this query; restart paging".into(),
+        ))
+    }
+
+    fn encode(&self) -> String {
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(self).expect("fixed cursor fields serialize"))
+    }
+}
+
+fn row_fields(columns: &[Column]) -> String {
+    let pairs = columns
+        .iter()
+        .map(|column| {
+            let identifier = column_sql(column.id);
+            let value = column.kind.sql_value(&identifier);
+            format!(
+                "CASE WHEN {identifier} IS NULL THEN '{{}}'::jsonb
+                  ELSE jsonb_build_object('{}', {value}) END",
+                column.id
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" || ");
+    if pairs.is_empty() {
+        "id, revision, '{}'::jsonb AS values".into()
+    } else {
+        format!("id, revision, {pairs} AS values")
+    }
+}
+
+pub async fn get_row(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    schema: &Schema,
+    row: Uuid,
+) -> Result<Row> {
+    let fields = row_fields(&schema.columns);
+    let mut query = QueryBuilder::new(format!(
+        "SELECT {fields} FROM {} WHERE tenant_id = ",
+        schema.relation
+    ));
+    query.push_bind(tenant).push(" AND id = ").push_bind(row);
+    query
+        .build_query_as()
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(Error::Missing("row"))
+}
+
+pub async fn list_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    schema: &Schema,
+    input: &RowQuery,
+    byte_limit: usize,
+) -> Result<RowPage> {
+    let limit = input.limit.unwrap_or(50);
+    if !(1..=ROW_LIMIT).contains(&limit) || input.filters.len() > 64 {
+        return Err(Error::Invalid(
+            "a page allows 1–100 rows and at most 64 filters".into(),
+        ));
+    }
+    let mut filters = input
+        .filters
+        .iter()
+        .map(|filter| check_filter(filter, schema))
+        .collect::<Result<Vec<_>>>()?;
+    filters.sort_unstable();
+    filters.dedup();
+    let search = input
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|search| !search.is_empty());
+    if search.is_some_and(|search| search.chars().count() > 100 || search.contains('\0')) {
+        return Err(Error::Invalid(
+            "row search is limited to 100 characters".into(),
+        ));
+    }
+    let label = input
+        .label_column
+        .and_then(|id| schema.column(id).ok())
+        .filter(|column| column.kind.is_text());
+    let fingerprint: [u8; 32] = Sha256::digest(
+        serde_json::to_vec(&(
+            tenant,
+            schema.table.id,
+            schema.table.revision,
+            &filters,
+            search,
+            label.map(|column| column.id),
+        ))
+        .expect("validated query fields serialize"),
+    )
+    .into();
+    let after = input
+        .cursor
+        .as_deref()
+        .map(|cursor| Cursor::decode(cursor, fingerprint))
+        .transpose()?;
+    let fields = row_fields(&schema.columns);
+    let mut query = QueryBuilder::new(format!(
+        "SELECT {fields} FROM {} WHERE tenant_id = ",
+        schema.relation
+    ));
+    query.push_bind(tenant);
+    if let Some(after) = after {
+        query.push(" AND id > ").push_bind(after);
+    }
+    for filter in &filters {
+        let column = schema.column(filter.column)?;
+        apply_filter(&mut query, column, filter);
+    }
+    if let Some(search) = search {
+        query
+            .push(" AND (strpos(id::text, lower(")
+            .push_bind(search)
+            .push(")) > 0");
+        if let Some(label) = label {
+            query
+                .push(" OR strpos(lower(")
+                .push(column_sql(label.id))
+                .push("), lower(")
+                .push_bind(search)
+                .push(")) > 0");
+        }
+        query.push(")");
+    }
+    query
+        .push(" ORDER BY id LIMIT ")
+        .push_bind((limit + 1) as i64);
+    let mut records = query.build_query_as::<Row>().fetch(&mut **tx);
+    let mut rows = Vec::new();
+    let mut used = 2;
+    let mut has_more = false;
+    while let Some(row) = records.try_next().await? {
+        used += encoded_size(&row)? + 1;
+        if rows.len() == limit || used > byte_limit.min(PAGE_BYTES) {
+            if rows.is_empty() {
+                return Err(Error::Limit("the row exceeds the response byte budget"));
+            }
+            has_more = true;
+            break;
+        }
+        rows.push(row);
+    }
+    let next_cursor = if has_more {
+        rows.last().map(|row| {
+            Cursor {
+                fingerprint,
+                after: row.id,
+            }
+            .encode()
+        })
+    } else {
+        None
+    };
+    Ok(RowPage {
+        rows,
+        has_more,
+        next_cursor,
+        fingerprint,
+    })
+}
+
+pub async fn link_labels(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    schema: &Schema,
+    rows: &[Row],
+) -> Result<BTreeMap<Uuid, BTreeMap<Uuid, String>>> {
+    let mut labels: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
+    for column in &schema.columns {
+        let (Some(target), Some(label)) = (column.target_table, column.label_column) else {
+            continue;
+        };
+        let linked_rows: Vec<_> = rows
+            .iter()
+            .filter_map(|row| {
+                let target = row
+                    .values
+                    .0
+                    .get(&column.id)?
+                    .as_str()?
+                    .parse::<Uuid>()
+                    .ok()?;
+                Some((row.id, target))
+            })
+            .collect();
+        if linked_rows.is_empty() {
+            continue;
+        }
+        let target = super::row_schema(tx, tenant, target, false).await?;
+        if !target.column(label).is_ok_and(|label| label.kind.is_text()) {
+            continue;
+        }
+        let label_column = column_sql(label);
+        let ids = linked_rows.iter().map(|(_, id)| *id).collect::<Vec<_>>();
+        let mut query = QueryBuilder::new(format!(
+            "SELECT id, left({label_column}, 200) FROM {} WHERE tenant_id = ",
+            target.relation
+        ));
+        query
+            .push_bind(tenant)
+            .push(" AND id = ANY(")
+            .push_bind(ids)
+            .push(")")
+            .push(format!(" AND {label_column} <> ''"));
+        let matches: BTreeMap<_, _> = query
+            .build_query_as::<(Uuid, String)>()
+            .fetch_all(&mut **tx)
+            .await?
+            .into_iter()
+            .collect();
+        for (row, id) in linked_rows {
+            if let Some(label) = matches.get(&id) {
+                labels
+                    .entry(row)
+                    .or_default()
+                    .insert(column.id, label.clone());
+            }
+        }
+    }
+    Ok(labels)
+}
+
+fn apply_filter(query: &mut QueryBuilder<Postgres>, column: &Column, filter: &CheckedFilter) {
+    use FilterOperator::*;
+    let name = column_sql(column.id);
+    match (filter.operator, column.kind.is_text()) {
+        (Contains, _) => {
+            query
+                .push(format!(" AND strpos(lower({name}), lower("))
+                .push_bind(&filter.value)
+                .push(")) > 0");
+        }
+        (Equal, true) => {
+            query
+                .push(format!(" AND lower({name}) = lower("))
+                .push_bind(&filter.value)
+                .push(")");
+        }
+        (Empty | NotEmpty | IsTrue | IsFalse, _) => {
+            query
+                .push(format!(" AND {name}"))
+                .push(match filter.operator {
+                    Empty => " IS NULL",
+                    NotEmpty => " IS NOT NULL",
+                    IsTrue => " IS TRUE",
+                    _ => " IS FALSE",
+                });
+        }
+        (Equal | Less | Greater | Range, _) => {
+            let operator = match filter.operator {
+                Equal => " = ",
+                Less => " < ",
+                Greater => " > ",
+                _ => " BETWEEN ",
+            };
+            query.push(format!(" AND {name}{operator}"));
+            bind_cast(query, &filter.value, column.kind);
+            if filter.operator == Range {
+                query.push(" AND ");
+                bind_cast(query, &filter.upper, column.kind);
+            }
+        }
+    }
+}
+
+fn bind_cast(query: &mut QueryBuilder<Postgres>, value: &str, kind: Kind) {
+    query.push_bind(value).push("::text::").push(kind.cast());
+}
+
+fn encoded_size(row: &Row) -> Result<usize> {
+    serde_json::to_vec(row)
+        .map(|data| data.len())
+        .map_err(|_| Error::Invalid("row cannot be encoded as JSON".into()))
+}
+
+fn assignments<'a>(
+    schema: &'a Schema,
+    cells: &CellPatch,
+) -> Result<Vec<(&'a Column, Option<String>)>> {
+    if cells.values.len() + cells.clear.len() > 64 {
+        return Err(Error::Invalid(
+            "a row allows at most 64 cell changes".into(),
+        ));
+    }
+    let mut changes = Vec::with_capacity(cells.values.len() + cells.clear.len());
+    for (id, value) in &cells.values {
+        let column = schema.column(*id)?;
+        if cells.clear.contains(id) {
+            return Err(Error::Invalid(format!(
+                "{}: cannot set and clear the same cell",
+                column.name
+            )));
+        }
+        changes.push((column, Some(values::value(column, value)?)));
+    }
+    for id in &cells.clear {
+        changes.push((schema.column(*id)?, None));
+    }
+    Ok(changes)
+}
+
+fn add_guard(query: &mut QueryBuilder<Postgres>, tenant: Uuid, id: Uuid, revision: Option<i32>) {
+    query
+        .push(" WHERE tenant_id = ")
+        .push_bind(tenant)
+        .push(" AND id = ")
+        .push_bind(id);
+    if let Some(revision) = revision {
+        query.push(" AND revision = ").push_bind(revision);
+    }
+}
+
+async fn absent_row(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    schema: &Schema,
+    id: Uuid,
+) -> Result<Error> {
+    let mut query = QueryBuilder::new(format!("SELECT 1 FROM {}", schema.relation));
+    add_guard(&mut query, tenant, id, None);
+    let present = query
+        .build_query_scalar::<i32>()
+        .fetch_optional(&mut **tx)
+        .await?
+        .is_some();
+    Ok(if present {
+        Error::Conflict("the row changed; reload before editing".into())
+    } else {
+        Error::Missing("row")
+    })
+}
+
+/// Caller holds the catalog's write lock and owns commit/rollback. The worker
+/// commits node output in this same transaction.
+pub async fn edit_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    actor: Option<Uuid>,
+    schema: &Schema,
+    changes: &[RowEdit],
+) -> Result<Vec<Row>> {
+    if changes.is_empty() || changes.len() > ROW_LIMIT {
+        return Err(Error::Invalid(
+            "write between 1 and 100 rows per batch".into(),
+        ));
+    }
+    let mut count = schema.table.row_count;
+    let mut results = Vec::with_capacity(changes.len());
+    for change in changes {
+        match change {
+            RowEdit::Create { cells } => {
+                if count >= 100_000 {
+                    return Err(Error::Limit("a table can have at most 100,000 rows"));
+                }
+                let cells = assignments(schema, cells)?;
+                let mut query =
+                    QueryBuilder::new(format!("INSERT INTO {} (tenant_id", schema.relation));
+                for (column, _) in &cells {
+                    query.push(", ").push(column_sql(column.id));
+                }
+                query.push(") VALUES (").push_bind(tenant);
+                for (column, value) in &cells {
+                    query.push(", ");
+                    if let Some(value) = value {
+                        bind_cast(&mut query, value, column.kind);
+                    } else {
+                        query.push("NULL");
+                    }
+                }
+                query.push(") RETURNING ").push(row_fields(&schema.columns));
+                let inserted = query.build_query_as::<Row>().fetch_one(&mut **tx).await;
+                let row = inserted.map_err(|error| invalid_link(schema, error))?;
+                audit(tx, tenant, actor, schema, "table.row.create", &row).await?;
+                results.push(row);
+                count += 1;
+            }
+            RowEdit::Update {
+                id,
+                revision,
+                cells,
+            } => {
+                let cells = assignments(schema, cells)?;
+                let mut query = QueryBuilder::new(format!(
+                    "UPDATE {} SET revision = revision + 1",
+                    schema.relation
+                ));
+                for (column, value) in &cells {
+                    query.push(", ").push(column_sql(column.id)).push(" = ");
+                    if let Some(value) = value {
+                        bind_cast(&mut query, value, column.kind);
+                    } else {
+                        query.push("NULL");
+                    }
+                }
+                add_guard(&mut query, tenant, *id, *revision);
+                query.push(" RETURNING ").push(row_fields(&schema.columns));
+                let updated = query
+                    .build_query_as::<Row>()
+                    .fetch_optional(&mut **tx)
+                    .await;
+                let Some(row) = updated.map_err(|error| invalid_link(schema, error))? else {
+                    return Err(absent_row(tx, tenant, schema, *id).await?);
+                };
+                audit(tx, tenant, actor, schema, "table.row.update", &row).await?;
+                results.push(row);
+            }
+            RowEdit::Delete { id, revision } => {
+                let mut query = QueryBuilder::new(format!("DELETE FROM {}", schema.relation));
+                add_guard(&mut query, tenant, *id, *revision);
+                query.push(" RETURNING id, revision, '{}'::jsonb AS values");
+                let mut savepoint = tx.begin().await?;
+                let deleted = match query
+                    .build_query_as::<Row>()
+                    .fetch_optional(&mut *savepoint)
+                    .await
+                {
+                    Ok(row) => {
+                        savepoint.commit().await?;
+                        row
+                    }
+                    Err(error) => {
+                        savepoint.rollback().await?;
+                        return Err(referenced_row(tx, tenant, schema, error).await?);
+                    }
+                };
+                let Some(row) = deleted else {
+                    return Err(absent_row(tx, tenant, schema, *id).await?);
+                };
+                audit(tx, tenant, actor, schema, "table.row.delete", &row).await?;
+                results.push(row);
+                count -= 1;
+            }
+        }
+    }
+    if count != schema.table.row_count {
+        sqlx::query("UPDATE internal_tables SET row_count = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant)
+            .bind(schema.table.id)
+            .bind(count)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(results)
+}
+
+fn link_constraint(error: &sqlx::Error) -> Option<Uuid> {
+    let sqlx::Error::Database(database) = error else {
+        return None;
+    };
+    if !matches!(database.code().as_deref(), Some("23503" | "23001")) {
+        return None;
+    }
+    database
+        .constraint()?
+        .strip_prefix("it_link_")?
+        .parse()
+        .ok()
+}
+
+fn invalid_link(schema: &Schema, error: sqlx::Error) -> Error {
+    if let Some(id) = link_constraint(&error)
+        && let Ok(column) = schema.column(id)
+    {
+        return Error::Invalid(format!("{}: linked row is unavailable", column.name));
+    }
+    error.into()
+}
+
+async fn referenced_row(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    schema: &Schema,
+    error: sqlx::Error,
+) -> Result<Error> {
+    let Some(column) = link_constraint(&error) else {
+        return Ok(error.into());
+    };
+    let link: Option<(String, String)> = sqlx::query_as(
+        "SELECT t.name, c.name FROM internal_table_columns c JOIN internal_tables t
+           ON (t.tenant_id, t.id) = (c.tenant_id, c.table_id)
+         WHERE c.tenant_id = $1 AND c.target_table = $2 AND c.id = $3",
+    )
+    .bind(tenant)
+    .bind(schema.table.id)
+    .bind(column)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(Error::Conflict(match link {
+        Some((source, column)) => format!("the row is referenced by “{column}” in “{source}”"),
+        None => "the row is referenced by a link in another table".into(),
+    }))
+}
+
+async fn audit(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: Uuid,
+    actor: Option<Uuid>,
+    schema: &Schema,
+    action: &str,
+    row: &Row,
+) -> Result<()> {
+    if encoded_size(row)? > ROW_BYTES {
+        return Err(Error::Limit(
+            "a row can contain at most 64 KiB of encoded data",
+        ));
+    }
+    team::audit(
+        &mut **tx,
+        tenant,
+        actor,
+        action,
+        Some(schema.table.id),
+        &json!({"row_id": row.id}),
+    )
+    .await?;
+    Ok(())
+}

@@ -9,6 +9,7 @@ mod plugin;
 mod published_fleet;
 mod run;
 mod system;
+mod table;
 mod team;
 mod version;
 mod workflow_endpoint;
@@ -28,12 +29,14 @@ pub use pb::flow_service_server::FlowServiceServer;
 pub use pb::plugin_service_server::PluginServiceServer;
 pub use pb::run_service_server::RunServiceServer;
 pub use pb::system_service_server::SystemServiceServer;
+pub use pb::table_service_server::TableServiceServer;
 pub use pb::team_service_server::TeamServiceServer;
 pub use pb::version_service_server::VersionServiceServer;
 pub use pb::workflow_endpoint_service_server::WorkflowEndpointServiceServer;
 pub use plugin::PluginApi;
 pub use run::RunApi;
 pub use system::SystemApi;
+pub use table::TableApi;
 pub use team::TeamApi;
 pub use version::VersionApi;
 pub use workflow_endpoint::WorkflowEndpointApi;
@@ -76,6 +79,7 @@ fn app_err(err: wormation_app::Error) -> Status {
         Error::NotFound(kind) => Status::not_found(format!("{kind} not found")),
         Error::Conflict(message) => Status::failed_precondition(message),
         Error::AlreadyExists(message) => Status::already_exists(message),
+        Error::Permission(message) => Status::permission_denied(message),
         Error::Database(error) => db_err(error),
     }
 }

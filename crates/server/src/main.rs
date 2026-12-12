@@ -410,6 +410,7 @@ async fn serve(
             state.credential_key.as_deref(),
         )))
         .add_service(api::TeamServiceServer::new(api::TeamApi(state.clone())))
+        .add_service(api::TableServiceServer::new(api::TableApi(state.clone())))
         .add_service(api::VersionServiceServer::new(api::VersionApi(
             state.clone(),
         )))

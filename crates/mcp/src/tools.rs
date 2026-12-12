@@ -10,13 +10,34 @@ use wormation_app::{
     database_catalog, environments, flow_directory, flows, mcp_workflows, packages, run_trace, runs,
 };
 use wormation_auth::Scope;
-use wormation_db::{Uuid, credentials, mcp_workflows as workflow_store, runs::RunSummary};
+use wormation_db::{
+    Uuid, credentials, internal_tables as table_store, mcp_workflows as workflow_store,
+    runs::RunSummary,
+};
 use wormation_engine::FlowDefinition;
 
 use crate::{Mcp, app_error, tenant};
 
 pub(crate) const RESPONSE_LIMIT: usize = 64 * 1024;
 type Tool = Result<CallToolResult, ErrorData>;
+
+fn table_error(error: table_store::Error) -> ErrorData {
+    match error {
+        table_store::Error::Database(_) | table_store::Error::Audit(_) => {
+            tracing::error!(%error, "internal table operation failed");
+            ErrorData::internal_error("internal table operation failed", None)
+        }
+        error => ErrorData::invalid_params(error.to_string(), None),
+    }
+}
+
+fn table_row_output(row: wormation_app::internal_tables::Row) -> Tool {
+    let response = json!(&row);
+    if response.to_string().len() > RESPONSE_LIMIT {
+        return output(json!(row.data));
+    }
+    output(response)
+}
 
 fn output(value: Value) -> Tool {
     if value.to_string().len() > RESPONSE_LIMIT {
@@ -72,6 +93,14 @@ fn actor(parts: &Parts) -> Option<wormation_db::Uuid> {
         .extensions
         .get::<wormation_auth::Principal>()
         .and_then(|principal| principal.user_id)
+}
+
+fn table_authority(parts: &Parts) -> table_store::Authority {
+    parts
+        .extensions
+        .get::<wormation_auth::Principal>()
+        .map(wormation_auth::Principal::internal_table_authority)
+        .unwrap_or_default()
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -262,6 +291,41 @@ struct Id {
 #[derive(Deserialize, JsonSchema)]
 struct ArchivePage {
     after_flow_id: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct TableSearch {
+    search: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct TableId {
+    table_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct TableSchemaEdit {
+    table_id: Option<String>,
+    revision: Option<i32>,
+    change: table_store::SchemaEdit,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct TableRowsQuery {
+    table_id: String,
+    query: Option<table_store::RowQuery>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct TableRowId {
+    table_id: String,
+    row_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct TableRowEdit {
+    table_id: String,
+    change: table_store::RowEdit,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -690,6 +754,7 @@ impl Mcp {
                     &registry,
                     tenant,
                     packages::AddMembers {
+                        table_access: table_authority(&parts).access,
                         package: &package,
                         expected: expected_revision,
                         title: title.as_deref().unwrap_or_default(),
@@ -710,13 +775,13 @@ impl Mcp {
             }
             PackageDraftAction::Seed { package, version } => {
                 let registry = self.tenant_nodes(tenant).await?;
-                packages::seed(
+                packages::seed_authorized(
                     &self.pool,
                     &registry,
                     tenant,
                     &package,
                     &version,
-                    actor(&parts),
+                    table_authority(&parts),
                 )
                 .await
             }
@@ -766,6 +831,7 @@ impl Mcp {
         let bindings = package_bindings(&parts, input.bindings)?;
         let registry = self.tenant_nodes(tenant).await?;
         let request = packages::Publish {
+            table_access: table_authority(&parts).access,
             package: &input.package,
             version: input.version.as_deref().unwrap_or_default(),
             revision: &input.revision,
@@ -835,6 +901,7 @@ impl Mcp {
             &registry,
             tenant,
             packages::Publish {
+                table_access: table_authority(&parts).access,
                 package: &input.target.package,
                 version: "",
                 revision: &input.revision,
@@ -880,6 +947,7 @@ impl Mcp {
             &registry,
             tenant_id,
             packages::NodeTest {
+                table_access: table_authority(&parts).access,
                 package: &input.target.package,
                 member: packages::MemberTest {
                     flow_id: id(&input.target.flow_id)?,
@@ -933,13 +1001,13 @@ impl Mcp {
         if let Some(value) = input.bindings {
             tenant(&parts, wormation_auth::publish_scope())?;
             let bindings = package_bindings(&parts, value)?;
-            let release = packages::install(
+            let release = packages::install_authorized(
                 &self.pool,
                 &registry,
                 tenant_id,
                 &input.artifact,
                 bindings,
-                actor(&parts),
+                table_authority(&parts),
             )
             .await
             .map_err(app_error)?;
@@ -1215,6 +1283,131 @@ impl Mcp {
     ) -> Tool {
         let tenant = tenant(&parts, Scope::FlowsRead)?;
         self.node_type(tenant, &query.r#type).await.and_then(output)
+    }
+
+    #[tool(
+        description = "List the tenant's internal tables, with optional name search.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_internal_tables(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<TableSearch>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesRead)?;
+        let rows = table_store::tables(
+            &self.pool,
+            tenant,
+            input.search.as_deref().unwrap_or_default(),
+        )
+        .await
+        .map_err(table_error)?;
+        output(json!({"tables": rows}))
+    }
+
+    #[tool(
+        description = "Read an internal table's schema, immutable column IDs and keys.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_internal_table(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<TableId>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesRead)?;
+        let row = table_store::schema(&self.pool, tenant, id(&input.table_id)?)
+            .await
+            .map_err(table_error)?;
+        output(json!(row))
+    }
+
+    #[tool(
+        description = "Create, rename or delete an internal table or column. Updates and deletes require the current table revision.",
+        annotations(destructive_hint = true, open_world_hint = false)
+    )]
+    async fn edit_internal_table(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<TableSchemaEdit>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesManage)?;
+        let row = table_store::update_schema(
+            &self.pool,
+            tenant,
+            actor(&parts),
+            input.table_id.as_deref().map(id).transpose()?,
+            input.revision,
+            input.change,
+        )
+        .await
+        .map_err(table_error)?;
+        output(json!({"schema": row}))
+    }
+
+    #[tool(
+        description = "Page internal table rows by ID with AND filters. Continue with next_cursor; SQL empty values are omitted.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn list_internal_rows(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<TableRowsQuery>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesRead)?;
+        let page = wormation_app::internal_tables::list(
+            &self.pool,
+            tenant,
+            id(&input.table_id)?,
+            &input.query.unwrap_or_default(),
+            RESPONSE_LIMIT - 512,
+            true,
+        )
+        .await
+        .map_err(table_error)?;
+        output(json!(page))
+    }
+
+    #[tool(
+        description = "Read one row and its revision. Values are keyed by column UUID.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn get_internal_row(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<TableRowId>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesRead)?;
+        let row = wormation_app::internal_tables::get(
+            &self.pool,
+            tenant,
+            id(&input.table_id)?,
+            id(&input.row_id)?,
+        )
+        .await
+        .map_err(table_error)?;
+        table_row_output(row)
+    }
+
+    #[tool(
+        description = "Create, update or delete an internal table row. Update and delete require its revision; clear column IDs explicitly.",
+        annotations(destructive_hint = true, open_world_hint = false)
+    )]
+    async fn edit_internal_row(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(input): Parameters<TableRowEdit>,
+    ) -> Tool {
+        let tenant = tenant(&parts, Scope::TablesWrite)?;
+        let row = wormation_app::internal_tables::edit(
+            &self.pool,
+            tenant,
+            actor(&parts),
+            id(&input.table_id)?,
+            input.change,
+        )
+        .await
+        .map_err(table_error)?;
+        table_row_output(row)
     }
 
     #[tool(
@@ -1626,12 +1819,19 @@ impl Mcp {
                 folder: input.folder_id.as_deref().map(id).transpose()?.map(Some),
                 actor: actor(&parts),
                 message: "Create flow from MCP",
+                table_authority: table_authority(&parts),
                 ..Default::default()
             },
         )
         .await
         .map_err(app_error)?;
-        output(flow_info(&flow))
+        let mut info = flow_info(&flow);
+        info["warnings"] = json!(
+            wormation_app::internal_tables::diagnostics(&self.pool, tenant, &definition)
+                .await
+                .map_err(app_error)?
+        );
+        output(info)
     }
 
     #[tool(
@@ -1657,11 +1857,17 @@ impl Mcp {
             id(&input.id)?,
             input.operations,
             input.parallel_nodes,
-            actor(&parts),
+            table_authority(&parts),
         )
         .await
         .map_err(app_error)?;
-        output(flow_info(&flow))
+        let mut info = flow_info(&flow);
+        info["warnings"] = json!(
+            wormation_app::internal_tables::diagnostics(&self.pool, tenant, &flow.definition.0)
+                .await
+                .map_err(app_error)?
+        );
+        output(info)
     }
 
     #[tool(
@@ -1690,7 +1896,7 @@ impl Mcp {
             )));
         }
         let registry = self.tenant_nodes(tenant).await?;
-        let flow = flows::publish(&self.pool, &registry, &row, actor(&parts))
+        let flow = flows::publish(&self.pool, &registry, &row, table_authority(&parts))
             .await
             .map_err(app_error)?;
         output(flow_info(&flow))
@@ -1714,7 +1920,7 @@ impl Mcp {
             .map_err(|error| ErrorData::invalid_params(error, None))?;
         wormation_triggers::registrations(&definition)
             .map_err(|error| ErrorData::invalid_params(error.to_string(), None))?;
-        let warnings: Vec<_> = definition
+        let mut warnings: Vec<_> = definition
             .nodes
             .iter()
             .filter(|node| {
@@ -1728,6 +1934,13 @@ impl Mcp {
                 )
             })
             .collect();
+        wormation_app::internal_tables::require_author(&definition, table_authority(&parts).access)
+            .map_err(app_error)?;
+        warnings.extend(
+            wormation_app::internal_tables::diagnostics(&self.pool, tenant, &definition)
+                .await
+                .map_err(app_error)?,
+        );
         output(json!({"valid": true, "warnings": warnings}))
     }
 
@@ -1773,7 +1986,7 @@ impl Mcp {
         let draft = input.draft.map(graph).transpose()?;
         let empty = json!({});
         let registry = self.tenant_nodes(tenant).await?;
-        let run = runs::start(
+        let run = runs::start_authorized(
             &self.pool,
             &registry,
             tenant,
@@ -1790,6 +2003,7 @@ impl Mcp {
                 settings: None,
                 input: input.input.as_ref().unwrap_or(&empty),
             },
+            table_authority(&parts),
         )
         .await
         .map_err(app_error)?;
@@ -1867,6 +2081,7 @@ impl Mcp {
             id(&input.id)?,
             input.from,
             input.use_saved_definition,
+            table_authority(&parts),
         )
         .await
         .map_err(app_error)?;
@@ -2136,11 +2351,11 @@ impl Mcp {
             .map_err(app_error)?;
         if active && flow.published_version.is_none() {
             super::tenant(parts, wormation_auth::publish_scope())?;
-            flow = flows::publish(&self.pool, &registry, &flow, actor(parts))
+            flow = flows::publish(&self.pool, &registry, &flow, table_authority(parts))
                 .await
                 .map_err(app_error)?;
         }
-        let flow = flows::set_active(&self.pool, &registry, &flow, actor(parts), active)
+        let flow = flows::set_active(&self.pool, &registry, &flow, table_authority(parts), active)
             .await
             .map_err(app_error)?;
         output(flow_info(&flow))

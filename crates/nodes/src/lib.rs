@@ -109,6 +109,8 @@ pub enum NodeResult {
     },
     /// Ask the worker to claim keys and checkpoint the accepted items together.
     Deduplicate(DedupBatch),
+    /// Ask the worker to execute internal table reads or a fenced write batch.
+    InternalTable(wormation_engine::internal_table::Batch),
     Ai {
         output: PortItems,
         errors: Vec<ItemError>,

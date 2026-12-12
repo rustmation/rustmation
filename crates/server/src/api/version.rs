@@ -195,6 +195,7 @@ impl VersionService for VersionApi {
             },
             versions::Edit {
                 actor: principal.user_id,
+                table_authority: principal.internal_table_authority(),
                 message: &format!("Restore version {}", row.entry.version),
                 expected_version: Some(input.expected_draft_version),
                 ..Default::default()
@@ -226,7 +227,7 @@ impl VersionService for VersionApi {
             ));
         }
         let registry = self.0.tenant_nodes(tenant, None).await?;
-        let flow = flows::publish(pool, &registry, &row, principal.user_id)
+        let flow = flows::publish(pool, &registry, &row, principal.internal_table_authority())
             .await
             .map_err(app_err)?;
         Ok(Response::new(pb::PublishFlowResponse {
@@ -253,9 +254,15 @@ impl VersionService for VersionApi {
         } else {
             self.0.registry.clone()
         };
-        let flow = flows::set_active(pool, &registry, &row, principal.user_id, input.enabled)
-            .await
-            .map_err(app_err)?;
+        let flow = flows::set_active(
+            pool,
+            &registry,
+            &row,
+            principal.internal_table_authority(),
+            input.enabled,
+        )
+        .await
+        .map_err(app_err)?;
         Ok(Response::new(pb::SetFlowActiveResponse {
             flow: Some(flow_to_pb(flow)),
         }))
@@ -449,9 +456,15 @@ impl VersionService for VersionApi {
                 .await
                 .map_err(app_err)?;
         }
-        let saved = bundles::write(&mut tx, tenant, &imports, caller.user_id, "Import bundle")
-            .await
-            .map_err(app_err)?;
+        let saved = bundles::write_authorized(
+            &mut tx,
+            tenant,
+            &imports,
+            caller.internal_table_authority(),
+            "Import bundle",
+        )
+        .await
+        .map_err(app_err)?;
         tx.commit().await.map_err(database)?;
         Ok(Response::new(pb::ImportBundleResponse {
             flow_ids: saved.into_iter().map(|(_, id, _)| id.to_string()).collect(),

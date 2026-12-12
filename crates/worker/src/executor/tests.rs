@@ -13,6 +13,7 @@ mod document_retrieval;
 mod durable_approvals;
 mod flow_packages;
 mod interactive_debug;
+mod internal_tables;
 mod serial_batches;
 mod workflow_state;
 

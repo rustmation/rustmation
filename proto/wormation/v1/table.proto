@@ -1,0 +1,142 @@
+syntax = "proto3";
+
+package wormation.v1;
+
+service TableService {
+  rpc ListTables(ListTablesRequest) returns (ListTablesResponse);
+  rpc GetTable(GetTableRequest) returns (GetTableResponse);
+  rpc EditTable(EditTableRequest) returns (EditTableResponse);
+  rpc ListRows(ListRowsRequest) returns (ListRowsResponse);
+  rpc GetRow(GetRowRequest) returns (GetRowResponse);
+  rpc EditRow(EditRowRequest) returns (EditRowResponse);
+}
+
+enum InternalColumnKind {
+  INTERNAL_COLUMN_KIND_UNSPECIFIED = 0;
+  INTERNAL_COLUMN_KIND_INT = 1;
+  INTERNAL_COLUMN_KIND_BIGINT = 2;
+  INTERNAL_COLUMN_KIND_FLOAT = 3;
+  INTERNAL_COLUMN_KIND_BOOLEAN = 4;
+  INTERNAL_COLUMN_KIND_VARCHAR = 5;
+  INTERNAL_COLUMN_KIND_TEXT = 6;
+  INTERNAL_COLUMN_KIND_JSON = 7;
+  INTERNAL_COLUMN_KIND_DATE = 8;
+  INTERNAL_COLUMN_KIND_DATETIME = 9;
+  INTERNAL_COLUMN_KIND_TIMESTAMP = 10;
+  INTERNAL_COLUMN_KIND_TIME = 11;
+  INTERNAL_COLUMN_KIND_MONEY = 12;
+  INTERNAL_COLUMN_KIND_LINK = 13;
+}
+
+message InternalColumnSpec {
+  string name = 1;
+  InternalColumnKind kind = 2;
+  optional int32 length = 3;
+  string target_table = 4;
+  string label_column = 5;
+}
+
+message InternalColumn {
+  string id = 1;
+  string key = 2;
+  InternalColumnSpec spec = 3;
+}
+
+message InternalTable {
+  string id = 1;
+  string name = 2;
+  int32 revision = 3;
+}
+
+message InternalTableSchema {
+  InternalTable table = 1;
+  repeated InternalColumn columns = 2;
+}
+
+message InternalRow {
+  string id = 1;
+  int32 revision = 2;
+  // Absent keys are SQL NULL; JSON text "null" represents an explicit JSON value.
+  map<string, string> values_json = 3;
+  map<string, string> link_labels = 4;
+}
+
+message ListTablesRequest { string search = 1; }
+message ListTablesResponse { repeated InternalTable tables = 1; }
+message GetTableRequest { string table_id = 1; }
+message GetTableResponse { InternalTableSchema schema = 1; }
+
+message RenameInternalColumn {
+  string id = 1;
+  string name = 2;
+}
+
+message EditTableRequest {
+  string table_id = 1;
+  optional int32 revision = 2;
+  oneof change {
+    string create_name = 3;
+    string rename_name = 4;
+    bool delete_table = 5;
+    InternalColumnSpec add_column = 6;
+    RenameInternalColumn rename_column = 7;
+    string delete_column_id = 8;
+  }
+}
+message EditTableResponse { InternalTableSchema schema = 1; }
+
+enum InternalFilterOperator {
+  INTERNAL_FILTER_OPERATOR_UNSPECIFIED = 0;
+  INTERNAL_FILTER_OPERATOR_EMPTY = 1;
+  INTERNAL_FILTER_OPERATOR_NOT_EMPTY = 2;
+  INTERNAL_FILTER_OPERATOR_IS_TRUE = 3;
+  INTERNAL_FILTER_OPERATOR_IS_FALSE = 4;
+  INTERNAL_FILTER_OPERATOR_EQUAL = 5;
+  INTERNAL_FILTER_OPERATOR_CONTAINS = 6;
+  INTERNAL_FILTER_OPERATOR_LESS = 7;
+  INTERNAL_FILTER_OPERATOR_GREATER = 8;
+  INTERNAL_FILTER_OPERATOR_RANGE = 9;
+}
+
+message InternalRowFilter {
+  string column_id = 1;
+  InternalFilterOperator operator = 2;
+  string value_json = 3;
+  string upper_json = 4;
+}
+
+message ListRowsRequest {
+  string table_id = 1;
+  uint32 limit = 2;
+  string cursor = 3;
+  repeated InternalRowFilter filters = 4;
+  // Search by row ID and optionally a text label in a link picker.
+  string search = 5;
+  string label_column = 6;
+}
+message ListRowsResponse {
+  repeated InternalRow rows = 1;
+  bool has_more = 2;
+  string next_cursor = 3;
+}
+message GetRowRequest {
+  string table_id = 1;
+  string row_id = 2;
+}
+message GetRowResponse { InternalRow row = 1; }
+
+message InternalCellPatch {
+  map<string, string> values_json = 1;
+  repeated string clear = 2;
+}
+message EditRowRequest {
+  string table_id = 1;
+  string row_id = 2;
+  optional int32 revision = 3;
+  oneof change {
+    InternalCellPatch create = 4;
+    InternalCellPatch update = 5;
+    bool delete = 6;
+  }
+}
+message EditRowResponse { InternalRow row = 1; }

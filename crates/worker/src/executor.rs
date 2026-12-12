@@ -27,6 +27,7 @@ const MAX_LINEAGE_SOURCES: usize = 64;
 
 mod batches;
 mod dedup;
+mod internal_table;
 mod lineage;
 mod parallel;
 mod trace;
@@ -85,6 +86,17 @@ pub async fn run(
         .as_deref()
         .filter(|_| run.stop_before_target || run.history_test)
         .map(|target| definition.run_scope(target, run.stop_before_target));
+    if let Err(error) = wormation_app::internal_tables::check_execution_scope(
+        pool,
+        run.tenant_id,
+        definition,
+        wormation_db::internal_tables::Access::from_code(run.internal_table_access),
+        scope.as_ref(),
+    )
+    .await
+    {
+        return Ok(Outcome::Failed(error.to_string()));
+    }
     for source in definition
         .nodes
         .iter()
@@ -638,6 +650,15 @@ impl Execution<'_> {
                     return self
                         .execute_dedup(node, batch, &inputs_lineage, deadline, trace)
                         .await;
+                }
+                Ok(NodeResult::InternalTable(batch)) => {
+                    match self
+                        .execute_internal_table(node, batch, &inputs_lineage, deadline, trace)
+                        .await?
+                    {
+                        Step::Failed(error) => (PortItems::new(), None, Vec::new(), Some(error)),
+                        step => return Ok(step),
+                    }
                 }
                 Ok(NodeResult::Parked) => unreachable!("host already parked the run"),
                 Ok(NodeResult::Approval {

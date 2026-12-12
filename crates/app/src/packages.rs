@@ -6,7 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction, types::Json};
-use wormation_db::{PgPool, Uuid, credentials, flows as store, packages as db, versions};
+use wormation_db::{
+    PgPool, Uuid, credentials, flows as store,
+    internal_tables::{Access, Authority},
+    packages as db, versions,
+};
 use wormation_engine::{FlowDefinition, Node};
 use wormation_nodes::Registry;
 use wormation_triggers::{package::Reference, subflow};
@@ -308,6 +312,7 @@ pub struct AddMembers<'a> {
     pub copy: &'a [Uuid],
     pub folder: &'a [String],
     pub actor: Option<Uuid>,
+    pub table_access: Access,
 }
 
 pub async fn add_members(
@@ -323,6 +328,7 @@ pub async fn add_members(
         copy,
         folder,
         actor,
+        table_access,
     } = edit;
     let mut tx = pool.begin().await?;
     let (revision, mut draft) = load_draft(&mut tx, tenant, package).await?;
@@ -368,6 +374,7 @@ pub async fn add_members(
         .map(|flow| (flow.id, Uuid::new_v4()))
         .collect();
     for mut source in source {
+        crate::internal_tables::require_author(&source.definition.0, table_access)?;
         source.settings.0.folder.clear();
         source.settings.0.environment = None;
         for node in &mut source.definition.0.nodes {
@@ -919,9 +926,12 @@ async fn install_into(
     tenant: Uuid,
     artifact: Artifact,
     bindings: Bindings,
-    actor: Option<Uuid>,
+    authority: Authority,
     mode: InstallMode,
 ) -> Result<(Summary, Uuid)> {
+    for member in &artifact.members {
+        crate::internal_tables::require_author(&member.definition, authority.access)?;
+    }
     let artifact_json = artifact.canonical()?;
     let digest = format::hash(&artifact_json);
     let (major, minor, patch) = format::version(&artifact.version)?;
@@ -1050,7 +1060,7 @@ async fn install_into(
         tx,
         tenant,
         &installed,
-        actor,
+        authority,
         "Install package snapshot",
         Some((&artifact.package, Some(id))),
     )
@@ -1069,7 +1079,7 @@ async fn install_into(
     wormation_db::team::audit(
         &mut **tx,
         tenant,
-        actor,
+        authority.actor,
         if test {
             "package.test"
         } else {
@@ -1090,6 +1100,28 @@ pub async fn install(
     bindings: Bindings,
     actor: Option<Uuid>,
 ) -> Result<Summary> {
+    install_authorized(
+        pool,
+        registry,
+        tenant,
+        text,
+        bindings,
+        Authority {
+            actor,
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+pub async fn install_authorized(
+    pool: &PgPool,
+    registry: &Registry,
+    tenant: Uuid,
+    text: &str,
+    bindings: Bindings,
+    authority: Authority,
+) -> Result<Summary> {
     let artifact = Artifact::decode(text, registry)?;
     let mut tx = pool.begin().await?;
     let (result, _) = install_into(
@@ -1098,7 +1130,7 @@ pub async fn install(
         tenant,
         artifact,
         bindings,
-        actor,
+        authority,
         InstallMode::Release,
     )
     .await?;
@@ -1112,6 +1144,16 @@ pub struct Publish<'a> {
     pub revision: &'a str,
     pub bindings: Bindings,
     pub actor: Option<Uuid>,
+    pub table_access: Access,
+}
+
+impl Publish<'_> {
+    fn authority(&self) -> Authority {
+        Authority {
+            access: self.table_access,
+            actor: self.actor,
+        }
+    }
 }
 
 fn check_review(request: &Publish<'_>, revision: &str) -> Result<()> {
@@ -1148,13 +1190,14 @@ pub async fn publish(
     } else {
         InstallMode::Release
     };
+    let authority = request.authority();
     let (summary, _) = install_into(
         &mut tx,
         registry,
         tenant,
         artifact,
         request.bindings,
-        request.actor,
+        authority,
         mode,
     )
     .await?;
@@ -1373,25 +1416,28 @@ async fn test_snapshot(
         .get(entry)
         .ok_or(Error::NotFound("package draft entry"))?;
     validate_test_items(&items, input)?;
+    let authority = request.authority();
     let (_, release) = install_into(
         &mut tx,
         registry,
         tenant,
         artifact,
         request.bindings,
-        request.actor,
+        authority,
         InstallMode::Test,
     )
     .await?;
     let runs: (Uuid, Uuid) = sqlx::query_as(
         "INSERT INTO runs (tenant_id, flow_id, trigger, mode, input, definition, trigger_node,
-                           settings, data_policy, flow_version, variables, package_test_entry)
+                            settings, data_policy, flow_version, variables, package_test_entry,
+                            internal_table_access, internal_table_actor)
          SELECT f.tenant_id, f.id, 'subflow', 'manual', $4, f.definition, e.trigger_node,
-                 f.settings, 'full', f.draft_version, rustmation_package_variables(f.tenant_id, f.package_release_id, f.settings), $5
+                  f.settings, 'full', f.draft_version, rustmation_package_variables(f.tenant_id, f.package_release_id, f.settings), $5, $6, $7
          FROM flow_package_entries e JOIN flows f ON f.tenant_id = e.tenant_id AND f.id = e.member
          WHERE e.tenant_id = $1 AND e.release_id = $2 AND e.key = $3
          RETURNING id, flow_id",
-    ).bind(tenant).bind(release).bind(entry).bind(Json(items)).bind(check_output).fetch_one(&mut *tx).await?;
+     ).bind(tenant).bind(release).bind(entry).bind(Json(items)).bind(check_output)
+        .bind(authority.access.code()).bind(authority.actor).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     Ok(runs)
 }
@@ -1403,6 +1449,28 @@ pub async fn seed(
     package: &str,
     version: &str,
     actor: Option<Uuid>,
+) -> Result<DraftState> {
+    seed_authorized(
+        pool,
+        registry,
+        tenant,
+        package,
+        version,
+        Authority {
+            actor,
+            ..Default::default()
+        },
+    )
+    .await
+}
+
+pub async fn seed_authorized(
+    pool: &PgPool,
+    registry: &Registry,
+    tenant: Uuid,
+    package: &str,
+    version: &str,
+    authority: Authority,
 ) -> Result<DraftState> {
     let mut tx = pool.begin().await?;
     let record: Option<(Uuid, String)> = sqlx::query_as(
@@ -1424,6 +1492,7 @@ pub async fn seed(
     ).bind(tenant).bind(release).fetch_all(&mut *tx).await?;
     let ids: BTreeMap<_, _> = rows.iter().map(|flow| (flow.id, Uuid::new_v4())).collect();
     for mut source in rows {
+        crate::internal_tables::require_author(&source.definition.0, authority.access)?;
         source.settings.0.environment = None;
         for Node { config, kind, .. } in &mut source.definition.0.nodes {
             if kind == subflow::EXECUTE_KIND
@@ -1453,7 +1522,7 @@ pub async fn seed(
                 registrations: &[],
             },
             &versions::Edit {
-                actor,
+                actor: authority.actor,
                 message: "Seed draft from package release",
                 ..Default::default()
             },

@@ -60,6 +60,14 @@ pub async fn save_version(
     flow: Save<'_>,
     mut edit: versions::Edit<'_>,
 ) -> Result<store::FlowRow> {
+    let authority = edit.table_authority;
+    crate::internal_tables::require_author(flow.definition, authority.access)?;
+    edit.table_authority.access = if flow.id.is_none() && flow.enabled {
+        crate::internal_tables::check_execution(pool, tenant, flow.definition, authority.access)
+            .await?
+    } else {
+        Default::default()
+    };
     let name = flow.name.trim();
     let prepared = prepare(registry, name, flow.definition, flow.settings)?;
     if edit.message.len() > 512 {
@@ -150,7 +158,7 @@ pub async fn publish(
     pool: &PgPool,
     registry: &Registry,
     draft: &store::FlowRow,
-    actor: Option<Uuid>,
+    authority: wormation_db::internal_tables::Authority,
 ) -> Result<store::FlowRow> {
     if draft.archived_at.is_some() {
         return Err(Error::Conflict(
@@ -174,6 +182,13 @@ pub async fn publish(
         &draft.definition.0,
         Some(&draft.settings.0),
     )?;
+    let access = crate::internal_tables::check_execution(
+        pool,
+        draft.tenant_id,
+        &draft.definition.0,
+        authority.access,
+    )
+    .await?;
     versions::publish(
         pool,
         draft.tenant_id,
@@ -181,9 +196,13 @@ pub async fn publish(
             flow: draft.id,
             draft_version: draft.draft_version,
             published_version: draft.published_version,
-            actor,
+            actor: authority.actor,
             registrations: &prepared.registrations,
             credentials: &prepared.credentials,
+            table_authority: wormation_db::internal_tables::Authority {
+                access,
+                ..authority
+            },
         },
     )
     .await?
@@ -196,7 +215,7 @@ pub async fn set_active(
     pool: &PgPool,
     registry: &Registry,
     draft: &store::FlowRow,
-    actor: Option<Uuid>,
+    authority: wormation_db::internal_tables::Authority,
     enabled: bool,
 ) -> Result<store::FlowRow> {
     if draft.archived_at.is_some() {
@@ -211,6 +230,13 @@ pub async fn set_active(
         let published = versions::get(pool, draft.tenant_id, draft.id, version)
             .await?
             .ok_or(Error::NotFound("published version"))?;
+        crate::internal_tables::check_execution(
+            pool,
+            draft.tenant_id,
+            &published.definition.0,
+            authority.access,
+        )
+        .await?;
         prepare(
             registry,
             &published.entry.name,
@@ -221,7 +247,7 @@ pub async fn set_active(
     } else {
         Vec::new()
     };
-    versions::set_active(pool, draft, actor, enabled, &registrations)
+    versions::set_active(pool, draft, authority.actor, enabled, &registrations)
         .await?
         .ok_or(Error::Conflict(
             "flow activation or publication changed; reload and try again",
@@ -298,7 +324,7 @@ pub async fn patch(
     id: Uuid,
     updates: Vec<Patch>,
     parallel_nodes: Option<bool>,
-    actor: Option<Uuid>,
+    authority: wormation_db::internal_tables::Authority,
 ) -> Result<store::FlowRow> {
     let mut original = get(pool, tenant, id).await?;
     apply(&mut original.name, &mut original.definition.0, updates)?;
@@ -318,7 +344,8 @@ pub async fn patch(
             expected_updated_at: Some(original.updated_at),
         },
         versions::Edit {
-            actor,
+            actor: authority.actor,
+            table_authority: authority,
             message: "MCP graph edit",
             ..Default::default()
         },

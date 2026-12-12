@@ -520,6 +520,13 @@ impl FlowService for FlowApi {
                 "publishing requires a tenant administrator",
             ));
         }
+        let table_authority = principal.internal_table_authority();
+        wormation_app::internal_tables::require_author(&definition, table_authority.access)
+            .map_err(app_err)?;
+        let warnings =
+            wormation_app::internal_tables::diagnostics(&self.state.pool, tenant, &definition)
+                .await
+                .map_err(app_err)?;
         let row = application::save_version(
             &self.state.pool,
             &registry,
@@ -534,6 +541,7 @@ impl FlowService for FlowApi {
             },
             wormation_db::versions::Edit {
                 actor: principal.user_id,
+                table_authority,
                 message: &input.message,
                 expected_version: (input.expected_draft_version != 0)
                     .then_some(input.expected_draft_version),
@@ -545,6 +553,7 @@ impl FlowService for FlowApi {
         .map_err(app_err)?;
         Ok(Response::new(pb::SaveFlowResponse {
             flow: Some(flow_to_pb(row)),
+            warnings,
         }))
     }
 
@@ -800,6 +809,7 @@ impl FlowService for FlowApi {
     ) -> Result<Response<pb::ListenForWebhookResponse>, Status> {
         let caller = auth::principal(&req)?;
         let (tenant, user) = (caller.tenant_id, auth::session_user(&req)?);
+        let table_authority = caller.internal_table_authority();
         let req = req.into_inner();
         let flow = parse_id(&req.flow_id)?;
         let draft = req
@@ -814,6 +824,14 @@ impl FlowService for FlowApi {
             .collect();
         let registry = self.state.tenant_nodes(tenant, Some(&kinds)).await?;
         application::validate(&registry, &definition).map_err(app_err)?;
+        wormation_app::internal_tables::check_execution(
+            &self.state.pool,
+            tenant,
+            &definition,
+            table_authority.access,
+        )
+        .await
+        .map_err(app_err)?;
         let node = definition
             .select_trigger(&registry, Some(&req.node_id))
             .map_err(|error| Status::invalid_argument(error.to_string()))?;
@@ -843,6 +861,7 @@ impl FlowService for FlowApi {
                 token_hash: &hash,
                 definition: &definition,
                 settings: settings.as_ref(),
+                table_authority,
             },
         )
         .await
