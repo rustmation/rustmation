@@ -8,6 +8,7 @@ import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
 import EnvironmentVariables from '@/components/EnvironmentVariables.vue'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { downloadJson } from '@/lib/download'
 import { notifyError } from '@/lib/errorNotifications'
 import { useAuthStore } from '@/stores/auth'
 import { useEnvironmentStore } from '@/stores/environments'
@@ -63,12 +64,7 @@ function exportBundle() {
     const { bundleJson } = await versionClient.exportBundle({
       flowIds: selection.value, environment: includeVariables.value ? exportEnvironment.value : '',
     })
-    const url = URL.createObjectURL(new Blob([bundleJson], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'wormation-bundle.json'
-    link.click()
-    URL.revokeObjectURL(url)
+    downloadJson(bundleJson, 'wormation-flows.bundle.json')
   })
 }
 

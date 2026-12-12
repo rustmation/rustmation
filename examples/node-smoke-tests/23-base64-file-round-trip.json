@@ -1,0 +1,113 @@
+{
+  "flows": [
+    {
+      "credentials": [],
+      "definition": {
+        "edges": [
+          {
+            "from": "start",
+            "to": "write-text"
+          },
+          {
+            "from": "write-text",
+            "to": "encode-base64"
+          },
+          {
+            "from": "encode-base64",
+            "to": "decode-base64"
+          },
+          {
+            "from": "decode-base64",
+            "to": "read-text"
+          }
+        ],
+        "nodes": [
+          {
+            "config": {
+              "text": "Run with no input. Encode Base64 should output Q2Fmw6kg4oCUIGZpeHR1cmUK. Decode Base64 writes the decoded bytes to run-scoped storage, and Read UTF-8 Text should return Café — fixture followed by a newline."
+            },
+            "id": "guide",
+            "name": "How to run and what to expect",
+            "position": {
+              "x": -20.0,
+              "y": -360.0
+            },
+            "type": "core.note"
+          },
+          {
+            "config": {},
+            "id": "start",
+            "name": "Run with synthetic data",
+            "position": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "type": "trigger.start"
+          },
+          {
+            "config": {
+              "operation": "write",
+              "text": "Café — fixture\n"
+            },
+            "id": "write-text",
+            "name": "Write UTF-8 Text",
+            "position": {
+              "x": 310.0,
+              "y": 0.0
+            },
+            "type": "core.textFile"
+          },
+          {
+            "config": {
+              "binaryId": "{{ $json.binary.id }}",
+              "operation": "encodeBase64"
+            },
+            "id": "encode-base64",
+            "name": "Encode Base64",
+            "position": {
+              "x": 620.0,
+              "y": 0.0
+            },
+            "type": "core.fileConvert"
+          },
+          {
+            "config": {
+              "base64": "{{ $json.base64 }}",
+              "operation": "decodeBase64"
+            },
+            "id": "decode-base64",
+            "name": "Decode Base64",
+            "position": {
+              "x": 930.0,
+              "y": 0.0
+            },
+            "type": "core.fileConvert"
+          },
+          {
+            "config": {
+              "binaryId": "{{ $json.binary.id }}",
+              "operation": "read"
+            },
+            "id": "read-text",
+            "name": "Read UTF-8 Text",
+            "position": {
+              "x": 1240.0,
+              "y": 0.0
+            },
+            "type": "core.textFile"
+          }
+        ]
+      },
+      "key": "5612f18d-d666-4f51-adc5-e5f0a4f2df18",
+      "name": "23 · Base64 file round trip",
+      "settings": {
+        "tags": [
+          "node-smoke-test"
+        ],
+        "timeout_ms": 45000
+      }
+    }
+  ],
+  "format": 1,
+  "variables": {}
+}

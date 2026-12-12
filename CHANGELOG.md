@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Save a table’s filters as a named, bookmarkable view shared with the tenant.
 - Build nested **All (AND)** and **Any (OR)** filters in **Internal Table → List rows**, including **Starts with** and **Ends with** for text. The MCP row-list tool also accepts grouped filters.
 - Archive and restore standalone workflows without losing version or execution history. Admins can preview dependencies and permanently purge selected archived flows.
+- Export selected flow drafts together from the Flows page. Bundle downloads use `.bundle.json`.
 - Browse **Credentials** in folders by type or as a flat list, open the flows that reference each credential, filter for credentials with no flow references, and see whether secret values are stored in Wormation, externally, or both.
 
 ### Changed
@@ -25,6 +26,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - Choose column types in groups with icons and example values in the **Add column** dialog.
 - Work in a spreadsheet-style table with a fixed header, arrow-key selection, Tab-to-save editing, and a column **+** in the header. Add rows in place and keep them at the end of the table after saving.
 - **Internal Table** emits flat row items with `id`, `revision`, and column keys at the top level. Update downstream expressions from `$json.values.<key>` to `$json.<key>`.
+
+### Fixed
+
+- **Import JSON** on the Flows page accepts flow bundles without variables, including the node smoke test examples.
 
 ## [0.6.0] - 2026-12-12
 

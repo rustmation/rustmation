@@ -7,7 +7,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { toast } from 'vue-sonner'
 
-import { errorMessage, flowClient } from '@/api/client'
+import { errorMessage, flowClient, versionClient } from '@/api/client'
 import { notifyError } from '@/lib/errorNotifications'
 import SegmentedControl from '@/components/SegmentedControl.vue'
 import SimpleSelect from '@/components/SimpleSelect.vue'
@@ -31,6 +31,7 @@ import { flowListQuery, hasFlowListQuery } from '@/flow/listViewState'
 import { formatTime } from '@/flow/runview'
 import { useDirectoryDrag, type DirectoryItem } from '@/flow/useDirectoryDrag'
 import { FlowActivityFilter, FlowListStateSchema, FlowSchema, FlowVersionView, SubflowRole, type Flow, type FlowFolder, type FlowListState, type SavedFlowListView } from '@/gen/wormation/v1/flow_pb'
+import { downloadJson } from '@/lib/download'
 import { useAuthStore } from '@/stores/auth'
 
 type FolderRow = { kind: 'folder'; id: string; folder?: FlowFolder; depth: number }
@@ -556,10 +557,6 @@ async function saveDialog() {
   }
 }
 
-function fail(error: unknown) {
-  toast.error('Request failed', { description: errorMessage(error) })
-}
-
 async function createFlow(destination = folderId.value) {
   creating.value = true
   try {
@@ -638,14 +635,22 @@ async function exportFlow(id: string) {
     const { name, nodes, edges, settings } = await loadDefinition(id)
     const portableSettings = settings && { ...settings, errorFlowId: '', folder: '' }
     const text = toJsonString(FlowSchema, create(FlowSchema, { name, nodes, edges, settings: portableSettings }), { prettySpaces: 2 })
-    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${name.replace(/[^a-z0-9._-]+/gi, '-') || 'flow'}.json`
-    link.click()
-    URL.revokeObjectURL(url)
+    downloadJson(text, `${name.replace(/[^a-z0-9._-]+/gi, '-') || 'flow'}.json`)
   } catch (error) {
-    fail(error)
+    notifyError('Could not export the flow', { error })
+  } finally {
+    transferBusy.value = false
+  }
+}
+
+async function exportSelectedFlows() {
+  if (!selectedIds.size || selectionLocked.value || transferBusy.value) return
+  transferBusy.value = true
+  try {
+    const { bundleJson } = await versionClient.exportBundle({ flowIds: [...selectedIds] })
+    downloadJson(bundleJson, 'wormation-flows.bundle.json')
+  } catch (error) {
+    notifyError('Could not export the selected flows', { error })
   } finally {
     transferBusy.value = false
   }
@@ -658,13 +663,38 @@ async function importFlow() {
   input.value = ''
   transferBusy.value = true
   try {
-    if (file.size > 4 * 1024 * 1024) throw new Error('Flow import is limited to 4 MiB')
-    const flow = fromJsonString(FlowSchema, await file.text())
+    if (file.size > 4 * 1024 * 1024) {
+      notifyError('Could not import the flow', { message: 'Flow import is limited to 4 MiB.' })
+      return
+    }
+    const text = await file.text()
+    const document: unknown = JSON.parse(text)
+    if (document && typeof document === 'object' && ('flows' in document || 'batches' in document)) {
+      const variables = 'variables' in document ? document.variables : undefined
+      if (variables && typeof variables === 'object' && Object.keys(variables).length > 0) {
+        notifyError('Could not import the flow bundle', {
+          message: 'Use Environments → Flow bundles to choose where to import this bundle’s variables.',
+        })
+        return
+      }
+      const { flowIds } = await versionClient.importBundle({ bundleJson: text })
+      const [id] = flowIds
+      if (flowIds.length === 1 && id) {
+        await router.push(`/flows/${id}`)
+      } else {
+        refresh()
+        toast.success(`Imported ${flowIds.length} inactive drafts`)
+      }
+      return
+    }
+    const flow = fromJsonString(FlowSchema, text)
     if (flow.settings) flow.settings.errorFlowId = ''
     const destination = folderValue.value === 'unfiled' ? '' : folderId.value || undefined
     await saveCopy(flow, flow.name || 'Imported flow', destination)
   } catch (error) {
-    fail(error)
+    notifyError('Could not import the flow', {
+      error, message: error instanceof ConnectError ? undefined : 'Choose a valid Wormation flow or flow bundle JSON file.',
+    })
   } finally {
     transferBusy.value = false
   }
@@ -934,6 +964,14 @@ function flowActions(flow: Flow): RowAction[] {
           @click="openBulkMove"
         >
           <FolderInput /> Move to folder
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          :disabled="selectionLocked || transferBusy"
+          @click="exportSelectedFlows"
+        >
+          <Download /> {{ version === 'published' ? 'Export draft bundle' : 'Export bundle' }}
         </Button>
         <Button
           size="sm"

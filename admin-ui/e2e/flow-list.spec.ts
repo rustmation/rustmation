@@ -1,4 +1,58 @@
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+
 import { expect, test } from '@playwright/test'
+
+test('import JSON and export only selected flows as a bundle', async ({ page }) => {
+  await page.goto('/flows?view=flat')
+  await page.getByLabel('Email', { exact: true }).fill('smoke@example.test')
+  await page.getByLabel('Password', { exact: true }).fill('browser-smoke-password')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Import JSON' })).toBeVisible()
+
+  const file = page.locator('input[type="file"]')
+  const examples = new URL('../../examples/node-smoke-tests/', import.meta.url)
+  await file.setInputFiles(fileURLToPath(new URL('14-15-subflow-round-trip.json', examples)))
+  await expect(page.getByRole('link', { name: '14 · Sub-flow — echo target', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '15 · Execute Flow — child round trip', exact: true })).toBeVisible()
+
+  await file.setInputFiles(fileURLToPath(new URL('23-base64-file-round-trip.json', examples)))
+  const name = page.getByRole('textbox', { name: 'Flow name' })
+  await expect(name).toHaveValue('23 · Base64 file round trip')
+
+  await page.goto('/flows?view=flat')
+  await file.setInputFiles({
+    name: 'single-flow.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      name: 'Single flow export',
+      nodes: [{ id: 'start', type: 'trigger.start', configJson: '{}' }],
+    })),
+  })
+  await expect(name).toHaveValue('Single flow export')
+
+  await page.goto('/flows?view=flat')
+  const exportBundle = page.getByRole('button', { name: 'Export bundle', exact: true })
+  await expect(exportBundle).toBeHidden()
+  await page.getByRole('checkbox', { name: 'Select flow 14 · Sub-flow — echo target', exact: true }).check()
+  await page.getByRole('checkbox', { name: 'Select flow 15 · Execute Flow — child round trip', exact: true }).check()
+  const download = page.waitForEvent('download')
+  await exportBundle.click()
+  const exported = await download
+  expect(exported.suggestedFilename()).toBe('wormation-flows.bundle.json')
+  const path = await exported.path()
+  if (!path) throw new Error('The flow bundle download is missing')
+  const bundle: unknown = JSON.parse(await readFile(path, 'utf8'))
+  expect(bundle).toHaveProperty('flows.length', 2)
+  expect(bundle).toMatchObject({
+    format: 1,
+    flows: expect.arrayContaining([
+      expect.objectContaining({ name: '14 · Sub-flow — echo target' }),
+      expect.objectContaining({ name: '15 · Execute Flow — child round trip' }),
+    ]),
+    variables: {},
+  })
+})
 
 test('move only selected flows to a folder and back to Unfiled', async ({ page }) => {
   await page.goto('/flows')
