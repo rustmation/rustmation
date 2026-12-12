@@ -5,6 +5,7 @@ import { computed, reactive, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import { TableCell, TableRow } from '@/components/ui/table'
 import { SubflowTargetStatus } from '@/gen/wormation/v1/flow_pb'
+import FlowIcon from './FlowIcon.vue'
 import { flowEditorLocation } from './breadcrumbs'
 import { folderPath, type SubflowPage } from './directory'
 
@@ -46,12 +47,16 @@ function toggle(id: string) {
         :style="{ paddingInlineStart: `${Math.min(indent, 12) * 1.15 + 0.6}rem` }"
       >
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <CornerDownRight class="size-4 shrink-0 text-muted-foreground" />
+          <CornerDownRight
+            aria-hidden="true"
+            class="size-4 shrink-0 text-muted-foreground"
+          />
           <RouterLink
             v-if="row.id"
             :to="flowEditorLocation(row.id, ancestors)"
-            class="font-medium text-primary-text hover:underline"
+            class="inline-flex items-center gap-1.5 font-medium text-primary-text hover:underline"
           >
+            <FlowIcon />
             {{ row.name }}
           </RouterLink>
           <span v-else>Unavailable sub-flow</span>

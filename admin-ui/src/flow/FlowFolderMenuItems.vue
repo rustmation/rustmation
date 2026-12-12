@@ -6,6 +6,7 @@ import type { RouteLocationRaw } from 'vue-router'
 
 import { flowClient } from '@/api/client'
 import type { Flow } from '@/gen/wormation/v1/flow_pb'
+import FlowIcon from './FlowIcon.vue'
 import { flowEditorLocation } from './breadcrumbs'
 
 const props = defineProps<{ folderId: string; folderLocation: RouteLocationRaw; currentFlowId: string }>()
@@ -90,13 +91,17 @@ onUnmounted(() => request?.abort())
       <RouterLink
         v-if="flow.id !== currentFlowId"
         :to="flowEditorLocation(flow.id, [])"
-      >{{ flow.name }}</RouterLink>
+      >
+        <FlowIcon />
+        <span>{{ flow.name }}</span>
+      </RouterLink>
       <template v-else>
+        <FlowIcon />
+        <span>{{ flow.name }}</span>
         <Check
           aria-hidden="true"
-          class="size-4 shrink-0"
+          class="ms-auto size-4 shrink-0"
         />
-        {{ flow.name }}
       </template>
     </DropdownMenuItem>
   </template>

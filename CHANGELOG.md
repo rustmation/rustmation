@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
+- Flow names have a workflow icon in the Admin UI lists, making them easier to spot among folders.
 - Admin UI error popups stay open until dismissed. **Copy error** includes the full message and available details, such as a gRPC status or the failed execution’s run and node.
 - `DeleteFlow` now archives the flow. Permanent deletion requires `flows:purge` and a selection from the archive preview.
 - Edit existing table rows directly in the grid. New columns default to **Short text** (`varchar`, 255 characters), and the column picker uses plain-language type names.

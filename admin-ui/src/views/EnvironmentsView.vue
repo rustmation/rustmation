@@ -8,6 +8,7 @@ import EnvironmentSelect from '@/components/EnvironmentSelect.vue'
 import EnvironmentVariables from '@/components/EnvironmentVariables.vue'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import FlowIcon from '@/flow/FlowIcon.vue'
 import { downloadJson } from '@/lib/download'
 import { notifyError } from '@/lib/errorNotifications'
 import { useAuthStore } from '@/stores/auth'
@@ -159,7 +160,9 @@ function importBundle() {
                   v-model="selection"
                   type="checkbox"
                   :value="flow.id"
-                >{{ flow.name }}
+                >
+                <FlowIcon />
+                {{ flow.name }}
               </label>
             </fieldset>
             <label class="flex items-center gap-2 text-sm">

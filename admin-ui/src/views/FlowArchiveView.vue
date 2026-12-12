@@ -8,6 +8,7 @@ import { notifyError } from '@/lib/errorNotifications'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirm } from '@/composables/useConfirm'
+import FlowIcon from '@/flow/FlowIcon.vue'
 import { formatTime } from '@/flow/runview'
 import { FlowPurgeOutcome, type ArchivedFlow, type PreviewFlowPurgeResponse } from '@/gen/wormation/v1/flow_pb'
 import { useAuthStore } from '@/stores/auth'
@@ -150,9 +151,10 @@ onMounted(() => load(['']))
           >
             <TableCell>
               <RouterLink
-                class="font-medium hover:underline"
+                class="inline-flex items-center gap-1.5 font-medium hover:underline"
                 :to="{ name: 'flow', params: { id: flow.id } }"
               >
+                <FlowIcon />
                 {{ flow.name }}
               </RouterLink>
             </TableCell>

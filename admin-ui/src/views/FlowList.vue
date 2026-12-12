@@ -21,6 +21,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import FlowDirectoryFolderRow from '@/flow/FlowDirectoryFolderRow.vue'
 import FlowDragHandle from '@/flow/FlowDragHandle.vue'
 import FlowFolderDialog from '@/flow/FlowFolderDialog.vue'
+import FlowIcon from '@/flow/FlowIcon.vue'
 import FlowRowMenu, { type RowAction } from '@/flow/FlowRowMenu.vue'
 import FlowSubflowRows from '@/flow/FlowSubflowRows.vue'
 import FolderPicker from '@/flow/FolderPicker.vue'
@@ -1076,8 +1077,9 @@ function flowActions(flow: Flow): RowAction[] {
                   />
                   <RouterLink
                     :to="`/flows/${row.id}`"
-                    class="font-medium text-primary-text hover:underline"
+                    class="inline-flex items-center gap-1.5 font-medium text-primary-text hover:underline"
                   >
+                    <FlowIcon />
                     {{ row.flow.name }}
                   </RouterLink>
                   <Button

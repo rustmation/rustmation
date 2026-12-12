@@ -20,6 +20,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import FlowDirectoryFolderRow from '@/flow/FlowDirectoryFolderRow.vue'
 import FlowDragHandle from '@/flow/FlowDragHandle.vue'
 import FlowFolderDialog from '@/flow/FlowFolderDialog.vue'
+import FlowIcon from '@/flow/FlowIcon.vue'
 import FlowRowMenu, { type RowAction } from '@/flow/FlowRowMenu.vue'
 import FolderPicker from '@/flow/FolderPicker.vue'
 import { directoryIndent, groupBy } from '@/flow/directory'
@@ -642,8 +643,11 @@ function complete(test: boolean) {
                       />
                       <RouterLink
                         :to="{ name: 'flow', params: { id: row.member.id } }"
-                        class="min-w-0 break-words font-medium text-primary-text hover:underline"
-                      >{{ row.member.name }}</RouterLink>
+                        class="inline-flex min-w-0 items-center gap-1.5 font-medium text-primary-text hover:underline"
+                      >
+                        <FlowIcon />
+                        <span class="min-w-0 wrap-break-word">{{ row.member.name }}</span>
+                      </RouterLink>
                     </div>
                   </TableCell>
                   <TableCell class="text-right">

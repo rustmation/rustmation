@@ -69,7 +69,9 @@ it('starts collapsed and remembers opened and closed folders after navigation', 
   await router.push('/flows/process-order')
   await router.push('/flows')
   await flushPromises()
-  expect(view.get('a[href="/flows/process-order"]').text()).toBe('Process order')
+  const link = view.get('a[href="/flows/process-order"]')
+  expect(link.text()).toBe('Process order')
+  expect(link.get('svg.lucide-workflow').attributes('aria-hidden')).toBe('true')
   expect(folderButton(view, 'Unfiled').attributes('aria-expanded')).toBe('false')
 
   await folderButton(view, 'Orders').trigger('click')
@@ -117,5 +119,6 @@ it('selects only visible flow rows and drops selection when those rows are hidde
 it('does not present flow selection to readers', async () => {
   const { view } = await openFlows('/flows?view=flat')
   expect(view.findAll('tbody a')).toHaveLength(2)
+  expect(view.findAll('tbody a > svg.lucide-workflow[aria-hidden="true"]')).toHaveLength(2)
   expect(view.find('[aria-label="Select all visible flows"]').exists()).toBe(false)
 })
